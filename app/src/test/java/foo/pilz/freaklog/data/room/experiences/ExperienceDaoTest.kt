@@ -129,4 +129,25 @@ class ExperienceDaoTest {
     val resultIds = results.map { it.ingestion.id }
     assertThat(resultIds).containsExactly(atFromId, midId)
   }
+
+  @Test
+  fun `getIngestionTimesBetween honors half-open bounds in ascending order`() = runTest {
+    val t0 = Instant.parse("2026-06-01T00:00:00Z")
+    val t1 = t0.plusSeconds(3600)
+    val t2 = t0.plusSeconds(7200)
+    val t3 = t0.plusSeconds(10800)
+    val expId = dao.insert(EntityBuilders.experience(title = "Window Test")).toInt()
+    dao.insertIngestions(
+        listOf(
+            EntityBuilders.ingestion(experienceId = expId, time = t2),
+            EntityBuilders.ingestion(experienceId = expId, time = t0.minusSeconds(1)),
+            EntityBuilders.ingestion(experienceId = expId, time = t0),
+            EntityBuilders.ingestion(experienceId = expId, time = t3),
+            EntityBuilders.ingestion(experienceId = expId, time = t1),
+        )
+    )
+
+    val times = dao.getIngestionTimesBetween(t0, t3)
+    assertThat(times).containsExactly(t0, t1, t2)
+  }
 }
