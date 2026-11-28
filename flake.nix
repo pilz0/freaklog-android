@@ -69,6 +69,11 @@
           }).wrapped;
 
         ai = import ./nix/ai { inherit pkgs; };
+        tests = import ./nix/tests.nix {
+          inherit pkgs androidHome;
+          androidSdkPkg = androidSdk.androidsdk;
+          treefmtWrapper = treefmtEval.config.build.wrapper;
+        };
 
         treefmtEval = treefmt-nix.lib.evalModule pkgs {
           projectRootFile = "flake.nix";
@@ -166,12 +171,14 @@
           };
         };
 
-        apps.ai-sync = {
-          type = "app";
-          program = pkgs.lib.getExe ai.sync;
+        apps = tests.apps // {
+          ai-sync = {
+            type = "app";
+            program = pkgs.lib.getExe ai.sync;
+          };
         };
 
-        checks = {
+        checks = tests.checks self // {
           treefmt = treefmtEval.config.build.check self;
 
           ai-instructions-in-sync = ai.check self;
@@ -368,7 +375,8 @@
             pkgs.jq
             ai.sync
             treefmtEval.config.build.wrapper
-          ];
+          ]
+          ++ tests.shellPackages;
           JAVA_HOME = pkgs.jdk17.home;
           JDK17_HOME = pkgs.jdk17.home;
           JDK21_HOME = pkgs.jdk21.home;
@@ -406,6 +414,8 @@
         nix-no-legacy-package-leaks.x86_64-linux = self.checks.x86_64-linux.nix-no-legacy-package-leaks;
         nix-workflow-security-invariants.x86_64-linux =
           self.checks.x86_64-linux.nix-workflow-security-invariants;
+        nix-test-runners.x86_64-linux = self.checks.x86_64-linux.nix-test-runners;
+        nix-test-invariants.x86_64-linux = self.checks.x86_64-linux.nix-test-invariants;
       };
     };
 }

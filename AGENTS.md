@@ -54,8 +54,11 @@ nix fmt
 # Coverage
 ./gradlew :app:koverHtmlReportDebug :app:koverXmlReportDebug :app:koverVerifyDebug --no-daemon
 
-# Nix: invariant checks, regenerate agent instructions, regenerate gradle.lock after dependency changes
+# Nix: invariant checks, test runners, regenerate agent instructions, regenerate gradle.lock after dependency changes
 nix flake check
+nix run .#verify             # static + unit + property + coverage + compat + flake check + E2E if device online
+nix run .#test-e2e           # connectedDebugAndroidTest on emulator/device (--assemble-only to just build APK)
+nix run .#test-property      # property-based, parser fuzz, and Room export round-trip suites
 nix run .#ai-sync
 nix run --inputs-from . gradle2nix -- -t assembleRelease -t bundleRelease
 ```
@@ -639,15 +642,30 @@ All ViewModels use `@HiltViewModel` + `@Inject constructor`. Repositories and DA
 - **Fast JVM invariant suite**: `app/src/test/java/foo/pilz/freaklog/StaticAnalysisInvariantsTest.kt`
   enforces namespace, coroutine/Compose/Room schema/manifest/locale/workflow
   security invariants during unit test runs.
+- **Property-based & fuzz suites**: `*PropertyTest.kt` and `*FuzzTest.kt`
+  (`DoseAndParserFuzzTest`, `PharmacokineticAndSchedulePropertyTest`,
+  `ExportRoundTripPropertyTest`, and `QueryFuzzAndPropertyTest`) stress parsers,
+  Bateman curves, DST reminder schedules, tolerance decay, Room backup
+  round-trips, and `FreakQuery`. Run via `nix run .#test-property`.
+- **On-device / emulator Compose E2E**: `app/src/androidTest/` holds
+  `AcceptConditionsUiTest`, `JournalIngestionE2ETest`,
+  `NavigationAndToolsE2ETest`, `WidgetIntentE2ETest`,
+  `AppDatabaseMigrationTest`, `ClinicianReportPdfTest`, and layout/policy
+  instrumented tests. Run via `nix run .#test-e2e` (also wired into CI API 31–37
+  emulators).
+- **Nix test apps & checks**: `nix/tests.nix` exposes `nix run .#verify` (plus
+  `.#test`, `.#test-unit`, `.#test-property`, `.#test-e2e`, `.#test-compat`,
+  `.#test-static`, `.#test-coverage`), all on `PATH` inside `nix develop`, and
+  adds `nix-test-runners` + `nix-test-invariants` to `nix flake check`.
 - **Nix & workflow security checks**: `nix flake check` validates formatting
   (`treefmt`), Nix linting (`statix`, `deadnix`), GitHub Actions security
   (`zizmor` with `.github/zizmor.yml`, `actionlint`, 40-hex SHA pinning, and
   `persist-credentials: false`), shell scripts (`shellcheck`), dynamic Room
-  schemas (`1..LATEST`), and cross-module legacy namespace leaks. Tools live in
-  `devShells.default`.
-- **Kover (coverage)**: `./gradlew :app:koverHtmlReportDebug :app:koverXmlReportDebug :app:koverVerifyDebug`.
-  CI fails if coverage drops below `minBound(40)` configured in
-  `app/build.gradle.kts`. Ratchet upward as the suite grows.
+  schemas (`1..LATEST`), test invariants, and cross-module legacy namespace
+  leaks. Tools live in `devShells.default`.
+- **Kover (coverage)**: `./gradlew :app:koverHtmlReportDebug :app:koverXmlReportDebug :app:koverVerifyDebug`
+  (or `nix run .#test-coverage`). CI fails if coverage drops below `minBound`
+  configured in `app/build.gradle.kts` (`>= 50`). Ratchet upward as the suite grows.
 
 ### Test file locations
 

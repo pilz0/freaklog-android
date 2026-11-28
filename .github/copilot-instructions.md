@@ -54,8 +54,11 @@ nix fmt
 # Coverage
 ./gradlew :app:koverHtmlReportDebug :app:koverXmlReportDebug :app:koverVerifyDebug --no-daemon
 
-# Nix: invariant checks, regenerate agent instructions, regenerate gradle.lock after dependency changes
+# Nix: invariant checks, test runners, regenerate agent instructions, regenerate gradle.lock after dependency changes
 nix flake check
+nix run .#verify             # static + unit + property + coverage + compat + flake check + E2E if device online
+nix run .#test-e2e           # connectedDebugAndroidTest on emulator/device (--assemble-only to just build APK)
+nix run .#test-property      # property-based, parser fuzz, and Room export round-trip suites
 nix run .#ai-sync
 nix run --inputs-from . gradle2nix -- -t assembleRelease -t bundleRelease
 ```
