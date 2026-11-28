@@ -318,7 +318,7 @@ private fun EditIngestionScreen(
             icon = {
               Icon(
                   Icons.Filled.Done,
-                  contentDescription = null,
+                  contentDescription = "Done",
               )
             },
             text = { Text("Done") },
