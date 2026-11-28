@@ -1,0 +1,131 @@
+package foo.pilz.freaklog.ui.e2e
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.Espresso
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import foo.pilz.freaklog.MainActivity
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** End-to-end user journey through MainActivity, Navigation, ViewModels, and Room. */
+@RunWith(AndroidJUnit4::class)
+@OptIn(ExperimentalTestApi::class)
+class JournalIngestionE2ETest {
+
+  @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+  private fun acceptConditionsIfShown() {
+    val deadline = System.currentTimeMillis() + 15_000L
+    while (System.currentTimeMillis() < deadline) {
+      compose.waitForIdle()
+      if (compose.onAllNodes(hasText("Continue")).fetchSemanticsNodes().isNotEmpty()) {
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitForIdle()
+      } else if (
+          compose.onAllNodes(hasContentDescription("Add")).fetchSemanticsNodes().isNotEmpty()
+      ) {
+        Thread.sleep(300)
+        compose.waitForIdle()
+        if (
+            compose.onAllNodes(hasText("Continue")).fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodes(hasContentDescription("Add")).fetchSemanticsNodes().isNotEmpty()
+        ) {
+          return
+        }
+      } else {
+        Thread.sleep(100)
+      }
+    }
+    compose.waitUntilAtLeastOneExists(hasContentDescription("Add"), timeoutMillis = 5_000)
+  }
+
+  private fun logCaffeineIngestion(dose: String) {
+    compose.onNodeWithContentDescription("Add").performClick()
+    compose.waitUntilAtLeastOneExists(hasText("Substances"), timeoutMillis = 10_000)
+
+    compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Caffeine"))
+    compose.onAllNodesWithText("Caffeine").onFirst().performClick()
+
+    compose.waitUntilAtLeastOneExists(hasText("Caffeine safer use"), timeoutMillis = 10_000)
+    compose.onNodeWithContentDescription("Next").performClick()
+
+    compose.waitUntilAtLeastOneExists(hasText("Caffeine interactions"), timeoutMillis = 10_000)
+    if (compose.onAllNodes(hasText("Dismiss")).fetchSemanticsNodes().isNotEmpty()) {
+      compose.onNodeWithText("Dismiss").performClick()
+    }
+    compose.onNodeWithContentDescription("Next").performClick()
+
+    compose.waitUntilAtLeastOneExists(hasText("Caffeine route"), timeoutMillis = 10_000)
+    compose.onAllNodesWithText("Oral").onFirst().performClick()
+
+    compose.waitUntilAtLeastOneExists(hasText("Caffeine Oral dose"), timeoutMillis = 10_000)
+    compose.onAllNodes(hasSetTextAction()).onFirst().performTextInput(dose)
+    Espresso.closeSoftKeyboard()
+    compose.waitUntilAtLeastOneExists(hasContentDescription("Next"), timeoutMillis = 5_000)
+    compose.onNodeWithContentDescription("Next").performClick()
+
+    compose.waitUntilAtLeastOneExists(hasText("Caffeine ingestion"), timeoutMillis = 10_000)
+    compose.waitUntilAtLeastOneExists(hasContentDescription("Done"), timeoutMillis = 10_000)
+    compose.onNodeWithContentDescription("Done").performClick()
+  }
+
+  @Test
+  fun createEditAndDeleteIngestionPersistsEndToEnd() {
+    acceptConditionsIfShown()
+    logCaffeineIngestion("100")
+
+    compose.waitUntilAtLeastOneExists(hasText("Caffeine"), timeoutMillis = 15_000)
+    compose.onAllNodesWithText("Caffeine").onFirst().performClick()
+
+    compose.waitUntilAtLeastOneExists(
+        hasText("100 mg", substring = true),
+        timeoutMillis = 10_000,
+    )
+    compose.onAllNodesWithText("100 mg", substring = true).onFirst().performClick()
+
+    compose.waitUntilAtLeastOneExists(hasText("Edit ingestion"), timeoutMillis = 10_000)
+    val doseField = compose.onNode(hasSetTextAction() and hasText("Dose"))
+    doseField.performScrollTo()
+    doseField.performTextClearance()
+    doseField.performTextInput("150")
+    Espresso.closeSoftKeyboard()
+    compose.onNodeWithContentDescription("Done").performClick()
+
+    compose.waitUntilAtLeastOneExists(
+        hasText("150 mg", substring = true),
+        timeoutMillis = 10_000,
+    )
+    compose.onAllNodesWithText("150 mg", substring = true).onFirst().performClick()
+    compose.waitUntilAtLeastOneExists(
+        hasContentDescription("Delete ingestion"),
+        timeoutMillis = 10_000,
+    )
+    compose.onNodeWithContentDescription("Delete ingestion").performClick()
+    compose.waitUntilAtLeastOneExists(hasText("Delete ingestion?"), timeoutMillis = 5_000)
+    compose.onNodeWithText("Delete").performClick()
+
+    compose.waitUntilAtLeastOneExists(hasContentDescription("Edit options"), timeoutMillis = 10_000)
+    compose.onNodeWithContentDescription("Edit options").performClick()
+    compose.waitUntilAtLeastOneExists(hasText("Delete experience"), timeoutMillis = 5_000)
+    compose.onNodeWithText("Delete experience").performClick()
+    compose.waitUntilAtLeastOneExists(hasText("Delete experience?"), timeoutMillis = 5_000)
+    compose.onNodeWithText("Delete").performClick()
+
+    compose.waitUntilAtLeastOneExists(hasContentDescription("Add"), timeoutMillis = 10_000)
+  }
+}
