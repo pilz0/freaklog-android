@@ -1,0 +1,84 @@
+package foo.pilz.freaklog.ui.tabs.settings.lock
+
+import android.content.Context
+import android.os.SystemClock
+import androidx.test.core.app.ApplicationProvider
+import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import org.junit.After
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+@OptIn(ExperimentalCoroutinesApi::class)
+class BiometricAuthManagerTest {
+
+  private val scope = TestScope(UnconfinedTestDispatcher() + SupervisorJob())
+  private val lockEnabledFlow = MutableStateFlow(false)
+  private val lockOptionFlow = MutableStateFlow(LockTimeOption.AFTER_5_MINUTES)
+
+  @After
+  fun tearDown() {
+    scope.cancel()
+  }
+
+  private fun createManager(): Pair<BiometricAuthManager, UserPreferences> {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val prefs = mockk<UserPreferences>()
+    every { prefs.isLockEnabledFlow } returns lockEnabledFlow
+    every { prefs.lockTimeOptionFlow } returns lockOptionFlow
+    coEvery { prefs.saveLockEnabled(any()) } answers { lockEnabledFlow.value = firstArg() }
+    coEvery { prefs.saveLockTimeOption(any()) } answers { lockOptionFlow.value = firstArg() }
+    return BiometricAuthManager(context, prefs, scope) to prefs
+  }
+
+  @Test
+  fun `shouldLock tracks lock preference toggled state and session timeout across pause resume`() {
+    val (manager, prefs) = createManager()
+    assertFalse(manager.shouldLock.value)
+
+    manager.setLockEnabled(true)
+    coVerify(exactly = 1) { prefs.saveLockEnabled(true) }
+    assertTrue(manager.shouldLock.value)
+    assertFalse(manager.isUnlocked.value)
+
+    manager.setLockTimeOption(LockTimeOption.IMMEDIATELY)
+    coVerify(exactly = 1) { prefs.saveLockTimeOption(LockTimeOption.IMMEDIATELY) }
+
+    ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(100))
+    manager.onAppPaused()
+    // Simulate having been unlocked prior to backgrounding.
+    manager.setLockEnabled(false)
+    assertFalse(manager.shouldLock.value)
+
+    lockEnabledFlow.value = true
+    ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(10))
+    manager.onAppResumed()
+    assertTrue(manager.shouldLock.value)
+
+    val pausedAtMs = SystemClock.elapsedRealtime()
+    assertTrue(pausedAtMs > 0L)
+  }
+
+  @Test
+  fun `availability returns non-null enum without throwing`() {
+    val (manager, _) = createManager()
+    assertNotNull(manager.availability())
+  }
+}
