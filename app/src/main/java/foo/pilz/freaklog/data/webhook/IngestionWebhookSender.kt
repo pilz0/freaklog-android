@@ -3,8 +3,10 @@ package foo.pilz.freaklog.data.webhook
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.data.room.experiences.entities.Ingestion
 import foo.pilz.freaklog.data.room.webhooks.IngestionWebhookMessageRepository
+import foo.pilz.freaklog.data.room.webhooks.TimedNoteWebhookMessageRepository
 import foo.pilz.freaklog.data.room.webhooks.WebhookRepository
 import foo.pilz.freaklog.data.room.webhooks.entities.IngestionWebhookMessage
+import foo.pilz.freaklog.data.room.webhooks.entities.Webhook
 import foo.pilz.freaklog.di.ApplicationScope
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -25,6 +27,7 @@ constructor(
     private val webhookService: WebhookService,
     private val webhookRepository: WebhookRepository,
     private val ingestionWebhookMessageRepository: IngestionWebhookMessageRepository,
+    private val timedNoteWebhookMessageRepository: TimedNoteWebhookMessageRepository,
     private val experienceRepo: ExperienceRepository,
     /** Remote deletes outlive the screen that asked for them. */
     @ApplicationScope private val remoteScope: CoroutineScope,
@@ -131,34 +134,74 @@ constructor(
    */
   suspend fun deleteWithMessages(ingestion: Ingestion) =
       deleteWithMessages(
-          links = { ingestionWebhookMessageRepository.getByIngestion(ingestion.id) },
+          collectTargets = {
+            collectTargets(
+                links = ingestionWebhookMessageRepository.getByIngestion(ingestion.id),
+                webhookIdOf = { it.webhookId },
+                messageIdOf = { it.messageId },
+                isCurrent = { link, url ->
+                  ingestionWebhookMessageRepository.isCurrentDestination(link, url)
+                },
+            )
+          },
           deleteLocally = { experienceRepo.delete(ingestion) },
       )
 
-  /** Deletes the experience with everything in it, and its ingestions' webhook messages. */
+  /**
+   * Deletes the experience with everything in it, and both its ingestions' and timed notes' webhook
+   * messages.
+   */
   suspend fun deleteExperienceWithMessages(experienceId: Int) =
       deleteWithMessages(
-          links = { ingestionWebhookMessageRepository.getByExperience(experienceId) },
+          collectTargets = {
+            val ingestionTargets =
+                collectTargets(
+                    links = ingestionWebhookMessageRepository.getByExperience(experienceId),
+                    webhookIdOf = { it.webhookId },
+                    messageIdOf = { it.messageId },
+                    isCurrent = { link, url ->
+                      ingestionWebhookMessageRepository.isCurrentDestination(link, url)
+                    },
+                )
+            val timedNoteTargets =
+                collectTargets(
+                    links = timedNoteWebhookMessageRepository.getByExperience(experienceId),
+                    webhookIdOf = { it.webhookId },
+                    messageIdOf = { it.messageId },
+                    isCurrent = { link, url ->
+                      timedNoteWebhookMessageRepository.isCurrentDestination(link, url)
+                    },
+                )
+            ingestionTargets + timedNoteTargets
+          },
           deleteLocally = { experienceRepo.deleteEverythingOfExperience(experienceId) },
       )
 
+  private suspend fun <T> collectTargets(
+      links: List<T>,
+      webhookIdOf: (T) -> Int,
+      messageIdOf: (T) -> String,
+      isCurrent: suspend (T, String) -> Boolean,
+  ): List<Pair<Webhook, String>> = links.mapNotNull { link ->
+    webhookRepository
+        .getById(webhookIdOf(link))
+        // A changed URL is another destination that never got this message.
+        ?.takeIf { isCurrent(link, it.url) }
+        ?.let { it to messageIdOf(link) }
+  }
+
   /**
-   * The message links are read before [deleteLocally]: deleting ingestions cascades to their links,
-   * which used to race the remote deletes so only the first webhook lost its message.
+   * The message links are read before [deleteLocally]: deleting ingestions or timed notes cascades
+   * to their links, which used to race the remote deletes so only the first webhook lost its
+   * message.
    */
   private suspend fun deleteWithMessages(
-      links: suspend () -> List<IngestionWebhookMessage>,
+      collectTargets: suspend () -> List<Pair<Webhook, String>>,
       deleteLocally: suspend () -> Unit,
   ) {
     val targets =
         try {
-          links().mapNotNull { link ->
-            webhookRepository
-                .getById(link.webhookId)
-                // A changed URL is another destination that never got this message.
-                ?.takeIf { ingestionWebhookMessageRepository.isCurrentDestination(link, it.url) }
-                ?.let { it to link.messageId }
-          }
+          collectTargets()
         } catch (ce: CancellationException) {
           throw ce
         } catch (e: Exception) {

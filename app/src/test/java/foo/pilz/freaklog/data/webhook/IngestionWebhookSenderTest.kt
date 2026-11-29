@@ -5,8 +5,10 @@ import assertk.assertions.containsExactly
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.data.room.experiences.entities.Ingestion
 import foo.pilz.freaklog.data.room.webhooks.IngestionWebhookMessageRepository
+import foo.pilz.freaklog.data.room.webhooks.TimedNoteWebhookMessageRepository
 import foo.pilz.freaklog.data.room.webhooks.WebhookRepository
 import foo.pilz.freaklog.data.room.webhooks.entities.IngestionWebhookMessage
+import foo.pilz.freaklog.data.room.webhooks.entities.TimedNoteWebhookMessage
 import foo.pilz.freaklog.data.room.webhooks.entities.Webhook
 import foo.pilz.freaklog.data.substances.AdministrationRoute
 import io.mockk.coEvery
@@ -24,12 +26,14 @@ class IngestionWebhookSenderTest {
   private val webhookService = mockk<WebhookService>()
   private val webhookRepository = mockk<WebhookRepository>()
   private val messageRepository = mockk<IngestionWebhookMessageRepository>()
+  private val timedNoteMessageRepository = mockk<TimedNoteWebhookMessageRepository>()
   private val experienceRepo = mockk<ExperienceRepository>()
   private val sender =
       IngestionWebhookSender(
           webhookService,
           webhookRepository,
           messageRepository,
+          timedNoteMessageRepository,
           experienceRepo,
           // Runs the background deletes right away.
           TestScope(UnconfinedTestDispatcher()),
@@ -247,13 +251,22 @@ class IngestionWebhookSenderTest {
             IngestionWebhookMessage(id = 1, ingestionId = 5, webhookId = 1, messageId = "m1"),
             IngestionWebhookMessage(id = 2, ingestionId = 6, webhookId = 2, messageId = "m2"),
         )
+    val noteLinks =
+        listOf(
+            TimedNoteWebhookMessage(id = 3, timedNoteId = 9, webhookId = 1, messageId = "n1"),
+        )
     coEvery { messageRepository.getByExperience(7) } answers
         {
           links.takeUnless { cascaded }.orEmpty()
         }
+    coEvery { timedNoteMessageRepository.getByExperience(7) } answers
+        {
+          noteLinks.takeUnless { cascaded }.orEmpty()
+        }
     coEvery { webhookRepository.getById(1) } returns friends
     coEvery { webhookRepository.getById(2) } returns personal
     coEvery { messageRepository.isCurrentDestination(any(), any()) } answers { !cascaded }
+    coEvery { timedNoteMessageRepository.isCurrentDestination(any(), any()) } answers { !cascaded }
     coEvery { experienceRepo.deleteEverythingOfExperience(7) } answers { cascaded = true }
     coEvery { webhookService.deleteWebhookMessage(any(), any()) } returns true
 
@@ -262,5 +275,6 @@ class IngestionWebhookSenderTest {
     coVerify { experienceRepo.deleteEverythingOfExperience(7) }
     coVerify { webhookService.deleteWebhookMessage(friends.url, "m1") }
     coVerify { webhookService.deleteWebhookMessage(personal.url, "m2") }
+    coVerify { webhookService.deleteWebhookMessage(friends.url, "n1") }
   }
 }

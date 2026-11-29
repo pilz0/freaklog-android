@@ -78,6 +78,13 @@ object AppModule {
 
   @Singleton
   @Provides
+  fun provideTimedNoteWebhookMessageDao(
+      appDatabase: AppDatabase
+  ): foo.pilz.freaklog.data.room.webhooks.TimedNoteWebhookMessageDao =
+      appDatabase.timedNoteWebhookMessageDao()
+
+  @Singleton
+  @Provides
   fun provideAppDatabase(@ApplicationContext context: Context): AppDatabase =
       Room.databaseBuilder(
               context,

@@ -86,6 +86,8 @@ data class WebhookSerializable(
     val isHyperlinked: Boolean = true,
     val isEnabled: Boolean = true,
     val sortOrder: Int = 0,
+    val sendTimedNotes: Boolean = true,
+    val timedNoteTemplate: String = "",
 ) {
   companion object {
     /**
@@ -134,6 +136,8 @@ data class WebhookSerializable(
             isHyperlinked = webhook.isHyperlinked,
             isEnabled = webhook.isEnabled,
             sortOrder = webhook.sortOrder,
+            sendTimedNotes = webhook.sendTimedNotes,
+            timedNoteTemplate = webhook.timedNoteTemplate,
         )
   }
 
@@ -148,6 +152,8 @@ data class WebhookSerializable(
           // reviews the destination endpoint and template before activating sends.
           isEnabled = false,
           sortOrder = sortOrder,
+          sendTimedNotes = sendTimedNotes,
+          timedNoteTemplate = timedNoteTemplate,
       )
 }
 

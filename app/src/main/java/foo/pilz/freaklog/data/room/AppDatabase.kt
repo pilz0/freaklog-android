@@ -46,8 +46,10 @@ import foo.pilz.freaklog.data.room.experiences.entities.TimedNote
 import foo.pilz.freaklog.data.room.reminders.ReminderDao
 import foo.pilz.freaklog.data.room.reminders.entities.Reminder
 import foo.pilz.freaklog.data.room.webhooks.IngestionWebhookMessageDao
+import foo.pilz.freaklog.data.room.webhooks.TimedNoteWebhookMessageDao
 import foo.pilz.freaklog.data.room.webhooks.WebhookDao
 import foo.pilz.freaklog.data.room.webhooks.entities.IngestionWebhookMessage
+import foo.pilz.freaklog.data.room.webhooks.entities.TimedNoteWebhookMessage
 import foo.pilz.freaklog.data.room.webhooks.entities.Webhook
 
 @TypeConverters(
@@ -56,7 +58,7 @@ import foo.pilz.freaklog.data.room.webhooks.entities.Webhook
     AdministrationRouteConverter::class,
 )
 @Database(
-    version = 32,
+    version = 33,
     entities =
         [
             Experience::class,
@@ -72,6 +74,7 @@ import foo.pilz.freaklog.data.room.webhooks.entities.Webhook
             CustomRecipeComponent::class,
             Webhook::class,
             IngestionWebhookMessage::class,
+            TimedNoteWebhookMessage::class,
             IngestionChangeLog::class,
             foo.pilz.freaklog.data.room.experiences.entities.IntakeLimit::class,
             foo.pilz.freaklog.data.room.experiences.entities.CustomRoa::class,
@@ -115,6 +118,7 @@ import foo.pilz.freaklog.data.room.webhooks.entities.Webhook
             AutoMigration(from = 29, to = 30),
             AutoMigration(from = 30, to = 31, spec = AppDatabase.DropInventory::class),
             AutoMigration(from = 31, to = 32, spec = AppDatabase.DropCustomFormulations::class),
+            AutoMigration(from = 32, to = 33),
         ],
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -129,6 +133,8 @@ abstract class AppDatabase : RoomDatabase() {
   abstract fun webhookDao(): WebhookDao
 
   abstract fun ingestionWebhookMessageDao(): IngestionWebhookMessageDao
+
+  abstract fun timedNoteWebhookMessageDao(): TimedNoteWebhookMessageDao
 
   /**
    * Legacy reminders (schema ≤ 16) only had interval-based scheduling. The v17 schema adds a
@@ -195,7 +201,7 @@ abstract class AppDatabase : RoomDatabase() {
      * The current schema version. Kept in sync with the `version = ` field on the `@Database`
      * annotation above. Exposed for migration tests so they don't have to hard-code the value.
      */
-    const val LATEST_SCHEMA_VERSION: Int = 32
+    const val LATEST_SCHEMA_VERSION: Int = 33
 
     /**
      * Installs change-log triggers on the Ingestion table. Called from both [MIGRATION_21_22]

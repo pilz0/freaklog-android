@@ -42,6 +42,8 @@ constructor(
   var url by mutableStateOf("")
   var displayName by mutableStateOf("")
   var template by mutableStateOf("")
+  var sendTimedNotes by mutableStateOf(true)
+  var timedNoteTemplate by mutableStateOf("")
   var isHyperlinked by mutableStateOf(true)
   var isEnabled by mutableStateOf(true)
   var useFreakQuery by mutableStateOf(true)
@@ -69,6 +71,8 @@ constructor(
       url = existing.url
       displayName = existing.displayName
       template = existing.template
+      sendTimedNotes = existing.sendTimedNotes
+      timedNoteTemplate = existing.timedNoteTemplate
       isHyperlinked = existing.isHyperlinked
       isEnabled = existing.isEnabled
       sortOrder = existing.sortOrder
@@ -92,6 +96,8 @@ constructor(
               isHyperlinked = isHyperlinked,
               isEnabled = isEnabled,
               sortOrder = sortOrder,
+              sendTimedNotes = sendTimedNotes,
+              timedNoteTemplate = timedNoteTemplate,
           )
       webhookRepository.upsert(webhook)
       userPreferences.saveWebhookUseFreakQuery(useFreakQuery)

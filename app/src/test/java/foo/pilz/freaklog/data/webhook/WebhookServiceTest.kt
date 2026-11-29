@@ -328,4 +328,49 @@ class WebhookServiceTest {
     assertEquals("Took: {note}", result)
     org.junit.Assert.assertFalse(result.contains("TOP_SECRET_MEDICAL_INFO"))
   }
+
+  @Test
+  fun testProcessTemplate_timedNoteDefaultAllValuesPresent() {
+    val result =
+        webhookService.processTemplate(
+            WebhookService.DEFAULT_TIMED_NOTE_TEMPLATE,
+            mapOf(
+                "user" to "Alice",
+                "experience" to "Forest Walk",
+                "time" to "14:30",
+                "note" to "Music sounds warmer",
+            ),
+        )
+    assertEquals("Alice (Forest Walk) at 14:30:\n> Music sounds warmer", result)
+  }
+
+  @Test
+  fun testProcessTemplate_timedNoteDefaultMissingExperienceAndTime() {
+    val result =
+        webhookService.processTemplate(
+            WebhookService.DEFAULT_TIMED_NOTE_TEMPLATE,
+            mapOf(
+                "user" to "Alice",
+                "experience" to "",
+                "time" to "",
+                "note" to "Calm now",
+            ),
+        )
+    assertEquals("Alice:\n> Calm now", result)
+  }
+
+  @Test
+  fun testProcessTemplate_timedNoteLiteralValuesDoNotCascade() {
+    val result =
+        webhookService.processTemplate(
+            WebhookService.DEFAULT_TIMED_NOTE_TEMPLATE,
+            mapOf(
+                "user" to "Alice",
+                "experience" to "{note}",
+                "time" to "14:30",
+                "note" to "{user}[{experience}]",
+            ),
+        )
+    assertEquals("Alice ({note}) at 14:30:\n> {user}[{experience}]", result)
+  }
 }

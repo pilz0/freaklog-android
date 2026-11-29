@@ -135,6 +135,24 @@ private fun WebhookEditorBody(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     SwitchRow("Enabled", viewModel.isEnabled) { viewModel.isEnabled = it }
+    SwitchRow("Send timed notes", viewModel.sendTimedNotes) { viewModel.sendTimedNotes = it }
+    if (viewModel.sendTimedNotes) {
+      OutlinedTextField(
+          value = viewModel.timedNoteTemplate,
+          onValueChange = { viewModel.timedNoteTemplate = it },
+          label = { Text("Timed note template (leave blank for default)") },
+          placeholder = { Text(WebhookService.DEFAULT_TIMED_NOTE_TEMPLATE) },
+          modifier = Modifier.fillMaxWidth(),
+          minLines = 2,
+      )
+      Text(
+          "Placeholders: {user}, {note}, {experience}, {time}. " +
+              "Square-bracketed blocks are removed when their placeholder is empty. " +
+              "FreakQuery tags are also supported.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
     SwitchRow("Link substances to Anodyne wiki", viewModel.isHyperlinked) {
       viewModel.isHyperlinked = it
     }

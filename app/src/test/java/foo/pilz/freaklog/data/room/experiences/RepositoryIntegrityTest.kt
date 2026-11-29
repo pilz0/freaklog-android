@@ -12,12 +12,15 @@ import foo.pilz.freaklog.data.export.ExperienceSerializable
 import foo.pilz.freaklog.data.export.JournalExport
 import foo.pilz.freaklog.data.export.WebhookSerializable
 import foo.pilz.freaklog.data.room.AppDatabase
+import foo.pilz.freaklog.data.room.experiences.entities.AdaptiveColor
 import foo.pilz.freaklog.data.room.experiences.entities.CustomRecipe
 import foo.pilz.freaklog.data.room.experiences.entities.CustomRecipeComponent
 import foo.pilz.freaklog.data.room.experiences.entities.CustomSubstance
 import foo.pilz.freaklog.data.room.experiences.entities.SubstanceCompanion
+import foo.pilz.freaklog.data.room.experiences.entities.TimedNote
 import foo.pilz.freaklog.data.room.reminders.entities.Reminder
 import foo.pilz.freaklog.data.room.webhooks.entities.IngestionWebhookMessage
+import foo.pilz.freaklog.data.room.webhooks.entities.TimedNoteWebhookMessage
 import foo.pilz.freaklog.data.substances.AdministrationRoute
 import foo.pilz.freaklog.testing.EntityBuilders
 import io.mockk.coEvery
@@ -114,12 +117,20 @@ class RepositoryIntegrityTest {
     assertRowCount("experience", 1)
     assertRowCount("ingestion", 0)
     assertRowCount("ingestion_webhook_message", 0)
+    assertRowCount("timed_note_webhook_message", 0)
     assertRowCount("reminder", 1)
     assertRowCount("webhook", 1)
 
     repository.deleteEverything()
 
-    listOf("experience", "reminder", "webhook").forEach { assertRowCount(it, 0) }
+    listOf(
+            "experience",
+            "reminder",
+            "webhook",
+            "ingestion_webhook_message",
+            "timed_note_webhook_message",
+        )
+        .forEach { assertRowCount(it, 0) }
   }
 
   @Test
@@ -186,6 +197,18 @@ class RepositoryIntegrityTest {
         export.copy(experiences = export.experiences.map { it.copy(title = "Original") })
     )
     val ingestionId = db.experienceDao().insert(EntityBuilders.ingestion(experienceId = 1)).toInt()
+    val timedNoteId =
+        db.experienceDao()
+            .insert(
+                TimedNote(
+                    time = EntityBuilders.FIXED_INSTANT,
+                    note = "Note",
+                    color = AdaptiveColor.BLUE,
+                    experienceId = 1,
+                    isPartOfTimeline = true,
+                )
+            )
+            .toInt()
     val webhookId = db.webhookDao().getAll().single().id
     db.ingestionWebhookMessageDao()
         .insert(
@@ -195,13 +218,28 @@ class RepositoryIntegrityTest {
                 messageId = "message",
             )
         )
+    db.timedNoteWebhookMessageDao()
+        .insert(
+            TimedNoteWebhookMessage(
+                timedNoteId = timedNoteId,
+                webhookId = webhookId,
+                messageId = "note-message",
+            )
+        )
   }
 
   private suspend fun assertSeedJournal() {
     assertThat(db.experienceDao().getExperience(1)?.title).isEqualTo("Original")
-    listOf("experience", "ingestion", "reminder", "webhook", "ingestion_webhook_message").forEach {
-      assertRowCount(it, 1)
-    }
+    listOf(
+            "experience",
+            "ingestion",
+            "TimedNote",
+            "reminder",
+            "webhook",
+            "ingestion_webhook_message",
+            "timed_note_webhook_message",
+        )
+        .forEach { assertRowCount(it, 1) }
   }
 
   private suspend fun rejectWrite(operation: String, table: String, action: suspend () -> Unit) {

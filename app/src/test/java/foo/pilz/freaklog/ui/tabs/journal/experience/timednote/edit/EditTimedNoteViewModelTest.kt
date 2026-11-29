@@ -7,6 +7,7 @@ import foo.pilz.freaklog.data.room.experiences.entities.AdaptiveColor
 import foo.pilz.freaklog.data.room.experiences.entities.SubstanceCompanion
 import foo.pilz.freaklog.data.room.experiences.entities.TimedNote
 import foo.pilz.freaklog.data.room.experiences.relations.IngestionWithCompanionAndCustomUnit
+import foo.pilz.freaklog.data.webhook.TimedNoteWebhookSender
 import foo.pilz.freaklog.testing.EntityBuilders
 import foo.pilz.freaklog.ui.utils.getLocalDateTime
 import io.mockk.coEvery
@@ -14,8 +15,10 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import java.time.Instant
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -41,6 +44,7 @@ class EditTimedNoteViewModelTest {
 
   private val testDispatcher = StandardTestDispatcher()
   private val experienceRepo = mockk<ExperienceRepository>()
+  private val timedNoteWebhookSender = mockk<TimedNoteWebhookSender>()
   private val t0 = Instant.parse("2026-05-01T14:00:00Z")
 
   @Before
@@ -50,6 +54,8 @@ class EditTimedNoteViewModelTest {
     every { experienceRepo.getTimedNotesFlowSorted(5) } returns flowOf(emptyList())
     coEvery { experienceRepo.update(any<TimedNote>()) } returns Unit
     coEvery { experienceRepo.delete(any<TimedNote>()) } returns Unit
+    coEvery { timedNoteWebhookSender.edit(any()) } returns Unit
+    coEvery { timedNoteWebhookSender.deleteWithMessages(any()) } returns Unit
   }
 
   @After
@@ -82,9 +88,12 @@ class EditTimedNoteViewModelTest {
             )
         every { experienceRepo.getTimedNotesFlowSorted(5) } returns flowOf(listOf(note))
 
+        val externalScope = CoroutineScope(SupervisorJob() + testDispatcher)
         val vm =
             EditTimedNoteViewModel(
                 experienceRepo = experienceRepo,
+                timedNoteWebhookSender = timedNoteWebhookSender,
+                externalScope = externalScope,
                 state = SavedStateHandle(mapOf("timedNoteId" to 12, "experienceId" to 5)),
             )
         try {
@@ -120,8 +129,20 @@ class EditTimedNoteViewModelTest {
                 }
             )
           }
+          coVerify(exactly = 1) {
+            timedNoteWebhookSender.edit(
+                match<TimedNote> {
+                  it.id == 12 &&
+                      it.time == t1 &&
+                      it.note == "Comedown" &&
+                      it.color == AdaptiveColor.BLUE &&
+                      !it.isPartOfTimeline
+                }
+            )
+          }
         } finally {
           vm.viewModelScope.cancel()
+          externalScope.cancel()
         }
       }
 
@@ -140,14 +161,19 @@ class EditTimedNoteViewModelTest {
         coEvery { experienceRepo.getTimedNote(12) } returns loaded
         coEvery { experienceRepo.getTimedNote(99) } returns null
 
+        val externalScope = CoroutineScope(SupervisorJob() + testDispatcher)
         val vm =
             EditTimedNoteViewModel(
                 experienceRepo = experienceRepo,
+                timedNoteWebhookSender = timedNoteWebhookSender,
+                externalScope = externalScope,
                 state = SavedStateHandle(mapOf("timedNoteId" to 12, "experienceId" to 5)),
             )
         val missingVm =
             EditTimedNoteViewModel(
                 experienceRepo = experienceRepo,
+                timedNoteWebhookSender = timedNoteWebhookSender,
+                externalScope = externalScope,
                 state = SavedStateHandle(mapOf("timedNoteId" to 99, "experienceId" to 5)),
             )
         try {
@@ -159,11 +185,13 @@ class EditTimedNoteViewModelTest {
           advanceUntilIdle()
 
           assertTrue(deleted)
-          coVerify(exactly = 1) { experienceRepo.delete(loaded) }
+          coVerify(exactly = 1) { timedNoteWebhookSender.deleteWithMessages(loaded) }
           coVerify(exactly = 0) { experienceRepo.update(any<TimedNote>()) }
+          coVerify(exactly = 0) { timedNoteWebhookSender.edit(any()) }
         } finally {
           vm.viewModelScope.cancel()
           missingVm.viewModelScope.cancel()
+          externalScope.cancel()
         }
       }
 }

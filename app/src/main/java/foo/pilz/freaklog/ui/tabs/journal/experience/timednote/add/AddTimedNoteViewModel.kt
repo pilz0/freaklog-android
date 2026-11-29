@@ -29,12 +29,15 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.data.room.experiences.entities.AdaptiveColor
 import foo.pilz.freaklog.data.room.experiences.entities.TimedNote
+import foo.pilz.freaklog.data.webhook.TimedNoteWebhookSender
+import foo.pilz.freaklog.di.ApplicationScope
 import foo.pilz.freaklog.ui.main.navigation.graphs.AddTimedNoteRoute
 import foo.pilz.freaklog.ui.utils.getInstant
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.firstOrNull
@@ -46,6 +49,8 @@ class AddTimedNoteViewModel
 @Inject
 constructor(
     private val experienceRepo: ExperienceRepository,
+    private val timedNoteWebhookSender: TimedNoteWebhookSender,
+    @ApplicationScope private val externalScope: CoroutineScope,
     state: SavedStateHandle,
 ) : ViewModel() {
   var note by mutableStateOf("")
@@ -117,7 +122,9 @@ constructor(
                 experienceId = experienceId,
                 isPartOfTimeline = isPartOfTimeline,
             )
-        experienceRepo.insert(newTimedNote)
+        val insertedId = experienceRepo.insert(newTimedNote)
+        val savedNote = newTimedNote.copy(id = insertedId)
+        externalScope.launch { timedNoteWebhookSender.send(savedNote) }
         withContext(Dispatchers.Main) { onDone() }
       } finally {
         isSaving = false

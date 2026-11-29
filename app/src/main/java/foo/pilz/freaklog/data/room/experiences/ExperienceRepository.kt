@@ -82,7 +82,7 @@ constructor(
 
   suspend fun insert(customUnit: CustomUnit) = experienceDao.insert(customUnit).toInt()
 
-  suspend fun insert(timedNote: TimedNote) = experienceDao.insert(timedNote)
+  suspend fun insert(timedNote: TimedNote): Int = experienceDao.insert(timedNote).toInt()
 
   suspend fun update(experience: Experience) {
     experienceDao.update(experience)
@@ -172,6 +172,7 @@ constructor(
       reminderDao.deleteAll()
       journalExport.reminders.forEach { reminderDao.insert(it) }
       ingestionWebhookMessageDao.deleteAll()
+      db.timedNoteWebhookMessageDao().deleteAll()
       webhookDao.deleteAll()
       db.customRecipeDao().deleteAllComponents()
       db.customRecipeDao().deleteAllRecipes()
@@ -225,6 +226,7 @@ constructor(
       experienceDao.deleteEverything()
       reminderDao.deleteAll()
       ingestionWebhookMessageDao.deleteAll()
+      db.timedNoteWebhookMessageDao().deleteAll()
       webhookDao.deleteAll()
       db.customRecipeDao().deleteAllComponents()
       db.customRecipeDao().deleteAllRecipes()

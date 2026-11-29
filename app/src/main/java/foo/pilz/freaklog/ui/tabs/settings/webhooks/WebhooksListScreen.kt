@@ -86,7 +86,8 @@ fun WebhooksListScreen(
       Box(modifier = Modifier.padding(padding)) {
         EmptyScreenDisclaimer(
             title = "No webhooks yet",
-            description = "Add a Discord webhook to post new ingestions to a channel",
+            description =
+                "Add a Discord webhook to post new ingestions and timed notes to a channel",
             icon = Icons.Outlined.Webhook,
         )
       }

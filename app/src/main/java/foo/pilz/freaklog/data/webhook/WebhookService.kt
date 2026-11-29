@@ -49,6 +49,16 @@ data class WebhookResult(
     val error: Exception?,
 )
 
+data class TimedNoteWebhookRequest(
+    val user: String,
+    val note: String,
+    val experienceTitle: String? = null,
+    val time: String? = null,
+    val template: String = WebhookService.DEFAULT_TIMED_NOTE_TEMPLATE,
+    val isHyperlinked: Boolean = false,
+    val substanceInfoUrl: String = AnodyneInstance.baseUrl + "/substance/",
+)
+
 /** Minimal logger seam so unit tests can avoid the Android framework. */
 internal fun interface WebhookLogger {
   fun warn(tag: String, message: String)
@@ -101,6 +111,7 @@ internal constructor(
   companion object {
     const val DEFAULT_TEMPLATE =
         "{user}: [{dose} {units} ]{substance}[{formulation}] via {route}[ at {site}][\n> {note}]"
+    const val DEFAULT_TIMED_NOTE_TEMPLATE = "{user}[ ({experience})][ at {time}]:\n> {note}"
     private const val MAX_RETRIES = 3
     private val TEMPLATE_BRACKET_REGEX = Regex("\\[([^\\[\\]]+)\\]")
     private val PLACEHOLDER_REGEX = Regex("\\{([a-zA-Z]+)\\}")
@@ -183,6 +194,33 @@ internal constructor(
     )
   }
 
+  suspend fun sendTimedNoteWebhook(
+      url: String,
+      request: TimedNoteWebhookRequest,
+  ): WebhookResult {
+    val payload = buildTimedNotePayload(request)
+    return sendPayloadWithRetry(
+        url = url,
+        payload = payload,
+        isEdit = false,
+        messageId = null,
+    )
+  }
+
+  suspend fun editTimedNoteWebhook(
+      url: String,
+      messageId: String,
+      request: TimedNoteWebhookRequest,
+  ): WebhookResult {
+    val payload = buildTimedNotePayload(request)
+    return sendPayloadWithRetry(
+        url = url,
+        payload = payload,
+        isEdit = true,
+        messageId = messageId,
+    )
+  }
+
   suspend fun deleteWebhookMessage(url: String, messageId: String): Boolean =
       withContext(Dispatchers.IO) {
         try {
@@ -216,11 +254,24 @@ internal constructor(
 
   private suspend fun sendWebhookWithRetry(request: WebhookDeliveryRequest): WebhookResult {
     val payload = buildWebhookPayload(request)
+    return sendPayloadWithRetry(
+        url = request.url,
+        payload = payload,
+        isEdit = request.isEdit,
+        messageId = request.messageId,
+    )
+  }
 
+  private suspend fun sendPayloadWithRetry(
+      url: String,
+      payload: JsonObject,
+      isEdit: Boolean,
+      messageId: String?,
+  ): WebhookResult {
     // An insecure or malformed destination won't get better by retrying.
     val webhookUrl =
         try {
-          checkedWebhookUrl(request.url)
+          checkedWebhookUrl(url)
         } catch (e: IllegalArgumentException) {
           return WebhookResult(success = false, messageId = null, error = e)
         }
@@ -234,8 +285,8 @@ internal constructor(
             performWebhookRequest(
                 webhookUrl = webhookUrl,
                 payload = payload,
-                isEdit = request.isEdit,
-                messageId = request.messageId,
+                isEdit = isEdit,
+                messageId = messageId,
             )
         return WebhookResult(success = true, messageId = result, error = null)
       } catch (ce: CancellationException) {
@@ -255,6 +306,25 @@ internal constructor(
     }
 
     return WebhookResult(success = false, messageId = null, error = lastError)
+  }
+
+  private suspend fun buildTimedNotePayload(request: TimedNoteWebhookRequest): JsonObject {
+    val values =
+        mapOf(
+            "user" to request.user,
+            "note" to request.note,
+            "experience" to (request.experienceTitle ?: ""),
+            "time" to (request.time ?: ""),
+        )
+    val finalContent =
+        renderWebhookTemplate(
+            template = request.template,
+            values = values,
+            isHyperlinked = request.isHyperlinked,
+            substanceInfoUrl = request.substanceInfoUrl,
+            substance = "",
+        )
+    return buildJsonObject { put("content", finalContent) }
   }
 
   private suspend fun buildWebhookPayload(request: WebhookDeliveryRequest): JsonObject {

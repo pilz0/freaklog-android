@@ -67,7 +67,7 @@ nix run --inputs-from . gradle2nix -- -t assembleRelease -t bundleRelease
 ## High-impact invariants
 
 - Android package namespace is `foo.pilz.freaklog` (not upstream `com.isaakhanimann.journal`).
-- Room schema version is `32` with an `@AutoMigration` chain in `AppDatabase.kt`.
+- Room schema version is `33` with an `@AutoMigration` chain in `AppDatabase.kt`.
 - The AI assistant uses its own raw-HTTP clients for the OpenAI, Anthropic and Gemini APIs in `data/ai/provider/`. Don't add provider SDKs (the archived `generative-ai-android` drops Gemini's `thoughtSignature`), and keep the raw `NativeContent` round-trip intact.
 - AI API keys are only stored encrypted (`AiProfileStore` + `AiKeyCipher`); never write them to plain preferences, logs or exports.
 - If dependencies or plugins change, regenerate `gradle.lock` (command above) or the Nix build breaks.
@@ -316,7 +316,7 @@ To upgrade: run `./gradlew versionCatalogUpdate --interactive --no-configuration
 
 ### Room database (`data/room/AppDatabase.kt`)
 
-Current schema version: **32**. All migrations from v1 to v32 are handled by `@AutoMigration`.
+Current schema version: **33**. All migrations from v1 to v33 are handled by `@AutoMigration`.
 The `16 → 17` step uses an `AutoMigrationSpec` (`AppDatabase.ReminderV16To17`) that
 back-fills `scheduleType = 'INTERVAL'` on legacy reminder rows so they don't silently
 disable when the new column default (`DAILY_AT_TIMES`) is applied without `timesOfDay`.
@@ -341,6 +341,7 @@ There is no schema version 13 — the migration jumps directly from 12 to 14
 | `CustomRecipeComponent`                           | One ingredient line within a recipe                                                                                  |
 | `Webhook`                                         | One Discord webhook destination (added in v18)                                                                       |
 | `IngestionWebhookMessage`                         | Link table mapping `Ingestion` ↔ `Webhook` with the Discord `messageId` returned for that destination (added in v18) |
+| `TimedNoteWebhookMessage`                         | Link table mapping `TimedNote` ↔ `Webhook` with the Discord `messageId` returned for that destination (added in v33) |
 | `IntakeLimit`                                     | Per-substance dose or count cap over a sliding window (v24)                                                          |
 | `CustomRoa`, `CustomRoaDose`, `CustomRoaDuration` | Per-route bioavailability, dose thresholds and duration phases of a `CustomSubstance` (v25)                          |
 | `CustomInteraction`, `CustomCrossTolerance`       | Interactions and cross-tolerances declared for a `CustomSubstance` (v25)                                             |

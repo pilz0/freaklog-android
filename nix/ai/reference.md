@@ -234,7 +234,7 @@ To upgrade: run `./gradlew versionCatalogUpdate --interactive --no-configuration
 
 ### Room database (`data/room/AppDatabase.kt`)
 
-Current schema version: **32**. All migrations from v1 to v32 are handled by `@AutoMigration`.
+Current schema version: **33**. All migrations from v1 to v33 are handled by `@AutoMigration`.
 The `16 → 17` step uses an `AutoMigrationSpec` (`AppDatabase.ReminderV16To17`) that
 back-fills `scheduleType = 'INTERVAL'` on legacy reminder rows so they don't silently
 disable when the new column default (`DAILY_AT_TIMES`) is applied without `timesOfDay`.
@@ -259,6 +259,7 @@ There is no schema version 13 — the migration jumps directly from 12 to 14
 | `CustomRecipeComponent`                           | One ingredient line within a recipe                                                                                  |
 | `Webhook`                                         | One Discord webhook destination (added in v18)                                                                       |
 | `IngestionWebhookMessage`                         | Link table mapping `Ingestion` ↔ `Webhook` with the Discord `messageId` returned for that destination (added in v18) |
+| `TimedNoteWebhookMessage`                         | Link table mapping `TimedNote` ↔ `Webhook` with the Discord `messageId` returned for that destination (added in v33) |
 | `IntakeLimit`                                     | Per-substance dose or count cap over a sliding window (v24)                                                          |
 | `CustomRoa`, `CustomRoaDose`, `CustomRoaDuration` | Per-route bioavailability, dose thresholds and duration phases of a `CustomSubstance` (v25)                          |
 | `CustomInteraction`, `CustomCrossTolerance`       | Interactions and cross-tolerances declared for a `CustomSubstance` (v25)                                             |

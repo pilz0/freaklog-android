@@ -29,11 +29,14 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.data.room.experiences.entities.AdaptiveColor
 import foo.pilz.freaklog.data.room.experiences.entities.TimedNote
+import foo.pilz.freaklog.data.webhook.TimedNoteWebhookSender
+import foo.pilz.freaklog.di.ApplicationScope
 import foo.pilz.freaklog.ui.main.navigation.graphs.EditTimedNoteRoute
 import foo.pilz.freaklog.ui.utils.getInstant
 import foo.pilz.freaklog.ui.utils.getLocalDateTime
 import java.time.LocalDateTime
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -50,6 +53,8 @@ class EditTimedNoteViewModel
 @Inject
 constructor(
     private val experienceRepo: ExperienceRepository,
+    private val timedNoteWebhookSender: TimedNoteWebhookSender,
+    @ApplicationScope private val externalScope: CoroutineScope,
     state: SavedStateHandle,
 ) : ViewModel() {
   var note by mutableStateOf("")
@@ -132,7 +137,7 @@ constructor(
     isBusy = true
     viewModelScope.launch {
       try {
-        experienceRepo.delete(currentNote)
+        timedNoteWebhookSender.deleteWithMessages(currentNote)
         withContext(Dispatchers.Main) { onDone() }
       } finally {
         isBusy = false
@@ -152,6 +157,8 @@ constructor(
         currentNote.color = color
         currentNote.isPartOfTimeline = isPartOfTimeline
         experienceRepo.update(currentNote)
+        val snapshot = currentNote.copy()
+        externalScope.launch { timedNoteWebhookSender.edit(snapshot) }
         withContext(Dispatchers.Main) { onDone() }
       } finally {
         isBusy = false

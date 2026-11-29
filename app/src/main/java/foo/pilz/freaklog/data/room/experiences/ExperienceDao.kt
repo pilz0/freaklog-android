@@ -516,7 +516,7 @@ interface ExperienceDao {
 
   @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(customUnit: CustomUnit): Long
 
-  @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(timedNote: TimedNote)
+  @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(timedNote: TimedNote): Long
 
   @Transaction
   suspend fun insertIngestionExperienceAndCompanion(

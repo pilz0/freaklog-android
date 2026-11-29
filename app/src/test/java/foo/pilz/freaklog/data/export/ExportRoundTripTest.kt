@@ -31,6 +31,7 @@ import foo.pilz.freaklog.data.room.experiences.entities.CustomRecipe
 import foo.pilz.freaklog.data.room.experiences.entities.CustomRecipeComponent
 import foo.pilz.freaklog.data.room.experiences.entities.CustomSubstance
 import foo.pilz.freaklog.data.room.webhooks.WebhookRepository
+import foo.pilz.freaklog.data.room.webhooks.entities.Webhook
 import foo.pilz.freaklog.data.substances.AdministrationRoute
 import foo.pilz.freaklog.testing.EntityBuilders
 import kotlinx.coroutines.flow.first
@@ -169,5 +170,47 @@ class ExportRoundTripTest {
     val ingestion = db.experienceDao().getSortedIngestionsFlow().first().single()
     assertThat(ingestion.substanceName).isEqualTo("Methylphenidate")
     assertThat(ingestion.formulationName).isEqualTo("Medikinet retard")
+  }
+
+  @Test
+  fun webhookTimedNoteSettingsSurviveRoundTripAndLegacyImportsDefaultToEnabled() = runTest {
+    val webhookRepo = WebhookRepository(db.webhookDao())
+    webhookRepo.insert(
+        Webhook(
+            name = "Friends",
+            url = "https://discord.com/api/webhooks/123/secret",
+            displayName = "Alice",
+            isEnabled = true,
+            sendTimedNotes = false,
+            timedNoteTemplate = "[{time}] {note}",
+        )
+    )
+
+    val json = buildJournalExportJson(repository, webhookRepo)
+    repository.deleteEverything()
+    repository.replaceEverything(lenientJson.decodeFromString(json))
+
+    val restored = webhookRepo.getAll().single()
+    assertThat(restored.isEnabled).isEqualTo(false)
+    assertThat(restored.sendTimedNotes).isEqualTo(false)
+    assertThat(restored.timedNoteTemplate).isEqualTo("[{time}] {note}")
+
+    val legacyJson =
+        """
+        {
+          "webhooks": [
+            {
+              "name": "Legacy",
+              "url": "https://discord.com/api/webhooks/456/REDACTED"
+            }
+          ]
+        }
+        """
+            .trimIndent()
+    repository.replaceEverything(lenientJson.decodeFromString(legacyJson))
+
+    val legacyRestored = webhookRepo.getAll().single()
+    assertThat(legacyRestored.sendTimedNotes).isEqualTo(true)
+    assertThat(legacyRestored.timedNoteTemplate).isEqualTo("")
   }
 }

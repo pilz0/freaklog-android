@@ -1137,4 +1137,127 @@ class WebhookServiceHttpTest {
       target.shutdown()
     }
   }
+
+  // ---------------------------------------------------------------------
+  // timed note webhooks
+  // ---------------------------------------------------------------------
+
+  @Test
+  fun sendTimedNoteWebhook_returnsMessageIdAndRendersDefaultTemplate() = runBlocking {
+    enqueue(200, """{"id":"note-123","content":"ok"}""")
+
+    val result =
+        service.sendTimedNoteWebhook(
+            url = baseUrl,
+            request =
+                TimedNoteWebhookRequest(
+                    user = "Alice",
+                    note = "Peaking gently",
+                    experienceTitle = "Lake Trip",
+                    time = "15:45",
+                    isHyperlinked = false,
+                ),
+        )
+
+    assertTrue(result.success)
+    assertNull(result.error)
+    assertEquals("note-123", result.messageId)
+    val req = takeRequest()
+    assertEquals("POST", req.method)
+    assertEquals("/webhooks/abc/token?wait=true", req.path)
+    assertEquals(
+        "Alice (Lake Trip) at 15:45:\n> Peaking gently",
+        JSONObject(req.body.readUtf8()).getString("content"),
+    )
+  }
+
+  @Test
+  fun sendTimedNoteWebhook_supportsHyperlinkingAndFreakQuery() = runBlocking {
+    enqueue(200, """{"id":"note-456"}""")
+    val svc = serviceWithFreakQuery { template, _ -> template.replace("{{today|count}}", "3") }
+
+    val result =
+        svc.sendTimedNoteWebhook(
+            url = baseUrl,
+            request =
+                TimedNoteWebhookRequest(
+                    user = "Alice",
+                    note = "Took Caffeine earlier",
+                    experienceTitle = "Study",
+                    time = "09:15",
+                    template = "{user} ({{today|count}}): {note}",
+                    isHyperlinked = true,
+                    substanceInfoUrl = "https://example.org/substance/",
+                ),
+        )
+
+    assertTrue(result.success)
+    assertEquals(
+        "Alice (3): Took [Caffeine](<https://example.org/substance/Caffeine>) earlier",
+        JSONObject(takeRequest().body.readUtf8()).getString("content"),
+    )
+  }
+
+  @Test
+  fun editTimedNoteWebhook_issuesPatchAndRetriesOn500() = runBlocking {
+    enqueue(500, "boom")
+    enqueue(200, """{"id":"note-777"}""")
+
+    val result =
+        service.editTimedNoteWebhook(
+            url = baseUrl,
+            messageId = "note-777",
+            request =
+                TimedNoteWebhookRequest(
+                    user = "Alice",
+                    note = "Updated note",
+                    experienceTitle = "Lake Trip",
+                    time = "16:00",
+                ),
+        )
+
+    assertTrue(result.success)
+    assertNull(result.messageId)
+    assertEquals(2, server.requestCount)
+    val first = takeRequest()
+    val second = takeRequest()
+    assertEquals("PATCH", first.method)
+    assertEquals("PATCH", second.method)
+    assertEquals("/webhooks/abc/token/messages/note-777", second.path)
+    assertEquals(
+        "Alice (Lake Trip) at 16:00:\n> Updated note",
+        JSONObject(second.body.readUtf8()).getString("content"),
+    )
+  }
+
+  @Test
+  fun timedNoteTextCannotIntroduceFreakQueryExpressions() = runBlocking {
+    enqueue(200, """{"id":"123"}""")
+    var evaluated = ""
+    val svc = serviceWithFreakQuery { template, _ ->
+      evaluated = template
+      template
+    }
+
+    val result =
+        svc.sendTimedNoteWebhook(
+            url = baseUrl,
+            request =
+                TimedNoteWebhookRequest(
+                    user = "Alice",
+                    note = "{{ private_journal }}",
+                    experienceTitle = "Trip",
+                    time = "12:00",
+                    template = "{note}",
+                    isHyperlinked = false,
+                ),
+        )
+
+    assertTrue(result.success)
+    assertEquals("{note}", evaluated)
+    assertEquals(
+        "{{ private_journal }}",
+        JSONObject(takeRequest().body.readUtf8()).getString("content"),
+    )
+  }
 }

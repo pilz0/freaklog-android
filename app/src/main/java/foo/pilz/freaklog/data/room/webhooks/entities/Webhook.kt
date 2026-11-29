@@ -10,6 +10,7 @@
 
 package foo.pilz.freaklog.data.room.webhooks.entities
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -39,4 +40,11 @@ data class Webhook(
     val isEnabled: Boolean = true,
     /** Stable ordering for the settings list and per-ingestion checklist. */
     val sortOrder: Int = 0,
+    /** When true, timed notes created/edited/deleted in experiences are sent to this webhook. */
+    @ColumnInfo(defaultValue = "1") val sendTimedNotes: Boolean = true,
+    /**
+     * Per-webhook template for timed note messages. When blank,
+     * [foo.pilz.freaklog.data.webhook.WebhookService.DEFAULT_TIMED_NOTE_TEMPLATE] is used.
+     */
+    @ColumnInfo(defaultValue = "") val timedNoteTemplate: String = "",
 )

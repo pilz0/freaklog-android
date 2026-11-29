@@ -306,6 +306,35 @@ class AppDatabaseMigrationTest {
         }
   }
 
+  @Test
+  fun migrate_v32_to_v33_adds_timed_note_webhook_columns_and_message_table() {
+    helper.createDatabase(TEST_DB, 32).use { db ->
+      db.execSQL(
+          "INSERT INTO webhook (id, name, url, displayName, template, isHyperlinked, isEnabled, sortOrder)" +
+              " VALUES (1, 'Friends', 'https://discord.com/api/webhooks/1/a', 'Alice', '', 1, 1, 0)"
+      )
+    }
+    helper
+        .runMigrationsAndValidate(
+            TEST_DB,
+            AppDatabase.LATEST_SCHEMA_VERSION,
+            /* validateDroppedTables = */ true,
+            AppDatabase.MIGRATION_21_22,
+        )
+        .use { db ->
+          db.query("SELECT sendTimedNotes, timedNoteTemplate FROM webhook WHERE id = 1").use {
+              cursor ->
+            check(cursor.moveToFirst())
+            assertEquals(1, cursor.getInt(0))
+            assertEquals("", cursor.getString(1))
+          }
+          db.query(
+                  "SELECT name FROM sqlite_master WHERE type='table' AND name='timed_note_webhook_message'"
+              )
+              .use { cursor -> check(cursor.moveToFirst()) }
+        }
+  }
+
   companion object {
     private const val TEST_DB = "migration-test.db"
 
@@ -347,6 +376,7 @@ class AppDatabaseMigrationTest {
             29 to 30,
             30 to 31,
             31 to 32,
+            32 to 33,
         )
   }
 }
