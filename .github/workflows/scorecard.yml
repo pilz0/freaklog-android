@@ -1,0 +1,51 @@
+---
+name: OpenSSF Scorecard
+on:
+  branch_protection_rule:
+  schedule:
+    # Weekly run, Tuesday 04:13 UTC
+    - cron: "13 4 * * 2"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Deny all permissions by default; each job grants the minimum required.
+permissions: {}
+
+concurrency:
+  group: scorecard-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  analysis:
+    name: Scorecard analysis
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write # Upload Scorecard SARIF results to Code Scanning.
+      contents: read
+      id-token: write # Fetch OIDC token for keyless OpenSSF Scorecard publishing.
+      actions: read # Read Actions data for branch_protection_rule Scorecard checks.
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run analysis
+        uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          # Publish results to the OpenSSF dashboard when repository is public.
+          publish_results: true
+
+      - name: Upload SARIF results to code scanning
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        with:
+          sarif_file: results.sarif
+          category: ossf-scorecard

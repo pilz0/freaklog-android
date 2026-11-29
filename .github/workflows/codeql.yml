@@ -18,9 +18,8 @@ jobs:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
     permissions:
-      security-events: write
-      packages: read
-      actions: read
+      security-events: write # Upload CodeQL SARIF analysis results to Code Scanning.
+      actions: read # Read GitHub Actions metadata during CodeQL analysis.
       contents: read
     strategy:
       fail-fast: false
@@ -63,7 +62,7 @@ jobs:
 
       - name: Build (Kotlin/Java)
         if: matrix.build-mode == 'manual'
-        run: ./gradlew :app:assembleDebug --no-daemon
+        run: bash .github/scripts/gradle-ci.sh :app:assembleDebug --no-daemon
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4

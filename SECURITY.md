@@ -42,11 +42,13 @@ also relevant to security researchers:
 - Build artifacts are signed and an SLSA build provenance attestation is
   generated via `actions/attest-build-provenance`.
 - The repository runs:
-  - **CodeQL** for `java-kotlin` and the `actions` workflow language.
-  - **OpenSSF Scorecard** for repository-level supply-chain hygiene.
-  - **Detekt** + **Android Lint** with SARIF uploaded to code scanning.
+  - **CodeQL** (`codeql.yml`) for `java-kotlin` and the `actions` workflow language.
+  - **OpenSSF Scorecard** (`scorecard.yml`) for repository-level supply-chain hygiene.
+  - **Gitleaks + CycloneDX SBOM + OSV-Scanner** (`security-scan.yml`) for secret detection and known-vulnerability scanning against `gradle.lock`.
+  - **Detekt** + **Android Lint** with expanded security rules and SARIF uploaded to code scanning.
   - **Dependency Review** on every pull request.
-  - **`step-security/harden-runner`** on every job.
+  - **`step-security/harden-runner`** on every job and **`zizmor --persona=auditor`** across all workflows.
+  - **Release artifact verification** checking APK manifest hardening flags (`aapt2`), APK v2+ signatures (`apksigner verify`), and AAB signatures (`jarsigner -verify -strict`).
 - Dependabot is enabled for `gradle` and `github-actions` ecosystems and
   must be re-pinned to a SHA whenever it bumps an action.
 

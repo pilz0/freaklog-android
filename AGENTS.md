@@ -6,8 +6,9 @@ The first sections are the quickstart. Everything from "Repository overview" on 
 
 ## Environment
 
-The toolchain (JDK 17, Android SDK, ripgrep, jq, plus static-analysis tools `statix`, `deadnix`,
-`zizmor`, `actionlint`, and `shellcheck`) comes from the flake's devShell. Enter it with
+The toolchain (JDK 17, Android SDK, ripgrep, jq, plus static-analysis and security tools
+`statix`, `deadnix`, `zizmor`, `actionlint`, `shellcheck`, `gitleaks`, `yamllint`, and `xmllint`)
+comes from the flake's devShell. Enter it with
 `direnv allow` (see `.envrc`) or `nix develop`, or run single commands as `nix develop -c <cmd>`.
 Don't install JDKs or SDKs by hand. If a tool is missing, add it to `devShells.default` in `flake.nix`.
 
@@ -232,13 +233,15 @@ app/src/main/java/foo/pilz/freaklog/
 
 Workflows live in `.github/workflows/`:
 
-| Workflow file            | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `build.yml`              | Wrapper validation, unit tests (3 shards), six JDK/locale/time-zone compatibility jobs, release tests/lint, `detektAll`, debug lint (`:app` and `:freakquery-android`), Kover, Gradle/Nix APK + AAB builds, Room schema checks (`schema-verification`), cross-module architecture hygiene (`architecture-hygiene`), test APK compilation, Nix checks (`treefmt`, `statix`, `deadnix`, `zizmor`, `actionlint`, `shellcheck`), and the API 31–37 emulator workflow. Runs on every push/PR; all jobs feed `ci-passed`. |
-| `release.yml`            | **Secret-handling.** Sign + Cloudflare R2 + Google Play (Internal & Alpha tracks) + GitHub release + SLSA build provenance. Triggered by `workflow_run` on a successful `Build and test` run on `main` / tags, or `workflow_dispatch`. Pull-request events never reach this workflow.                                                                                                                                                                                                                               |
-| `codeql.yml`             | CodeQL analysis for `java-kotlin` and `actions` languages with the `security-extended` query pack.                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `instrumented-tests.yml` | Reusable connected Android tests on API 31–37, called by every build. Also runs weekly and via `workflow_dispatch` (one selected API).                                                                                                                                                                                                                                                                                                                                                                              |
-| `dependency-review.yml`  | Blocks PRs that introduce known-vulnerable or AGPL dependencies.                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Workflow file            | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `build.yml`              | Wrapper validation, unit tests (3 shards), six JDK/locale/time-zone compatibility jobs, release tests/lint, `detektAll`, debug lint (`:app` and `:freakquery-android`), Kover, Gradle/Nix APK + AAB builds (with release manifest `aapt2` security verification), Room schema checks (`schema-verification`), cross-module architecture hygiene (`architecture-hygiene` including Detekt baseline cap and SBOM self-test), test APK compilation, Nix checks (`treefmt`, `statix`, `deadnix`, `zizmor --persona=auditor`, `actionlint`, `shellcheck`, `yamllint`, `xmllint`, `gitleaks`), and the API 31–37 emulator workflow. Runs on every push/PR; all jobs feed `ci-passed`. |
+| `release.yml`            | **Secret-handling.** Sign + `apksigner`/`jarsigner` verification + Cloudflare R2 + Google Play (Internal & Alpha tracks) + GitHub release + SLSA build provenance. Triggered by `workflow_run` on a successful `Build and test` run on `main` / tags, or `workflow_dispatch`. Pull-request events never reach this workflow.                                                                                                                                                                                                                                                                                                                                                    |
+| `codeql.yml`             | CodeQL analysis for `java-kotlin` and `actions` languages with the `security-extended` query pack.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `scorecard.yml`          | OpenSSF Scorecard supply-chain hygiene scan (weekly, on `main` pushes, and on `branch_protection_rule` changes) uploading SARIF to code scanning.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `security-scan.yml`      | Full-history `gitleaks` secret scan + CycloneDX 1.5 SBOM generation (`gradle-lock-to-sbom.py`) and `osv-scanner` vulnerability scan uploading SARIF to code scanning.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `instrumented-tests.yml` | Reusable connected Android tests on API 31–37, called by every build. Also runs weekly and via `workflow_dispatch` (one selected API).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `dependency-review.yml`  | Blocks PRs that introduce known-vulnerable or AGPL dependencies.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 ```
 push/PR  ──► build.yml
@@ -253,7 +256,7 @@ push/PR  ──► build.yml
               ├─ detekt    (`detektAll`, SARIF → code scanning)
               ├─ lint      (`:app` + `:freakquery-android`, SARIF → code scanning)
               ├─ build-app (matrix: apk | aab — unsigned)
-              ├─ nix-checks (`treefmt`, `statix`, `deadnix`, `zizmor`, `actionlint`, `shellcheck`)
+              ├─ nix-checks (`treefmt`, `statix`, `deadnix`, `zizmor --persona=auditor`, `actionlint`, `shellcheck`, `yamllint`, `xmllint`, `gitleaks`)
               ├─ nix-build (matrix: apk | aab)
               └─ ci-passed (aggregator status check)
 
@@ -631,17 +634,19 @@ All ViewModels use `@HiltViewModel` + `@Inject constructor`. Repositories and DA
   `REDUNDANT_VISIBILITY_MODIFIER` and `CAN_BE_VAL` warnings).
 - **Detekt**: `./gradlew detektAll`. Config in `config/detekt/detekt.yml`,
   `:app` baseline in `config/detekt/baseline.xml` (non-UI/prose findings burned
-  down), zero baseline on `:freakquery-android`. SARIF uploaded to code
+  down and capped at 180 entries), zero baseline on `:freakquery-android`. SARIF uploaded to code
   scanning. Fix new findings instead of adding them to the baseline.
 - **Android Lint**: `./gradlew :app:lintDebug :freakquery-android:lintDebug`.
-  `:app` uses `config/lint/lint.xml` (including Compose checks) and
+  `:app` uses `config/lint/lint.xml` (including Compose and expanded security checks) and
   `:freakquery-android` uses `config/lint/lint-library.xml`, with
   `checkDependencies = true`, `checkTestSources = true`,
   `checkAllWarnings = true`, `warningsAsErrors = true`, and `abortOnError = true`.
   SARIF uploaded to code scanning.
 - **Fast JVM invariant suite**: `app/src/test/java/foo/pilz/freaklog/StaticAnalysisInvariantsTest.kt`
   enforces namespace, coroutine/Compose/Room schema/manifest/locale/workflow
-  security invariants during unit test runs.
+  concurrency & SHA-pinning, HTTP redirect (`instanceFollowRedirects = false`),
+  bounded share-importer reading, plaintext preference secret exclusion, and
+  Detekt baseline cap invariants during unit test runs.
 - **Property-based & fuzz suites**: `*PropertyTest.kt` and `*FuzzTest.kt`
   (`DoseAndParserFuzzTest`, `PharmacokineticAndSchedulePropertyTest`,
   `ExportRoundTripPropertyTest`, and `QueryFuzzAndPropertyTest`) stress parsers,
@@ -659,10 +664,12 @@ All ViewModels use `@HiltViewModel` + `@Inject constructor`. Repositories and DA
   adds `nix-test-runners` + `nix-test-invariants` to `nix flake check`.
 - **Nix & workflow security checks**: `nix flake check` validates formatting
   (`treefmt`), Nix linting (`statix`, `deadnix`), GitHub Actions security
-  (`zizmor` with `.github/zizmor.yml`, `actionlint`, 40-hex SHA pinning, and
-  `persist-credentials: false`), shell scripts (`shellcheck`), dynamic Room
-  schemas (`1..LATEST`), test invariants, and cross-module legacy namespace
-  leaks. Tools live in `devShells.default`.
+  (`zizmor --persona=auditor` with `.github/zizmor.yml`, `actionlint`, 40-hex SHA
+  pinning, and `persist-credentials: false`), shell scripts (`shellcheck`), YAML
+  (`yamllint` with `config/yamllint.yml`), XML (`xmllint`), secret scanning
+  (`gitleaks`), CycloneDX SBOM converter self-checks (`gradle-lock-to-sbom.py`),
+  dynamic Room schemas (`1..LATEST`), test invariants, and cross-module legacy
+  namespace leaks. Tools live in `devShells.default`.
 - **Kover (coverage)**: `./gradlew :app:koverHtmlReportDebug :app:koverXmlReportDebug :app:koverVerifyDebug`
   (or `nix run .#test-coverage`). CI fails if coverage drops below `minBound`
   configured in `app/build.gradle.kts` (`>= 50`). Ratchet upward as the suite grows.

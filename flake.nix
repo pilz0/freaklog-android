@@ -197,7 +197,7 @@
                 actionlint -shellcheck=shellcheck -pyflakes= ${./.github/workflows}/*.yml
                 mkdir -p zizmor-root/.github
                 cp -r ${./.github/workflows} zizmor-root/.github/workflows
-                (cd zizmor-root && zizmor --offline --config ${./.github/zizmor.yml} .github/workflows)
+                (cd zizmor-root && zizmor --offline --persona=auditor --config ${./.github/zizmor.yml} .github/workflows)
                 touch $out
               '';
 
@@ -357,6 +357,67 @@
             }
             ${pkgs.coreutils}/bin/touch $out
           '';
+
+          secret-scan =
+            pkgs.runCommand "secret-scan"
+              {
+                nativeBuildInputs = [
+                  pkgs.gitleaks
+                ];
+              }
+              ''
+                set -eu
+                gitleaks dir --no-banner --redact --exit-code 1 ${./.}
+                touch $out
+              '';
+
+          yaml-lint =
+            pkgs.runCommand "yaml-lint"
+              {
+                nativeBuildInputs = [
+                  pkgs.yamllint
+                ];
+              }
+              ''
+                set -eu
+                yamllint -c ${./config/yamllint.yml} ${./.github} ${./config/detekt/detekt.yml} ${./config/yamllint.yml}
+                touch $out
+              '';
+
+          xml-lint =
+            pkgs.runCommand "xml-lint"
+              {
+                nativeBuildInputs = [
+                  pkgs.libxml2
+                ];
+              }
+              ''
+                set -eu
+                find ${./app/src/main/AndroidManifest.xml} ${./app/src/main/res} ${./config} -name '*.xml' -print0 | xargs -0 xmllint --noout
+                touch $out
+              '';
+
+          sbom-script-check =
+            pkgs.runCommand "sbom-script-check"
+              {
+                nativeBuildInputs = [
+                  pkgs.python3
+                ];
+              }
+              ''
+                set -eu
+                python3 ${./.github/scripts/gradle-lock-to-sbom.py} --self-test
+                python3 ${./.github/scripts/gradle-lock-to-sbom.py} --lockfile ${./gradle.lock} -o sbom.cdx.json
+                python3 -c '
+                import json, sys
+                with open("sbom.cdx.json", encoding="utf-8") as f:
+                    sbom = json.load(f)
+                assert sbom.get("bomFormat") == "CycloneDX"
+                assert sbom.get("specVersion") == "1.5"
+                assert len(sbom.get("components", [])) >= 100
+                '
+                touch $out
+              '';
         };
 
         # Also the environment for AI agents: Copilot's cloud agent loads it
@@ -367,8 +428,11 @@
             pkgs.jdk21
             pkgs.actionlint
             pkgs.deadnix
+            pkgs.gitleaks
+            pkgs.libxml2
             pkgs.shellcheck
             pkgs.statix
+            pkgs.yamllint
             pkgs.zizmor
             androidSdk.androidsdk
             pkgs.ripgrep
@@ -414,6 +478,10 @@
         nix-no-legacy-package-leaks.x86_64-linux = self.checks.x86_64-linux.nix-no-legacy-package-leaks;
         nix-workflow-security-invariants.x86_64-linux =
           self.checks.x86_64-linux.nix-workflow-security-invariants;
+        secret-scan.x86_64-linux = self.checks.x86_64-linux.secret-scan;
+        yaml-lint.x86_64-linux = self.checks.x86_64-linux.yaml-lint;
+        xml-lint.x86_64-linux = self.checks.x86_64-linux.xml-lint;
+        sbom-script-check.x86_64-linux = self.checks.x86_64-linux.sbom-script-check;
         nix-test-runners.x86_64-linux = self.checks.x86_64-linux.nix-test-runners;
         nix-test-invariants.x86_64-linux = self.checks.x86_64-linux.nix-test-invariants;
       };

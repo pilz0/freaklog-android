@@ -49,7 +49,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      actions: read
+      actions: read # Inspect triggering upstream build run via gh api.
     if: |
       github.event_name == 'workflow_dispatch' ||
       github.event.workflow_run.conclusion == 'success'
@@ -148,7 +148,7 @@ jobs:
     environment: signing
     permissions:
       contents: read
-      actions: read
+      actions: read # Download upstream unsigned APK artifact.
     steps:
       - name: Harden the runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -211,10 +211,15 @@ jobs:
         with:
           name: freaklog-apk
 
+      - name: Setup Android SDK build-tools
+        run: |
+          "${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0"
+
       - name: Verify APK signature and integrity
         run: |
           [ -f "freaklog.apk" ] || { echo "freaklog.apk missing"; exit 1; }
           unzip -t freaklog.apk
+          "${ANDROID_SDK_ROOT}/build-tools/37.0.0/apksigner" verify --verbose --print-certs freaklog.apk
           echo "APK size: $(stat -c%s freaklog.apk) bytes"
 
   sign-aab:
@@ -225,7 +230,7 @@ jobs:
     environment: signing
     permissions:
       contents: read
-      actions: read
+      actions: read # Download upstream unsigned AAB artifact.
     steps:
       - name: Harden the runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -288,10 +293,11 @@ jobs:
         with:
           name: freaklog-aab
 
-      - name: Verify AAB structure
+      - name: Verify AAB structure and signature
         run: |
           [ -f "freaklog.aab" ] || { echo "freaklog.aab missing"; exit 1; }
           unzip -t freaklog.aab
+          jarsigner -verify -strict freaklog.aab
           echo "AAB size: $(stat -c%s freaklog.aab) bytes"
 
   # =========================================================================
@@ -303,10 +309,10 @@ jobs:
     if: needs.preconditions.outputs.should-release == 'true'
     runs-on: ubuntu-latest
     permissions:
-      id-token: write
+      id-token: write # Mint Sigstore OIDC identity token for SLSA provenance.
       contents: read
-      attestations: write
-      actions: read
+      attestations: write # Publish SLSA build provenance attestations.
+      actions: read # Associate provenance attestation with run artifacts.
     steps:
       - name: Harden the runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -337,7 +343,7 @@ jobs:
     environment: production
     permissions:
       contents: read
-      actions: read
+      actions: read # Download signed APK artifact from this run.
     steps:
       - name: Harden the runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -369,7 +375,7 @@ jobs:
     environment: production
     permissions:
       contents: read
-      actions: read
+      actions: read # Download signed AAB artifact from this run.
     steps:
       - name: Harden the runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -401,7 +407,7 @@ jobs:
     environment: internal-track
     permissions:
       contents: read
-      actions: read
+      actions: read # Download signed AAB artifact from this run.
     steps:
       - name: Harden the runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -441,8 +447,8 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     permissions:
-      contents: write
-      actions: read
+      contents: write # Publish GitHub Releases and attach signed artifacts.
+      actions: read # Download signed artifacts from this run.
     steps:
       - name: Harden the runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0

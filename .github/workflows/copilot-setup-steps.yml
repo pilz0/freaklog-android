@@ -15,6 +15,10 @@ on:
 # Deny all permissions by default; the job grants the minimum required.
 permissions: {}
 
+concurrency:
+  group: copilot-setup-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   # The job MUST be called `copilot-setup-steps` or it will not be picked up by
   # the GitHub Copilot cloud agent.

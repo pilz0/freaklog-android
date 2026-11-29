@@ -6,8 +6,9 @@ Read this, then use `AGENTS.md` as the deep reference.
 
 ## Environment
 
-The toolchain (JDK 17, Android SDK, ripgrep, jq, plus static-analysis tools `statix`, `deadnix`,
-`zizmor`, `actionlint`, and `shellcheck`) comes from the flake's devShell. Enter it with
+The toolchain (JDK 17, Android SDK, ripgrep, jq, plus static-analysis and security tools
+`statix`, `deadnix`, `zizmor`, `actionlint`, `shellcheck`, `gitleaks`, `yamllint`, and `xmllint`)
+comes from the flake's devShell. Enter it with
 `direnv allow` (see `.envrc`) or `nix develop`, or run single commands as `nix develop -c <cmd>`.
 Don't install JDKs or SDKs by hand. If a tool is missing, add it to `devShells.default` in `flake.nix`.
 

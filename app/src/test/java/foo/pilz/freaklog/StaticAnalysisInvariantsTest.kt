@@ -361,6 +361,10 @@ class StaticAnalysisInvariantsTest {
       val content = lines.joinToString("\n")
       assertTrue("${wf.name} missing 'permissions: {}'", content.contains("permissions: {}"))
       assertTrue(
+          "${wf.name} missing 'concurrency:' limit",
+          Regex("""(?m)^concurrency:\s*$""").containsMatchIn(content),
+      )
+      assertTrue(
           "${wf.name} missing 'step-security/harden-runner'",
           content.contains("step-security/harden-runner"),
       )
@@ -403,5 +407,74 @@ class StaticAnalysisInvariantsTest {
             }
             .map { it.relativeTo(root).path }
     assertTrue("Potential secret interpolation in Log call: $hits", hits.isEmpty())
+  }
+
+  @Test
+  fun noFollowRedirectsEnabledOnSensitiveHttpClients() {
+    val root = repoRoot()
+    val sensitiveClients =
+        listOf(
+            "app/src/main/java/foo/pilz/freaklog/data/ai/provider/AiHttp.kt",
+            "app/src/main/java/foo/pilz/freaklog/data/ai/web/AiWebClient.kt",
+            "app/src/main/java/foo/pilz/freaklog/data/webhook/WebhookService.kt",
+        )
+    val falseRegex = Regex("""\binstanceFollowRedirects\s*=\s*false\b""")
+    val trueRegex = Regex("""\binstanceFollowRedirects\s*=\s*true\b""")
+    for (rel in sensitiveClients) {
+      val code = stripCommentsAndStrings(File(root, rel).readText())
+      assertTrue(
+          "$rel must explicitly set instanceFollowRedirects = false",
+          falseRegex.containsMatchIn(code),
+      )
+      assertTrue(
+          "$rel must never set instanceFollowRedirects = true",
+          !trueRegex.containsMatchIn(code),
+      )
+    }
+  }
+
+  @Test
+  fun allSharedFileImportersUseBoundedReader() {
+    val root = repoRoot()
+    val shareDir = File(root, "app/src/main/java/foo/pilz/freaklog/data/substanceshare")
+    val importers =
+        shareDir.listFiles { f -> f.isFile && f.name.endsWith("Importer.kt") }.orEmpty().toList()
+    assertTrue("Expected *Importer.kt files in ${shareDir.path}", importers.isNotEmpty())
+    val violations =
+        importers
+            .filter { file ->
+              val code = stripCommentsAndStrings(file.readText())
+              code.contains("openInputStream") && !code.contains("readSharedPayload")
+            }
+            .map { it.relativeTo(root).path }
+    assertTrue("Share importer bypasses readSharedPayload(): $violations", violations.isEmpty())
+  }
+
+  @Test
+  fun noPlaintextSecretPreferencesInUserPreferences() {
+    val root = repoRoot()
+    val prefsText =
+        File(
+                root,
+                "app/src/main/java/foo/pilz/freaklog/ui/tabs/settings/combinations/UserPreferences.kt",
+            )
+            .readText()
+    val secretPrefRegex =
+        Regex(
+            """PreferencesKey\(\s*"[^"]*(api_?key|backup_?password(?!_sealed)|passphrase)[^"]*"\s*\)""",
+            RegexOption.IGNORE_CASE,
+        )
+    assertTrue(
+        "Secret preference keys must not live in plaintext UserPreferences",
+        !secretPrefRegex.containsMatchIn(prefsText),
+    )
+  }
+
+  @Test
+  fun detektBaselineDoesNotGrow() {
+    val root = repoRoot()
+    val baselineText = File(root, "config/detekt/baseline.xml").readText()
+    val count = Regex("""<ID>""").findAll(baselineText).count()
+    assertTrue("Detekt baseline grew to $count entries (cap: 180)", count <= 180)
   }
 }
