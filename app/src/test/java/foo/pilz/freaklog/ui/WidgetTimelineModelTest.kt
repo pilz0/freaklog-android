@@ -612,4 +612,15 @@ class WidgetTimelineModelTest {
         resolved,
     )
   }
+
+  @Test
+  fun parseSubstanceColorsHandlesEscapesAndMalformedJson() {
+    val parsed =
+        parseSubstanceColors(
+            """{"Literal\\nName":123,"Quoted\"Name":456,"NotANumber":"abc","Bool":true}"""
+        )
+    assertEquals(mapOf("""Literal\nName""" to 123, """Quoted"Name""" to 456), parsed)
+    assertEquals(emptyMap<String, Int>(), parseSubstanceColors("not-json"))
+    assertEquals(emptyMap<String, Int>(), parseSubstanceColors(""))
+  }
 }

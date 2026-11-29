@@ -238,4 +238,12 @@ class QueryEngineTest {
     assertEquals("", Aliases.norm(""))
     assertEquals("a b c", Aliases.norm("A_B-C"))
   }
+
+  @Test
+  fun loadLogsRejectsDeeplyNestedJson() {
+    val open = "{\"nested\":".repeat(70)
+    val close = "}".repeat(70)
+    assertTrue(FreakQueryLoader.loadLogs("[${open}1$close]").isEmpty())
+    assertTrue(FreakQueryLoader.loadLogs("""{"experiences":${open}1$close}""").isEmpty())
+  }
 }

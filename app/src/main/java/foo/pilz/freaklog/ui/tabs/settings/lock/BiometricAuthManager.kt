@@ -10,16 +10,21 @@
 
 package foo.pilz.freaklog.ui.tabs.settings.lock
 
+import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import android.os.SystemClock
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Log
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import dagger.hilt.android.qualifiers.ApplicationContext
 import foo.pilz.freaklog.di.ApplicationScope
+import foo.pilz.freaklog.ui.refreshPrivateJournalPreviews
+import foo.pilz.freaklog.ui.tabs.journal.experience.notification.TimelineNotificationService
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import java.io.IOException
 import java.security.GeneralSecurityException
@@ -33,6 +38,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -106,7 +112,7 @@ constructor(
           LockTimeOption.IMMEDIATELY,
       )
 
-  private val _isUnlocked = kotlinx.coroutines.flow.MutableStateFlow(false)
+  private val _isUnlocked = MutableStateFlow(false)
   /** True when the user has authenticated for the current foreground session. */
   val isUnlocked: StateFlow<Boolean> = _isUnlocked
 
@@ -134,16 +140,9 @@ constructor(
       // Newly enabling the lock should immediately require auth on next foreground.
       if (enabled) {
         _isUnlocked.value = false
-        appContext.stopService(
-            android.content.Intent(
-                appContext,
-                foo.pilz.freaklog.ui.tabs.journal.experience.notification
-                        .TimelineNotificationService::class
-                    .java,
-            )
-        )
-        appContext.getSystemService(android.app.NotificationManager::class.java).cancelAll()
-        foo.pilz.freaklog.ui.refreshPrivateJournalPreviews(appContext)
+        appContext.stopService(Intent(appContext, TimelineNotificationService::class.java))
+        appContext.getSystemService(NotificationManager::class.java)?.cancelAll()
+        refreshPrivateJournalPreviews(appContext)
       } else {
         _isUnlocked.value = true
       }
@@ -213,7 +212,7 @@ constructor(
     // to prove that this prompt returned an authenticated Keystore cipher operation
     // before unlocking the in-memory app-lock overlay.
     val challenge = ByteArray(AUTH_CHALLENGE_SIZE_BYTES).also { secureRandom.nextBytes(it) }
-    val executor = androidx.core.content.ContextCompat.getMainExecutor(activity)
+    val executor = ContextCompat.getMainExecutor(activity)
     val callback =
         object : BiometricPrompt.AuthenticationCallback() {
           override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
@@ -235,7 +234,7 @@ constructor(
               _isUnlocked.value = true
               onUnlocked()
             } catch (e: GeneralSecurityException) {
-              android.util.Log.w("BiometricAuthManager", "Biometric proof verification failed", e)
+              Log.w(TAG, "Biometric proof verification failed", e)
               onError(ERROR_AUTH_NOT_VERIFIED)
             }
           }
@@ -262,7 +261,7 @@ constructor(
     } catch (e: InvalidKeyException) {
       // The auth key can be invalidated when the enrolled biometrics change.
       // Regenerate it once so the user can authenticate with the new enrollment.
-      android.util.Log.w("BiometricAuthManager", "Biometric key invalidated; regenerating", e)
+      Log.w(TAG, "Biometric key invalidated; regenerating", e)
       deleteSecretKey()
       try {
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())

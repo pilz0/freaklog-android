@@ -35,30 +35,53 @@ internal class Lexer(private val src: String) {
       val c = src[i]
       when {
         c.isWhitespace() -> i++
-        c == '(' -> single(tokens, TokType.LPAREN, "(")
-        c == ')' -> single(tokens, TokType.RPAREN, ")")
-        c == '{' -> single(tokens, TokType.LBRACE, "{")
-        c == '}' -> single(tokens, TokType.RBRACE, "}")
-        c == ',' -> single(tokens, TokType.COMMA, ",")
-        c == '.' -> single(tokens, TokType.DOT, ".")
         c == '"' -> tokens.add(string())
-        c == '!' && peek(1) == '=' -> pair(tokens, TokType.NEQ, "!=")
-        c == '!' -> single(tokens, TokType.BANG, "!")
-        c == '&' && peek(1) == '&' -> pair(tokens, TokType.ANDAND, "&&")
-        c == '|' && peek(1) == '|' -> pair(tokens, TokType.OROR, "||")
-        c == '=' && peek(1) == '=' -> pair(tokens, TokType.EQ, "==")
-        c == '<' && peek(1) == '=' -> pair(tokens, TokType.LE, "<=")
-        c == '<' -> single(tokens, TokType.LT, "<")
-        c == '>' && peek(1) == '=' -> pair(tokens, TokType.GE, ">=")
-        c == '>' -> single(tokens, TokType.GT, ">")
-        c == '-' && peek(1) == '>' -> pair(tokens, TokType.ARROW, "->")
         c.isDigit() -> tokens.add(number())
         c.isLetter() || c == '_' -> tokens.add(identifier())
-        else -> error("Unexpected character '$c' at index $i")
+        else -> tokenizeSymbol(tokens, c)
       }
     }
     tokens.add(Token(TokType.EOF, ""))
     return tokens
+  }
+
+  private fun tokenizeSymbol(tokens: MutableList<Token>, first: Char) {
+    val next = peek(1)
+    if (next != null) {
+      val pairText = "$first$next"
+      TWO_CHAR_TOKENS[pairText]?.let {
+        pair(tokens, it, pairText)
+        return
+      }
+    }
+    val singleType = SINGLE_CHAR_TOKENS[first] ?: error("Unexpected character '$first' at index $i")
+    single(tokens, singleType, first.toString())
+  }
+
+  private companion object {
+    val TWO_CHAR_TOKENS =
+        mapOf(
+            "!=" to TokType.NEQ,
+            "&&" to TokType.ANDAND,
+            "||" to TokType.OROR,
+            "==" to TokType.EQ,
+            "<=" to TokType.LE,
+            ">=" to TokType.GE,
+            "->" to TokType.ARROW,
+        )
+
+    val SINGLE_CHAR_TOKENS =
+        mapOf(
+            '(' to TokType.LPAREN,
+            ')' to TokType.RPAREN,
+            '{' to TokType.LBRACE,
+            '}' to TokType.RBRACE,
+            ',' to TokType.COMMA,
+            '.' to TokType.DOT,
+            '!' to TokType.BANG,
+            '<' to TokType.LT,
+            '>' to TokType.GT,
+        )
   }
 
   private fun single(tokens: MutableList<Token>, type: TokType, text: String) {

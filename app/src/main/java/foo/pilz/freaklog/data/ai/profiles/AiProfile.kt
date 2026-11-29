@@ -7,6 +7,7 @@ import foo.pilz.freaklog.data.ai.provider.AnthropicMessagesClient
 import foo.pilz.freaklog.data.ai.provider.GeminiClient
 import foo.pilz.freaklog.data.ai.provider.OpenAiChatClient
 import java.net.URI
+import java.net.URL
 import java.util.Locale
 import kotlinx.serialization.Serializable
 
@@ -145,13 +146,27 @@ data class AiProfile(
   }
 }
 
-/** `http://` URLs that don't point at this device itself. */
+/** `http://` URLs that don't point at this device itself, failing closed on ambiguous inputs. */
 fun isInsecureRemoteUrl(url: String): Boolean {
-  val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return false
-  if (!uri.scheme.equals("http", ignoreCase = true)) return false
-  val host = uri.host?.lowercase(Locale.ROOT) ?: return false
-  return host != "localhost" && host != "127.0.0.1" && host != "::1" && host != "[::1]"
+  val trimmed = url.trim()
+  if (trimmed.isEmpty()) return false
+  val uri = runCatching { URI(trimmed) }.getOrNull()
+  if (uri != null) {
+    return isInsecureHttpEndpoint(uri.scheme, uri.rawUserInfo, uri.host)
+  }
+  val parsedUrl = runCatching { URL(trimmed) }.getOrNull()
+  if (parsedUrl != null) {
+    return isInsecureHttpEndpoint(parsedUrl.protocol, parsedUrl.userInfo, parsedUrl.host)
+  }
+  return trimmed.startsWith("http:", ignoreCase = true)
 }
+
+private fun isInsecureHttpEndpoint(scheme: String?, userInfo: String?, host: String?): Boolean =
+    scheme.equals("http", ignoreCase = true) &&
+        (userInfo != null || host == null || !isLoopbackHost(host.lowercase(Locale.ROOT)))
+
+private fun isLoopbackHost(host: String): Boolean =
+    host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]"
 
 /** Creates the client that speaks [standard]. */
 fun aiClientFor(standard: AiApiStandard, endpoint: AiEndpoint): AiChatClient =

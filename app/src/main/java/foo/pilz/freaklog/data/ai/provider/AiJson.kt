@@ -24,12 +24,19 @@ internal object AiJson {
     return json
   }
 
-  /** Parses streamed tool arguments. Blank or broken JSON becomes an empty object. */
+  /**
+   * Parses streamed tool arguments. Blank, broken, or overly nested JSON becomes an empty object.
+   */
   fun parseArguments(raw: String): JSONObject {
     if (raw.isBlank()) return JSONObject()
     return try {
+      AiHttp.validateJsonNesting(raw)
       JSONObject(raw)
+    } catch (_: AiException) {
+      JSONObject()
     } catch (_: JSONException) {
+      JSONObject()
+    } catch (_: StackOverflowError) {
       JSONObject()
     }
   }

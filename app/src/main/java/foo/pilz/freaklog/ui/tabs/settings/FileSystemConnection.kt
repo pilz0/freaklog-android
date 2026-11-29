@@ -28,15 +28,12 @@ import javax.inject.Singleton
 
 @Singleton
 class FileSystemConnection @Inject constructor(@ApplicationContext private val context: Context) {
-  fun getTextFromUri(uri: Uri): String? {
-    try {
-      return context.contentResolver.openInputStream(uri)?.use { input ->
-        input.bufferedReader().use { it.readText() }
+  fun getTextFromUri(uri: Uri): String? =
+      try {
+        getBytesFromUri(uri)?.decodeToString()
+      } catch (_: IllegalArgumentException) {
+        null
       }
-    } catch (_: Exception) {
-      return null
-    }
-  }
 
   /** @throws IllegalArgumentException if the file exceeds [MAX_FILE_SIZE]. */
   fun getBytesFromUri(uri: Uri): ByteArray? =

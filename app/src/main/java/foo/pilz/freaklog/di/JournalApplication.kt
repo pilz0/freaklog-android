@@ -19,12 +19,16 @@
 package foo.pilz.freaklog.di
 
 import android.app.Application
+import android.util.Log
 import dagger.hilt.android.HiltAndroidApp
 import foo.pilz.freaklog.data.anodyne.AnodyneInstance
+import foo.pilz.freaklog.data.room.experiences.CustomSubstanceProfiles
 import foo.pilz.freaklog.data.room.webhooks.WebhookSeeder
 import foo.pilz.freaklog.data.substances.repositories.SubstanceRepository
+import foo.pilz.freaklog.ui.tabs.journal.experience.notification.TimelineNotificationChannel
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -36,9 +40,7 @@ class JournalApplication : Application() {
 
   // Injected only so it is created at startup: it loads custom substance profiles
   // into memory before the first screen asks for them synchronously.
-  @Inject
-  lateinit var customSubstanceProfiles:
-      foo.pilz.freaklog.data.room.experiences.CustomSubstanceProfiles
+  @Inject lateinit var customSubstanceProfiles: CustomSubstanceProfiles
 
   @Inject lateinit var substanceRepository: SubstanceRepository
 
@@ -48,9 +50,7 @@ class JournalApplication : Application() {
 
   override fun onCreate() {
     super.onCreate()
-    foo.pilz.freaklog.ui.tabs.journal.experience.notification.TimelineNotificationChannel.create(
-        this
-    )
+    TimelineNotificationChannel.create(this)
     applicationScope.launch(Dispatchers.IO) { substanceRepository.preload() }
     applicationScope.launch {
       userPreferences.anodyneBaseUrlFlow.collect { AnodyneInstance.baseUrl = it }
@@ -61,8 +61,10 @@ class JournalApplication : Application() {
       // Wrap in try/catch so a failed migration cannot crash app startup.
       try {
         webhookSeeder.seedIfNeeded()
+      } catch (ce: CancellationException) {
+        throw ce
       } catch (e: Exception) {
-        android.util.Log.e("JournalApplication", "Webhook seeding failed", e)
+        Log.e("JournalApplication", "Webhook seeding failed", e)
       }
     }
   }

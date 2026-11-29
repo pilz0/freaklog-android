@@ -38,6 +38,7 @@ class AnodyneWikiClient @Inject constructor() {
     private const val MAX_LIST_ITEMS = 10
     private const val INDEX_TTL_MS = 24L * 60 * 60 * 1000
     private const val MAX_CACHED_PAGES = 32
+    private const val MAX_JSON_DEPTH = 64
 
     /** Free-text fields that are kept, with the key they get in the tool result. */
     private val TEXT_FIELDS =
@@ -237,29 +238,31 @@ class AnodyneWikiClient @Inject constructor() {
     return result.filter { it.isNotBlank() }
   }
 
-  /** Reads any small JSON value into org.json types. */
-  private fun readValue(reader: JsonReader): Any =
-      when (reader.peek()) {
-        JsonToken.BEGIN_OBJECT ->
-            JSONObject().also { obj ->
-              reader.beginObject()
-              while (reader.hasNext()) obj.put(reader.nextName(), readValue(reader))
-              reader.endObject()
-            }
-        JsonToken.BEGIN_ARRAY ->
-            JSONArray().also { arr ->
-              reader.beginArray()
-              while (reader.hasNext()) arr.put(readValue(reader))
-              reader.endArray()
-            }
-        JsonToken.NUMBER -> reader.nextDouble()
-        JsonToken.BOOLEAN -> reader.nextBoolean()
-        JsonToken.NULL -> {
-          reader.nextNull()
-          JSONObject.NULL
-        }
-        else -> clean(reader.nextString())
+  /** Reads any small JSON value into org.json types with bounded recursion depth. */
+  private fun readValue(reader: JsonReader, depth: Int = 0): Any {
+    if (depth > MAX_JSON_DEPTH) throw AiException("The wiki page is too deeply nested.")
+    return when (reader.peek()) {
+      JsonToken.BEGIN_OBJECT ->
+          JSONObject().also { obj ->
+            reader.beginObject()
+            while (reader.hasNext()) obj.put(reader.nextName(), readValue(reader, depth + 1))
+            reader.endObject()
+          }
+      JsonToken.BEGIN_ARRAY ->
+          JSONArray().also { arr ->
+            reader.beginArray()
+            while (reader.hasNext()) arr.put(readValue(reader, depth + 1))
+            reader.endArray()
+          }
+      JsonToken.NUMBER -> reader.nextDouble()
+      JsonToken.BOOLEAN -> reader.nextBoolean()
+      JsonToken.NULL -> {
+        reader.nextNull()
+        JSONObject.NULL
       }
+      else -> clean(reader.nextString())
+    }
+  }
 
   private fun encodePathSegment(segment: String): String =
       URLEncoder.encode(segment, Charsets.UTF_8.name()).replace("+", "%20")

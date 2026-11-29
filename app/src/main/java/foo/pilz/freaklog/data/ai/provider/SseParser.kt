@@ -8,8 +8,6 @@ data class SseEvent(val event: String?, val data: String)
  * it returns an event whenever a blank line completes one.
  */
 class SseParser {
-  // ponytail: readLine buffers one line whole before these checks; a bounded line reader is the
-  // upgrade if a server ever streams a single endless line.
   private companion object {
     const val MAX_EVENT_CHARS = AiHttp.MAX_JSON_BYTES
     const val MAX_LINES_PER_EVENT = 100_000

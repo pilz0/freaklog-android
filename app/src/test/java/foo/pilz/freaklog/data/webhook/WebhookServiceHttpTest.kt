@@ -1102,4 +1102,39 @@ class WebhookServiceHttpTest {
     assertTrue(cancelled)
     assertEquals(1, server.requestCount)
   }
+
+  @Test
+  fun sendAndDeleteDoNotFollowRedirects() = runBlocking {
+    val target = MockWebServer().apply { start() }
+    try {
+      server.enqueue(
+          MockResponse().setResponseCode(302).addHeader("Location", target.url("/hook").toString())
+      )
+      val sendResult =
+          service.sendWebhook(
+              url = baseUrl,
+              user = "u",
+              substance = "s",
+              dose = null,
+              units = null,
+              isEstimate = false,
+              route = "r",
+              site = null,
+              note = null,
+              template = "{user}",
+              isHyperlinked = false,
+          )
+      assertFalse(sendResult.success)
+      assertEquals(0, target.requestCount)
+
+      server.enqueue(
+          MockResponse().setResponseCode(302).addHeader("Location", target.url("/hook").toString())
+      )
+      val deleted = service.deleteWebhookMessage(baseUrl, "123")
+      assertFalse(deleted)
+      assertEquals(0, target.requestCount)
+    } finally {
+      target.shutdown()
+    }
+  }
 }

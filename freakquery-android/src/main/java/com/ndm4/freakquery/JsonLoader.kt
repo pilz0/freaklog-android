@@ -2,6 +2,7 @@
 
 package com.ndm4.freakquery
 
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import org.json.JSONArray
@@ -9,12 +10,15 @@ import org.json.JSONException
 import org.json.JSONObject
 
 object FreakQueryLoader {
+  private const val MAX_JSON_DEPTH = 64
+  private const val MAX_INPUT_BYTES = 50 * 1024 * 1024
+
   fun loadLogs(
       json: String,
       config: FreakQueryConfig = FreakQueryConfig(),
   ): List<Map<String, Any?>> {
     val trimmed = json.trim()
-    if (trimmed.isEmpty()) return emptyList()
+    if (trimmed.isEmpty() || exceedsMaxJsonDepth(trimmed)) return emptyList()
 
     return try {
       when (trimmed.first()) {
@@ -32,13 +36,63 @@ object FreakQueryLoader {
   }
 
   fun loadLogs(file: File, config: FreakQueryConfig = FreakQueryConfig()): List<Map<String, Any?>> =
-      loadLogs(file.readText(Charsets.UTF_8), config)
+      try {
+        file.inputStream().use { loadLogs(it, config) }
+      } catch (e: IllegalArgumentException) {
+        android.util.Log.w("FreakQueryLoader", "Rejected oversized JSON input", e)
+        emptyList()
+      }
 
   fun loadLogs(
       inputStream: InputStream,
       config: FreakQueryConfig = FreakQueryConfig(),
   ): List<Map<String, Any?>> =
-      loadLogs(inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }, config)
+      try {
+        loadLogs(readBoundedUtf8(inputStream), config)
+      } catch (e: IllegalArgumentException) {
+        android.util.Log.w("FreakQueryLoader", "Rejected oversized JSON input", e)
+        emptyList()
+      }
+
+  private fun exceedsMaxJsonDepth(json: String): Boolean {
+    var depth = 0
+    var inString = false
+    var escaped = false
+    for (ch in json) {
+      if (inString) {
+        if (escaped) {
+          escaped = false
+        } else if (ch == '\\') {
+          escaped = true
+        } else if (ch == '"') {
+          inString = false
+        }
+        continue
+      }
+      when (ch) {
+        '"' -> inString = true
+        '{',
+        '[' -> if (++depth > MAX_JSON_DEPTH) return true
+        '}',
+        ']' -> if (depth > 0) depth--
+      }
+    }
+    return false
+  }
+
+  private fun readBoundedUtf8(inputStream: InputStream): String {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+    while (true) {
+      val read = inputStream.read(buffer)
+      if (read < 0) break
+      require(out.size() + read <= MAX_INPUT_BYTES) {
+        "FreakQuery JSON input exceeds maximum allowed size"
+      }
+      out.write(buffer, 0, read)
+    }
+    return out.toString(Charsets.UTF_8.name())
+  }
 
   private fun loadJournal(data: JSONObject, config: FreakQueryConfig): List<Map<String, Any?>> {
     val rows = mutableListOf<MutableMap<String, Any?>>()
@@ -108,31 +162,38 @@ object FreakQueryLoader {
     return rows
   }
 
-  internal fun jsonObjectToMap(obj: JSONObject): MutableMap<String, Any?> {
+  internal fun jsonObjectToMap(obj: JSONObject, depth: Int = 0): MutableMap<String, Any?> {
+    if (depth > MAX_JSON_DEPTH) {
+      throw JSONException("JSON nesting exceeds maximum depth of $MAX_JSON_DEPTH")
+    }
     val out = linkedMapOf<String, Any?>()
     val keys = obj.keys()
     while (keys.hasNext()) {
       val key = keys.next()
-      out[key] = convertJson(obj.opt(key))
+      out[key] = convertJson(obj.opt(key), depth + 1)
     }
     return out
   }
 
-  private fun convertJson(value: Any?): Any? =
-      when (value) {
-        null,
-        JSONObject.NULL -> null
-        is JSONObject -> jsonObjectToMap(value)
-        is JSONArray -> {
-          val list = mutableListOf<Any?>()
-          for (i in 0 until value.length()) list += convertJson(value.opt(i))
-          list
-        }
-        else -> value
+  private fun convertJson(value: Any?, depth: Int): Any? {
+    if (depth > MAX_JSON_DEPTH) {
+      throw JSONException("JSON nesting exceeds maximum depth of $MAX_JSON_DEPTH")
+    }
+    return when (value) {
+      null,
+      JSONObject.NULL -> null
+      is JSONObject -> jsonObjectToMap(value, depth)
+      is JSONArray -> {
+        val list = mutableListOf<Any?>()
+        for (i in 0 until value.length()) list += convertJson(value.opt(i), depth + 1)
+        list
       }
+      else -> value
+    }
+  }
 
   private fun jsonValue(obj: JSONObject, key: String): Any? {
     if (!obj.has(key) || obj.isNull(key)) return null
-    return convertJson(obj.opt(key))
+    return convertJson(obj.opt(key), depth = 1)
   }
 }

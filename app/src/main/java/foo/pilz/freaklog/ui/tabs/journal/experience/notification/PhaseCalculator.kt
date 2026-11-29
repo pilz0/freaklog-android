@@ -52,48 +52,11 @@ object PhaseCalculator {
       }
     }
 
-    val onsetMid = midpointSec(roaDuration.onset)
-    val comeupMid = midpointSec(roaDuration.comeup)
-    val peakMid = midpointSec(roaDuration.peak)
-    val offsetMid = midpointSec(roaDuration.offset)
-
-    val onsetEnd = onsetMid
-    val comeupEnd =
-        if (onsetEnd != null || comeupMid != null) (onsetEnd ?: 0f) + (comeupMid ?: 0f) else null
-    val peakEnd =
-        if (comeupEnd != null || peakMid != null) (comeupEnd ?: onsetEnd ?: 0f) + (peakMid ?: 0f)
-        else null
-    val offsetEnd =
-        if (peakEnd != null || offsetMid != null)
-            (peakEnd ?: comeupEnd ?: onsetEnd ?: 0f) + (offsetMid ?: 0f)
-        else null
-
-    val totalEnd = midpointSec(roaDuration.total) ?: offsetEnd
-
-    val (phase, timeToNextSec) =
-        when {
-          onsetEnd != null && effectElapsedSeconds < onsetEnd ->
-              Phase.ONSET to (onsetEnd - effectElapsedSeconds)
-
-          comeupEnd != null && effectElapsedSeconds < comeupEnd ->
-              Phase.COMEUP to (comeupEnd - effectElapsedSeconds)
-
-          peakEnd != null && effectElapsedSeconds < peakEnd ->
-              Phase.PEAK to (peakEnd - effectElapsedSeconds)
-
-          offsetEnd != null && effectElapsedSeconds < offsetEnd ->
-              Phase.OFFSET to (offsetEnd - effectElapsedSeconds)
-
-          totalEnd != null && effectElapsedSeconds < totalEnd ->
-              Phase.OFFSET to (totalEnd - effectElapsedSeconds)
-
-          else -> Phase.FINISHED to 1800f
-        }
-
-    val endOfEffect = listOfNotNull(offsetEnd, totalEnd).maxOrNull()
+    val boundaries = computeBoundaries(roaDuration)
+    val (phase, timeToNextSec) = resolvePhaseAndTimeToNext(effectElapsedSeconds, boundaries)
     val remaining =
         if (phase != Phase.FINISHED) {
-          endOfEffect?.minus(effectElapsedSeconds)?.coerceAtLeast(0f)
+          boundaries.endOfEffect?.minus(effectElapsedSeconds)?.coerceAtLeast(0f)
         } else {
           null
         }
@@ -107,6 +70,56 @@ object PhaseCalculator {
     val interval = smartInterval(nextRefreshSec)
     return PhaseResult(phase, elapsedSeconds, remaining, interval)
   }
+
+  private data class PhaseBoundaries(
+      val onsetEnd: Float?,
+      val comeupEnd: Float?,
+      val peakEnd: Float?,
+      val offsetEnd: Float?,
+      val totalEnd: Float?,
+  ) {
+    val endOfEffect: Float? = listOfNotNull(offsetEnd, totalEnd).maxOrNull()
+  }
+
+  private fun computeBoundaries(roaDuration: RoaDuration): PhaseBoundaries {
+    val onsetMid = midpointSec(roaDuration.onset)
+    val comeupMid = midpointSec(roaDuration.comeup)
+    val peakMid = midpointSec(roaDuration.peak)
+    val offsetMid = midpointSec(roaDuration.offset)
+
+    val onsetEnd = onsetMid
+    val comeupEnd =
+        if (onsetEnd != null || comeupMid != null) (onsetEnd ?: 0f) + (comeupMid ?: 0f) else null
+    val peakEnd =
+        if (comeupEnd != null || peakMid != null) (comeupEnd ?: onsetEnd ?: 0f) + (peakMid ?: 0f)
+        else null
+    val offsetEnd =
+        if (peakEnd != null || offsetMid != null) {
+          (peakEnd ?: comeupEnd ?: onsetEnd ?: 0f) + (offsetMid ?: 0f)
+        } else {
+          null
+        }
+    val totalEnd = midpointSec(roaDuration.total) ?: offsetEnd
+    return PhaseBoundaries(onsetEnd, comeupEnd, peakEnd, offsetEnd, totalEnd)
+  }
+
+  private fun resolvePhaseAndTimeToNext(
+      effectElapsedSeconds: Float,
+      boundaries: PhaseBoundaries,
+  ): Pair<Phase, Float> =
+      when {
+        boundaries.onsetEnd != null && effectElapsedSeconds < boundaries.onsetEnd ->
+            Phase.ONSET to (boundaries.onsetEnd - effectElapsedSeconds)
+        boundaries.comeupEnd != null && effectElapsedSeconds < boundaries.comeupEnd ->
+            Phase.COMEUP to (boundaries.comeupEnd - effectElapsedSeconds)
+        boundaries.peakEnd != null && effectElapsedSeconds < boundaries.peakEnd ->
+            Phase.PEAK to (boundaries.peakEnd - effectElapsedSeconds)
+        boundaries.offsetEnd != null && effectElapsedSeconds < boundaries.offsetEnd ->
+            Phase.OFFSET to (boundaries.offsetEnd - effectElapsedSeconds)
+        boundaries.totalEnd != null && effectElapsedSeconds < boundaries.totalEnd ->
+            Phase.OFFSET to (boundaries.totalEnd - effectElapsedSeconds)
+        else -> Phase.FINISHED to MAX_INTERVAL_SECONDS.toFloat()
+      }
 
   fun smartInterval(timeToNextTransitionSec: Float): Long {
     if (!timeToNextTransitionSec.isFinite()) return MAX_INTERVAL_SECONDS

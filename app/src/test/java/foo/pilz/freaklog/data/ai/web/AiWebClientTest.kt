@@ -4,6 +4,7 @@ import assertk.assertThat
 import assertk.assertions.contains
 import assertk.assertions.hasSize
 import assertk.assertions.isEqualTo
+import assertk.assertions.isNull
 import assertk.assertions.isTrue
 import foo.pilz.freaklog.data.ai.provider.AiException
 import java.net.URL
@@ -176,6 +177,42 @@ class AiWebClientTest {
     }
     assertThrows(AiException::class.java) {
       kotlinx.coroutines.runBlocking { client.fetchPage(server.url("/loop").toString()) }
+    }
+  }
+
+  @Test
+  fun braveSearchStripsTokenOnCrossOriginRedirectAndRejectsInsecureRemoteRedirect() = runTest {
+    val redirectTarget = MockWebServer().apply { start() }
+    try {
+      redirectTarget.enqueue(
+          MockResponse()
+              .setHeader("Content-Type", "application/json")
+              .setBody(
+                  """{"web":{"results":[{"title":"Target","url":"https://erowid.org/","description":"Vault"}]}}"""
+              )
+      )
+      server.enqueue(
+          MockResponse()
+              .setResponseCode(302)
+              .addHeader("Location", redirectTarget.url("/brave-next").toString())
+      )
+
+      val results = client.searchBrave("brave-secret-key", "lsd", 2)
+      assertThat(results).hasSize(1)
+      val redirectedReq = redirectTarget.takeRequest()
+      assertThat(redirectedReq.getHeader("X-Subscription-Token")).isNull()
+
+      server.enqueue(
+          MockResponse().setResponseCode(302).addHeader("Location", "http://example.com/steal")
+      )
+      try {
+        client.searchBrave("brave-secret-key", "lsd", 2)
+        throw AssertionError("Expected AiException")
+      } catch (e: AiException) {
+        assertThat(e.message.orEmpty()).contains("HTTPS is required")
+      }
+    } finally {
+      redirectTarget.shutdown()
     }
   }
 }

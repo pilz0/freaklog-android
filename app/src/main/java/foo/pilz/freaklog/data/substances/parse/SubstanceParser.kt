@@ -206,31 +206,10 @@ class SubstanceParser @Inject constructor() : SubstanceParserInterface {
   private fun RawBioavailability.toDomain(): Bioavailability? =
       if (min == null && max == null) null else Bioavailability(min, max)
 
-  private fun parseAdministrationRoute(rawRoute: String?): AdministrationRoute? {
-    return when (rawRoute?.uppercase(Locale.ROOT)) {
-      AdministrationRoute.ORAL.name -> AdministrationRoute.ORAL
-      AdministrationRoute.SUBLINGUAL.name -> AdministrationRoute.SUBLINGUAL
-      AdministrationRoute.BUCCAL.name -> AdministrationRoute.BUCCAL
-      AdministrationRoute.INSUFFLATED.name -> AdministrationRoute.INSUFFLATED
-      AdministrationRoute.RECTAL.name -> AdministrationRoute.RECTAL
-      AdministrationRoute.TRANSDERMAL.name -> AdministrationRoute.TRANSDERMAL
-      AdministrationRoute.SUBCUTANEOUS.name -> AdministrationRoute.SUBCUTANEOUS
-      AdministrationRoute.INTRAMUSCULAR.name -> AdministrationRoute.INTRAMUSCULAR
-      AdministrationRoute.INTRAVENOUS.name -> AdministrationRoute.INTRAVENOUS
-      AdministrationRoute.SMOKED.name -> AdministrationRoute.SMOKED
-      AdministrationRoute.INHALED.name -> AdministrationRoute.INHALED
-      else -> null
-    }
-  }
+  private fun parseAdministrationRoute(rawRoute: String?): AdministrationRoute? =
+      rawRoute?.uppercase(Locale.ROOT)?.let(ROUTE_BY_NAME::get)
 
-  private fun parseDurationUnits(units: String): DurationUnits? =
-      when (units) {
-        DurationUnits.SECONDS.text -> DurationUnits.SECONDS
-        DurationUnits.MINUTES.text -> DurationUnits.MINUTES
-        DurationUnits.HOURS.text -> DurationUnits.HOURS
-        DurationUnits.DAYS.text -> DurationUnits.DAYS
-        else -> null
-      }
+  private fun parseDurationUnits(units: String): DurationUnits? = DURATION_UNITS_BY_TEXT[units]
 
   override fun extractSubstanceString(string: String): String? {
     return try {
@@ -246,24 +225,16 @@ class SubstanceParser @Inject constructor() : SubstanceParserInterface {
 
   private fun parseCategories(wholeFile: JSONObject): List<Category> {
     val jsonCategories = wholeFile.getJSONArray("categories")
-    val categories: MutableList<Category> = mutableListOf()
-    for (i in 0 until jsonCategories.length()) {
-      val jsonCategory = jsonCategories.getOptionalJSONObject(i) ?: continue
-      val newCategory = parseCategory(jsonCategory) ?: continue
-      categories.add(newCategory)
+    return (0 until jsonCategories.length()).mapNotNull { i ->
+      jsonCategories.getOptionalJSONObject(i)?.let(::parseCategory)
     }
-    return categories
   }
 
   private fun parseSubstances(wholeFile: JSONObject): List<Substance> {
     val jsonSubstances = wholeFile.getJSONArray("substances")
-    val substances: MutableList<Substance> = mutableListOf()
-    for (i in 0 until jsonSubstances.length()) {
-      val jsonCategory = jsonSubstances.getOptionalJSONObject(i) ?: continue
-      val newSubstance = parseSubstance(jsonCategory)
-      substances.add(newSubstance)
+    return (0 until jsonSubstances.length()).mapNotNull { i ->
+      jsonSubstances.getOptionalJSONObject(i)?.let(::parseSubstance)
     }
-    return substances
   }
 
   private fun parseCategory(jsonCategory: JSONObject): Category? {
@@ -376,34 +347,13 @@ class SubstanceParser @Inject constructor() : SubstanceParserInterface {
 
   private fun parseRoas(jsonRoas: JSONArray?): List<Roa> {
     if (jsonRoas == null) return emptyList()
-    val roas: MutableList<Roa> = mutableListOf()
-    for (i in 0 until jsonRoas.length()) {
-      val oneJsonRoa = jsonRoas.getOptionalJSONObject(i) ?: continue
-      val roa = parseRoa(oneJsonRoa)
-      if (roa != null) {
-        roas.add(roa)
-      }
+    return (0 until jsonRoas.length()).mapNotNull { i ->
+      jsonRoas.getOptionalJSONObject(i)?.let(::parseRoa)
     }
-    return roas
   }
 
   private fun parseRoa(oneJsonRoa: JSONObject): Roa? {
-    val routeName = oneJsonRoa.getOptionalString("name")?.uppercase() ?: return null
-    val route =
-        when (routeName) {
-          AdministrationRoute.ORAL.name -> AdministrationRoute.ORAL
-          AdministrationRoute.SUBLINGUAL.name -> AdministrationRoute.SUBLINGUAL
-          AdministrationRoute.BUCCAL.name -> AdministrationRoute.BUCCAL
-          AdministrationRoute.INSUFFLATED.name -> AdministrationRoute.INSUFFLATED
-          AdministrationRoute.RECTAL.name -> AdministrationRoute.RECTAL
-          AdministrationRoute.TRANSDERMAL.name -> AdministrationRoute.TRANSDERMAL
-          AdministrationRoute.SUBCUTANEOUS.name -> AdministrationRoute.SUBCUTANEOUS
-          AdministrationRoute.INTRAMUSCULAR.name -> AdministrationRoute.INTRAMUSCULAR
-          AdministrationRoute.INTRAVENOUS.name -> AdministrationRoute.INTRAVENOUS
-          AdministrationRoute.SMOKED.name -> AdministrationRoute.SMOKED
-          AdministrationRoute.INHALED.name -> AdministrationRoute.INHALED
-          else -> return null
-        }
+    val route = parseAdministrationRoute(oneJsonRoa.getOptionalString("name")) ?: return null
     val jsonRoaDose = oneJsonRoa.getOptionalJSONObject("dose")
     val roaDose = parseRoaDose(jsonRoaDose)
     val jsonRoaDuration = oneJsonRoa.getOptionalJSONObject("duration")
@@ -420,35 +370,15 @@ class SubstanceParser @Inject constructor() : SubstanceParserInterface {
 
   private fun parseFormulations(jsonFormulations: JSONArray?): List<Formulation> {
     if (jsonFormulations == null) return emptyList()
-    val formulations: MutableList<Formulation> = mutableListOf()
-    for (i in 0 until jsonFormulations.length()) {
-      val oneJsonFormulation = jsonFormulations.getOptionalJSONObject(i) ?: continue
-      val formulation = parseFormulation(oneJsonFormulation)
-      if (formulation != null) {
-        formulations.add(formulation)
-      }
+    return (0 until jsonFormulations.length()).mapNotNull { i ->
+      jsonFormulations.getOptionalJSONObject(i)?.let(::parseFormulation)
     }
-    return formulations
   }
 
   private fun parseFormulation(oneJsonFormulation: JSONObject): Formulation? {
     val name = oneJsonFormulation.getOptionalString("name") ?: return null
-    val routeName = oneJsonFormulation.getOptionalString("route")?.uppercase() ?: return null
     val route =
-        when (routeName) {
-          AdministrationRoute.ORAL.name -> AdministrationRoute.ORAL
-          AdministrationRoute.SUBLINGUAL.name -> AdministrationRoute.SUBLINGUAL
-          AdministrationRoute.BUCCAL.name -> AdministrationRoute.BUCCAL
-          AdministrationRoute.INSUFFLATED.name -> AdministrationRoute.INSUFFLATED
-          AdministrationRoute.RECTAL.name -> AdministrationRoute.RECTAL
-          AdministrationRoute.TRANSDERMAL.name -> AdministrationRoute.TRANSDERMAL
-          AdministrationRoute.SUBCUTANEOUS.name -> AdministrationRoute.SUBCUTANEOUS
-          AdministrationRoute.INTRAMUSCULAR.name -> AdministrationRoute.INTRAMUSCULAR
-          AdministrationRoute.INTRAVENOUS.name -> AdministrationRoute.INTRAVENOUS
-          AdministrationRoute.SMOKED.name -> AdministrationRoute.SMOKED
-          AdministrationRoute.INHALED.name -> AdministrationRoute.INHALED
-          else -> return null
-        }
+        parseAdministrationRoute(oneJsonFormulation.getOptionalString("route")) ?: return null
     val jsonDose = oneJsonFormulation.getOptionalJSONObject("dose")
     val dose = parseRoaDose(jsonDose)
     val jsonDuration = oneJsonFormulation.getOptionalJSONObject("duration")
@@ -514,14 +444,7 @@ class SubstanceParser @Inject constructor() : SubstanceParserInterface {
     if ((min == null && max == null) || units == null) {
       return null
     }
-    val durationUnits =
-        when (units) {
-          DurationUnits.SECONDS.text -> DurationUnits.SECONDS
-          DurationUnits.MINUTES.text -> DurationUnits.MINUTES
-          DurationUnits.HOURS.text -> DurationUnits.HOURS
-          DurationUnits.DAYS.text -> DurationUnits.DAYS
-          else -> null
-        }
+    val durationUnits = parseDurationUnits(units)
     return DurationRange(
         min?.toFloat(),
         max?.toFloat(),
@@ -540,14 +463,34 @@ class SubstanceParser @Inject constructor() : SubstanceParserInterface {
     }
   }
 
-  private fun parseCrossTolerances(jsonTolerances: JSONArray?): List<String> {
-    if (jsonTolerances == null) return emptyList()
-    val tolNames: MutableList<String> = mutableListOf()
-    for (i in 0 until jsonTolerances.length()) {
-      val tolName = jsonTolerances.getOptionalString(i) ?: continue
-      tolNames.add(tolName)
-    }
-    return tolNames
+  private fun parseCrossTolerances(jsonTolerances: JSONArray?): List<String> =
+      parseJsonArrayToStringArray(jsonTolerances)
+
+  private companion object {
+    val ROUTE_BY_NAME: Map<String, AdministrationRoute> =
+        listOf(
+                AdministrationRoute.ORAL,
+                AdministrationRoute.SUBLINGUAL,
+                AdministrationRoute.BUCCAL,
+                AdministrationRoute.INSUFFLATED,
+                AdministrationRoute.RECTAL,
+                AdministrationRoute.TRANSDERMAL,
+                AdministrationRoute.SUBCUTANEOUS,
+                AdministrationRoute.INTRAMUSCULAR,
+                AdministrationRoute.INTRAVENOUS,
+                AdministrationRoute.SMOKED,
+                AdministrationRoute.INHALED,
+            )
+            .associateBy { it.name }
+
+    val DURATION_UNITS_BY_TEXT: Map<String, DurationUnits> =
+        listOf(
+                DurationUnits.SECONDS,
+                DurationUnits.MINUTES,
+                DurationUnits.HOURS,
+                DurationUnits.DAYS,
+            )
+            .associateBy { it.text }
   }
 }
 

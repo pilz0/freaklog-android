@@ -197,6 +197,7 @@ fun sampleRangeCurve(
     offset: Float,
 ): List<RawPoint> {
   if (startX >= endX) return emptyList()
+  val params = RangeCurveParams(startX, endX, hMax, onset, comeup, peak, offset)
   val steps = 30
   val startSample = startX + onset
   val endSample = endX + onset + comeup + peak + offset
@@ -204,34 +205,33 @@ fun sampleRangeCurve(
   val interior =
       (1 until steps).map { step ->
         val x = startSample + step * stepSize
-        RawPoint(
-            seconds = x,
-            height = expressionAt(x, startX, endX, hMax, onset, comeup, peak, offset),
-        )
+        RawPoint(seconds = x, height = expressionAt(x, params))
       }
   return listOf(RawPoint(startSample, 0f)) + interior + listOf(RawPoint(endSample, 0f))
 }
 
-private fun expressionAt(
-    x: Float,
-    startX: Float,
-    endX: Float,
-    hMax: Float,
-    onset: Float,
-    comeup: Float,
-    peak: Float,
-    offset: Float,
-): Float {
-  val denominator = comeup.toDouble() * offset.toDouble() * (endX - startX).toDouble()
+private data class RangeCurveParams(
+    val startX: Float,
+    val endX: Float,
+    val hMax: Float,
+    val onset: Float,
+    val comeup: Float,
+    val peak: Float,
+    val offset: Float,
+)
+
+private fun expressionAt(x: Float, params: RangeCurveParams): Float {
+  val denominator =
+      params.comeup.toDouble() * params.offset.toDouble() * (params.endX - params.startX).toDouble()
   if (denominator == 0.0) return 0f
 
   val xd = x.toDouble()
-  val s = startX.toDouble()
-  val e = endX.toDouble()
-  val on = onset.toDouble()
-  val cu = comeup.toDouble()
-  val pk = peak.toDouble()
-  val off = offset.toDouble()
+  val s = params.startX.toDouble()
+  val e = params.endX.toDouble()
+  val on = params.onset.toDouble()
+  val cu = params.comeup.toDouble()
+  val pk = params.peak.toDouble()
+  val off = params.offset.toDouble()
   fun clamp(v: Double) = min(e, max(s, v))
 
   val term1 = 2 * cu * off * (clamp(-cu - on + xd) - clamp(-cu - on - pk + xd))
@@ -244,7 +244,7 @@ private fun expressionAt(
   val term4 = 2 * off * (on - xd) * (-clamp(-on + xd) + clamp(-cu - on + xd))
   val term5 = off * (-clamp(-on + xd).pow2() + clamp(-cu - on + xd).pow2())
 
-  val numerator = 0.5 * hMax.toDouble() * (term1 + term2 + term3 + term4 + term5)
+  val numerator = 0.5 * params.hMax.toDouble() * (term1 + term2 + term3 + term4 + term5)
   val result = numerator / denominator
   return if (result.isFinite()) result.toFloat() else 0f
 }

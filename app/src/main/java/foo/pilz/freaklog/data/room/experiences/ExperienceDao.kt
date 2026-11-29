@@ -532,6 +532,16 @@ interface ExperienceDao {
 
   @Transaction
   suspend fun insertEverything(journalExport: JournalExport) {
+    val entities = collectExportEntities(journalExport)
+    if (entities.experiences.isNotEmpty()) insertExperiences(entities.experiences)
+    if (entities.ingestions.isNotEmpty()) insertIngestions(entities.ingestions)
+    if (entities.timedNotes.isNotEmpty()) insertTimedNotes(entities.timedNotes)
+    if (entities.ratings.isNotEmpty()) insertRatings(entities.ratings)
+    if (entities.bpReadings.isNotEmpty()) insertBloodPressureReadings(entities.bpReadings)
+    insertExportReferenceData(journalExport)
+  }
+
+  private fun collectExportEntities(journalExport: JournalExport): CollectedExportEntities {
     val experiences = ArrayList<Experience>(journalExport.experiences.size)
     val ingestions = mutableListOf<Ingestion>()
     val timedNotes = mutableListOf<TimedNote>()
@@ -551,78 +561,80 @@ interface ExperienceDao {
               isFavorite = experienceSerializable.isFavorite,
               location =
                   experienceSerializable.location?.let { loc ->
-                    Location(
-                        name = loc.name,
-                        longitude = loc.longitude,
-                        latitude = loc.latitude,
-                    )
+                    Location(name = loc.name, longitude = loc.longitude, latitude = loc.latitude)
                   },
           )
-      experienceSerializable.ingestions.mapTo(ingestions) { ingestionSerializable ->
-        Ingestion(
-            substanceName = ingestionSerializable.substanceName,
-            time = ingestionSerializable.time,
-            endTime = ingestionSerializable.endTime,
-            creationDate = ingestionSerializable.creationDate,
-            administrationRoute = ingestionSerializable.administrationRoute,
-            dose = ingestionSerializable.dose,
-            isDoseAnEstimate = ingestionSerializable.isDoseAnEstimate,
-            estimatedDoseStandardDeviation = ingestionSerializable.estimatedDoseStandardDeviation,
-            units = ingestionSerializable.units,
-            experienceId = experienceID,
-            notes = ingestionSerializable.notes,
-            stomachFullness = ingestionSerializable.stomachFullness,
-            consumerName = ingestionSerializable.consumerName,
-            // Room assigns a new id to a unit exported without one (id 0), so nothing can refer
-            // to it.
-            customUnitId = ingestionSerializable.customUnitId?.takeIf { it > 0 },
-            administrationSite = ingestionSerializable.administrationSite,
-            formulationName = ingestionSerializable.formulationName,
-            saltForm = ingestionSerializable.saltForm,
-            category = ingestionSerializable.category,
-        )
-      }
-      experienceSerializable.timedNotes.mapTo(timedNotes) { timedNoteSerializable ->
+      appendExportIngestions(experienceID, experienceSerializable, ingestions)
+      experienceSerializable.timedNotes.mapTo(timedNotes) { timedNote ->
         TimedNote(
-            time = timedNoteSerializable.time,
-            creationDate = timedNoteSerializable.creationDate,
+            time = timedNote.time,
+            creationDate = timedNote.creationDate,
             experienceId = experienceID,
-            isPartOfTimeline = timedNoteSerializable.isPartOfTimeline,
-            color = timedNoteSerializable.color,
-            note = timedNoteSerializable.note,
+            isPartOfTimeline = timedNote.isPartOfTimeline,
+            color = timedNote.color,
+            note = timedNote.note,
         )
       }
-      experienceSerializable.ratings.mapTo(ratings) { ratingSerializable ->
+      experienceSerializable.ratings.mapTo(ratings) { rating ->
         ShulginRating(
-            time = ratingSerializable.time,
-            creationDate = ratingSerializable.creationDate,
-            option = ratingSerializable.option,
+            time = rating.time,
+            creationDate = rating.creationDate,
+            option = rating.option,
             experienceId = experienceID,
         )
       }
-      experienceSerializable.bloodPressure.mapTo(bpReadings) {
+      experienceSerializable.bloodPressure.mapTo(bpReadings) { bp ->
         require(
-            it.systolic in 1..400 &&
-                it.diastolic in 1..400 &&
-                (it.pulse == null || it.pulse in 1..300)
+            bp.systolic in 1..400 &&
+                bp.diastolic in 1..400 &&
+                (bp.pulse == null || bp.pulse in 1..300)
         ) {
           "Invalid blood-pressure measurement"
         }
         foo.pilz.freaklog.data.room.experiences.entities.BloodPressureReading(
             experienceId = experienceID,
-            time = it.time,
-            systolic = it.systolic,
-            diastolic = it.diastolic,
-            pulse = it.pulse,
+            time = bp.time,
+            systolic = bp.systolic,
+            diastolic = bp.diastolic,
+            pulse = bp.pulse,
         )
       }
     }
+    return CollectedExportEntities(experiences, ingestions, timedNotes, ratings, bpReadings)
+  }
 
-    if (experiences.isNotEmpty()) insertExperiences(experiences)
-    if (ingestions.isNotEmpty()) insertIngestions(ingestions)
-    if (timedNotes.isNotEmpty()) insertTimedNotes(timedNotes)
-    if (ratings.isNotEmpty()) insertRatings(ratings)
-    if (bpReadings.isNotEmpty()) insertBloodPressureReadings(bpReadings)
+  private fun appendExportIngestions(
+      experienceID: Int,
+      experienceSerializable: foo.pilz.freaklog.data.export.ExperienceSerializable,
+      ingestions: MutableList<Ingestion>,
+  ) {
+    experienceSerializable.ingestions.mapTo(ingestions) { ingestionSerializable ->
+      Ingestion(
+          substanceName = ingestionSerializable.substanceName,
+          time = ingestionSerializable.time,
+          endTime = ingestionSerializable.endTime,
+          creationDate = ingestionSerializable.creationDate,
+          administrationRoute = ingestionSerializable.administrationRoute,
+          dose = ingestionSerializable.dose,
+          isDoseAnEstimate = ingestionSerializable.isDoseAnEstimate,
+          estimatedDoseStandardDeviation = ingestionSerializable.estimatedDoseStandardDeviation,
+          units = ingestionSerializable.units,
+          experienceId = experienceID,
+          notes = ingestionSerializable.notes,
+          stomachFullness = ingestionSerializable.stomachFullness,
+          consumerName = ingestionSerializable.consumerName,
+          // Room assigns a new id to a unit exported without one (id 0), so nothing can refer
+          // to it.
+          customUnitId = ingestionSerializable.customUnitId?.takeIf { it > 0 },
+          administrationSite = ingestionSerializable.administrationSite,
+          formulationName = ingestionSerializable.formulationName,
+          saltForm = ingestionSerializable.saltForm,
+          category = ingestionSerializable.category,
+      )
+    }
+  }
+
+  private suspend fun insertExportReferenceData(journalExport: JournalExport) {
     if (journalExport.substanceCompanions.isNotEmpty()) {
       insertSubstanceCompanions(journalExport.substanceCompanions)
     }
@@ -669,6 +681,14 @@ interface ExperienceDao {
       )
     }
   }
+
+  private class CollectedExportEntities(
+      val experiences: List<Experience>,
+      val ingestions: List<Ingestion>,
+      val timedNotes: List<TimedNote>,
+      val ratings: List<ShulginRating>,
+      val bpReadings: List<foo.pilz.freaklog.data.room.experiences.entities.BloodPressureReading>,
+  )
 
   @Transaction
   suspend fun replaceEverything(journalExport: JournalExport) {

@@ -1,13 +1,18 @@
 package foo.pilz.freaklog.data.substanceshare
 
 import android.content.Context
+import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import foo.pilz.freaklog.data.room.experiences.CustomSubstanceRepository
+import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.data.room.experiences.entities.SubstanceGroup
 import foo.pilz.freaklog.data.room.experiences.entities.SubstanceGroupItem
 import foo.pilz.freaklog.data.room.experiences.relations.SubstanceGroupWithItems
 import foo.pilz.freaklog.data.substances.AdministrationRoute
+import io.mockk.mockk
 import java.io.ByteArrayInputStream
 import java.io.File
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -104,6 +109,27 @@ class SharedBoundaryTest {
     assertEquals("hello", readSharedPayload(ByteArrayInputStream("hello".toByteArray())))
     assertThrows(IllegalArgumentException::class.java) {
       readSharedPayload(ByteArrayInputStream(ByteArray(2 * 1024 * 1024 + 1)))
+    }
+  }
+
+  @Test
+  fun substanceAndColorImportersRejectOversizedStreams() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val oversizedFile = File(context.cacheDir, "oversized-share.json")
+    oversizedFile.writeBytes(ByteArray(2 * 1024 * 1024 + 1) { 'a'.code.toByte() })
+    val uri = Uri.fromFile(oversizedFile)
+    val customRepo = mockk<CustomSubstanceRepository>(relaxed = true)
+    val experienceRepo = mockk<ExperienceRepository>(relaxed = true)
+
+    runBlocking {
+      assertEquals(
+          ImportResult.Failed(ImportFailure.OpenStream),
+          parseAndImport(context, uri, customRepo),
+      )
+      assertEquals(
+          ColorImportResult.Failed(ImportFailure.OpenStream),
+          parseAndImportColors(context, uri, experienceRepo),
+      )
     }
   }
 }

@@ -23,7 +23,7 @@ class GeminiClient(private val endpoint: AiEndpoint) : AiChatClient {
     val parts = JSONArray()
     var finishReason: String? = null
     AiHttp.postSse(url, headers(), buildBody(request)).collect { event ->
-      val chunk = JSONObject(event.data)
+      val chunk = AiHttp.parseJsonObject(event.data)
       chunk.optJSONObject("error")?.let { throw apiError(it) }
       chunk
           .optJSONObject("promptFeedback")

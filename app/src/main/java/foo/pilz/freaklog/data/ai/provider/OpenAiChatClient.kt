@@ -29,7 +29,7 @@ class OpenAiChatClient(private val endpoint: AiEndpoint) : AiChatClient {
         .collect { event ->
           val data = event.data.trim()
           if (data == "[DONE]" || data.isEmpty()) return@collect
-          val chunk = JSONObject(data)
+          val chunk = AiHttp.parseJsonObject(data)
           // LiteLLM and others send explicit nulls ("error": null); Android's optString turns them
           // into "null".
           chunk

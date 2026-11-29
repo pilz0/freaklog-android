@@ -1,12 +1,14 @@
 package foo.pilz.freaklog.data.ai.provider
 
 import foo.pilz.freaklog.data.ai.profiles.isInsecureRemoteUrl
+import java.io.BufferedReader
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStreamWriter
 import java.net.ConnectException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
+import java.net.URI
 import java.net.URL
 import java.net.UnknownHostException
 import kotlinx.coroutines.Dispatchers
@@ -57,7 +59,7 @@ object AiHttp {
                   val parser = SseParser()
                   stream.bufferedReader(Charsets.UTF_8).use { reader ->
                     while (true) {
-                      val line = reader.readLine() ?: break
+                      val line = readBoundedLine(reader) ?: break
                       parser.feed(line)?.let { emit(it) }
                     }
                   }
@@ -69,6 +71,28 @@ object AiHttp {
           .flowOn(Dispatchers.IO)
 
   const val MAX_JSON_NESTING_DEPTH = 64
+
+  internal fun readBoundedLine(reader: BufferedReader, maxChars: Int = MAX_JSON_BYTES): String? {
+    val sb = StringBuilder()
+    while (true) {
+      val ch = reader.read()
+      if (ch == -1) {
+        return if (sb.isEmpty()) null else sb.toString()
+      }
+      val c = ch.toChar()
+      if (c == '\n') return sb.toString()
+      if (c == '\r') {
+        reader.mark(1)
+        val next = reader.read()
+        if (next != '\n'.code && next != -1) reader.reset()
+        return sb.toString()
+      }
+      if (sb.length >= maxChars) {
+        throw AiException("The provider sent a stream event that is too large.")
+      }
+      sb.append(c)
+    }
+  }
 
   fun validateJsonNesting(text: String, maxDepth: Int = MAX_JSON_NESTING_DEPTH) {
     var depth = 0
@@ -95,18 +119,19 @@ object AiHttp {
     }
   }
 
+  internal fun parseJsonObject(text: String, host: String = "provider"): JSONObject {
+    validateJsonNesting(text)
+    return try {
+      JSONObject(text)
+    } catch (e: JSONException) {
+      throw AiException("$host returned something that isn't JSON.", cause = e)
+    } catch (e: StackOverflowError) {
+      throw AiException("$host returned a response that is too deeply nested.", cause = e)
+    }
+  }
+
   suspend fun getJson(url: String, headers: Map<String, String>): JSONObject =
-      get(url, headers) { stream, host ->
-        val text = readCapped(stream, host)
-        validateJsonNesting(text)
-        try {
-          JSONObject(text)
-        } catch (e: JSONException) {
-          throw AiException("$host returned something that isn't JSON.", cause = e)
-        } catch (e: StackOverflowError) {
-          throw AiException("$host returned a response that is too deeply nested.", cause = e)
-        }
-      }
+      get(url, headers) { stream, host -> parseJsonObject(readCapped(stream, host), host) }
 
   /** GETs [url] and hands the successful response body to [read]. */
   suspend fun <T> get(
@@ -128,10 +153,13 @@ object AiHttp {
         } catch (e: java.net.MalformedURLException) {
           throw AiException("Invalid URL: $url", cause = e)
         }
+    val hasRawUserInfo = runCatching { URI(url.trim()).rawUserInfo != null }.getOrDefault(false)
     val transportError =
         when {
           parsed.protocol != "http" && parsed.protocol != "https" ->
               "Only http:// and https:// URLs are supported."
+          parsed.userInfo != null || hasRawUserInfo ->
+              "URLs with embedded credentials are not allowed."
           isInsecureRemoteUrl(url) ->
               "HTTPS is required for remote servers. HTTP is allowed only on this device (localhost)."
           else -> null
@@ -139,6 +167,7 @@ object AiHttp {
     if (transportError != null) throw AiException(transportError)
     return (parsed.openConnection() as HttpURLConnection).apply {
       requestMethod = method
+      instanceFollowRedirects = false
       connectTimeout = CONNECT_TIMEOUT_MS
       readTimeout = READ_TIMEOUT_MS
       headers.forEach { (k, v) -> setRequestProperty(k, v) }

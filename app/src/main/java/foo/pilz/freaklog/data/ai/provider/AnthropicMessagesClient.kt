@@ -41,7 +41,7 @@ class AnthropicMessagesClient(private val endpoint: AiEndpoint) : AiChatClient {
                     buildBody(request),
                 )
                 .collect { event ->
-                  message.handle(JSONObject(event.data), event.event).forEach {
+                  message.handle(AiHttp.parseJsonObject(event.data), event.event).forEach {
                     emit(AiStreamEvent.TextDelta(it))
                   }
                 }

@@ -182,103 +182,110 @@ data class WidgetTimelineModel(
         ingestions: List<IngestionInput>,
         durationsBySubstance: Map<String, Map<AdministrationRoute, RoaDuration?>>,
     ): WidgetTimelineModel {
-      val normalizedIndex = buildNormalizedDurationIndex(durationsBySubstance)
-      // Resolve the duration shape for each ingestion up front.
-      val resolved =
-          ingestions
-              .map { ing ->
-                val roa =
-                    findRoaDuration(
-                        durationsBySubstance,
-                        ing.substanceName,
-                        ing.route,
-                        normalizedIndex,
-                    )
-                ResolvedIngestion(
-                    input = ing,
-                    shape = resolveShape(roa),
-                )
-              }
-              .filter { resolved ->
-                // Only include ingestions whose effect overlaps the window of interest:
-                // started before now + max lookahead and ends after now - grace.
-                val start = resolved.input.time
-                val end = start.plusSeconds(resolved.shape.totalSeconds.toLong())
-                end.isAfter(now.minusSeconds(INACTIVE_GRACE_SECONDS))
-              }
-
+      val resolved = resolveActiveIngestions(now, ingestions, durationsBySubstance)
       if (resolved.isEmpty()) {
-        val windowStart = now.minusSeconds(DEFAULT_LOOKBACK_SECONDS)
-        val windowEnd = now.plusSeconds(DEFAULT_LOOKAHEAD_SECONDS)
         return WidgetTimelineModel(
-            windowStart = windowStart,
-            windowEnd = windowEnd,
+            windowStart = now.minusSeconds(DEFAULT_LOOKBACK_SECONDS),
+            windowEnd = now.plusSeconds(DEFAULT_LOOKAHEAD_SECONDS),
             now = now,
             groups = emptyList(),
         )
       }
 
-      // ----- Compute adaptive window -----
+      val (windowStart, windowEnd) = computeAdaptiveWindow(now, resolved)
+      val groups = buildNormalizedGroups(windowStart, windowEnd, resolved)
+
+      return WidgetTimelineModel(
+          windowStart = windowStart,
+          windowEnd = windowEnd,
+          now = now,
+          groups = groups,
+      )
+    }
+
+    private fun resolveActiveIngestions(
+        now: Instant,
+        ingestions: List<IngestionInput>,
+        durationsBySubstance: Map<String, Map<AdministrationRoute, RoaDuration?>>,
+    ): List<ResolvedIngestion> {
+      val normalizedIndex = buildNormalizedDurationIndex(durationsBySubstance)
+      return ingestions
+          .map { ing ->
+            val roa =
+                findRoaDuration(
+                    durationsBySubstance,
+                    ing.substanceName,
+                    ing.route,
+                    normalizedIndex,
+                )
+            ResolvedIngestion(input = ing, shape = resolveShape(roa))
+          }
+          .filter { resolved ->
+            val end = resolved.input.time.plusSeconds(resolved.shape.totalSeconds.toLong())
+            end.isAfter(now.minusSeconds(INACTIVE_GRACE_SECONDS))
+          }
+    }
+
+    private fun computeAdaptiveWindow(
+        now: Instant,
+        resolved: List<ResolvedIngestion>,
+    ): Pair<Instant, Instant> {
       val earliestStart = resolved.minOf { it.input.time }
       val latestEnd = resolved.maxOf { it.input.time.plusSeconds(it.shape.totalSeconds.toLong()) }
 
       val maxLookback = now.minusSeconds(MAX_LOOKBACK_SECONDS)
       val rawStart = earliestStart.minusSeconds(START_PADDING_SECONDS)
       val defaultStart = now.minusSeconds(DEFAULT_LOOKBACK_SECONDS)
-      // Choose the earliest of (rawStart, defaultStart) but never further back than maxLookback.
       val candidateStart = if (rawStart.isBefore(defaultStart)) rawStart else defaultStart
       val windowStart = if (candidateStart.isBefore(maxLookback)) maxLookback else candidateStart
 
       val rawEnd = latestEnd.plusSeconds(END_PADDING_SECONDS)
       val defaultEnd = now.plusSeconds(DEFAULT_LOOKAHEAD_SECONDS)
-      // Choose the latest of (rawEnd, defaultEnd).
       var windowEnd = if (rawEnd.isAfter(defaultEnd)) rawEnd else defaultEnd
 
-      // Cap the total window width.
       val maxEnd = windowStart.plusSeconds(MAX_WINDOW_SECONDS)
       if (windowEnd.isAfter(maxEnd)) {
         windowEnd = maxEnd
       }
+      return windowStart to windowEnd
+    }
 
-      // ----- Build per-substance + route groups with summed heights -----
-      val grouped = resolved.groupBy { GroupKey(it.input.substanceName, it.input.route) }
-
-      val rawGroups = grouped.map { (_, items) ->
-        val color = items.first().input.color
-        // All ingestions in a group share the same shape (same substance+route).
-        val isComplete = items.first().shape is Shape.Full
-        val segments = items.flatMap { it.toLineSegments(windowStart) }
-        val ingestionXs = items.map {
-          Duration.between(windowStart, it.input.time).seconds.toFloat()
-        }
-        RawGroup(
-            color = color,
-            isComplete = isComplete,
-            segments = segments,
-            ingestionXs = ingestionXs,
-        )
-      }
+    private fun buildNormalizedGroups(
+        windowStart: Instant,
+        windowEnd: Instant,
+        resolved: List<ResolvedIngestion>,
+    ): List<TimelineGroup> {
+      val rawGroups =
+          resolved
+              .groupBy { GroupKey(it.input.substanceName, it.input.route) }
+              .map { (_, items) ->
+                RawGroup(
+                    color = items.first().input.color,
+                    isComplete = items.first().shape is Shape.Full,
+                    segments = items.flatMap { it.toLineSegments(windowStart) },
+                    ingestionXs =
+                        items.map {
+                          Duration.between(windowStart, it.input.time).seconds.toFloat()
+                        },
+                )
+              }
 
       val widthInSeconds =
           Duration.between(windowStart, windowEnd).seconds.toFloat().coerceAtLeast(1f)
-
-      // Sample each group's summed curve.
       val sampledGroups = rawGroups.map { group ->
-        val pts =
+        group to
             sampleSummedCurve(
                 segments = group.segments,
                 fromSeconds = 0f,
                 toSeconds = widthInSeconds,
                 samples = SAMPLES_PER_GROUP,
             )
-        group to pts
       }
 
-      // Find the overall maximum height across groups for normalisation.
       val overallMax = sampledGroups.flatMap { it.second }.maxOfOrNull { it.height } ?: 1f
       val divisor = if (overallMax > 0f) overallMax else 1f
 
-      val groups = sampledGroups.map { (group, points) ->
+      return sampledGroups.map { (group, points) ->
         TimelineGroup(
             color = group.color,
             isComplete = group.isComplete,
@@ -292,13 +299,6 @@ data class WidgetTimelineModel(
             ingestionDotsSecondsFromStart = group.ingestionXs,
         )
       }
-
-      return WidgetTimelineModel(
-          windowStart = windowStart,
-          windowEnd = windowEnd,
-          now = now,
-          groups = groups,
-      )
     }
 
     private fun resolveShape(roa: RoaDuration?): Shape {

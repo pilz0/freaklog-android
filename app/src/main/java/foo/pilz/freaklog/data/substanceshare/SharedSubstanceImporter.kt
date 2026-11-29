@@ -31,7 +31,7 @@ suspend fun parseAndImport(
 ): ImportResult {
   val text =
       try {
-        context.contentResolver.openInputStream(uri)?.use { it.bufferedReader().readText() }
+        context.contentResolver.openInputStream(uri)?.use { readSharedPayload(it) }
       } catch (ce: CancellationException) {
         throw ce
       } catch (_: Exception) {

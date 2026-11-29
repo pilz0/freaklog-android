@@ -6,6 +6,7 @@ import assertk.assertions.endsWith
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isNull
+import foo.pilz.freaklog.data.ai.provider.AiException
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -158,5 +159,19 @@ class AnodyneWikiClientTest {
     runCatching { client.substance(base(), "Caffeine") }
     assertThat(client.substance(base(), "Caffeine")!!.getString("name")).isEqualTo("Caffeine")
     assertThat(server.requestCount).isEqualTo(2)
+  }
+
+  @Test
+  fun rejectsDeeplyNestedJson() {
+    val open = "{\"nested\":".repeat(70)
+    val close = "}".repeat(70)
+    val deepBody = """{"Title":"Example","Dosing Info":${open}1$close}"""
+    server.enqueue(json(deepBody))
+    try {
+      runBlocking { client.substance(base(), "Example") }
+      org.junit.Assert.fail("Expected AiException for deeply nested JSON")
+    } catch (_: AiException) {
+      // Expected bounded-recursion rejection.
+    }
   }
 }

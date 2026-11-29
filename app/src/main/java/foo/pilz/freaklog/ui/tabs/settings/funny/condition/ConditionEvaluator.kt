@@ -296,6 +296,11 @@ internal class Compiler {
       }
 
   private fun ingestionMember(i: Ingestion, name: String, ctx: EvalContext): Value =
+      ingestionCoreMember(i, name, ctx)
+          ?: ingestionMetadataMember(i, name)
+          ?: error("Unknown ingestion property '$name'")
+
+  private fun ingestionCoreMember(i: Ingestion, name: String, ctx: EvalContext): Value? =
       when (name) {
         "substance" -> Value.Str(i.substanceName)
         "route" -> Value.RouteV(i.administrationRoute)
@@ -305,10 +310,14 @@ internal class Compiler {
             ctx.substanceInfo
                 .doseClass(i.substanceName, i.administrationRoute, i.dose, i.units)
                 ?.let { Value.DoseV(it) } ?: Value.Null
-
         "categories" ->
             Value.Coll(ctx.substanceInfo.categories(i.substanceName).map { Value.Str(it) })
+        "hour" -> Value.Num(i.time.atZone(ctx.zone).hour.toDouble())
+        else -> null
+      }
 
+  private fun ingestionMetadataMember(i: Ingestion, name: String): Value? =
+      when (name) {
         "hasNote" -> Value.Bool(!i.notes.isNullOrBlank())
         "note" -> i.notes?.let { Value.Str(it) } ?: Value.Null
         "stomach" -> i.stomachFullness?.let { Value.Str(it.name) } ?: Value.Null
@@ -316,8 +325,7 @@ internal class Compiler {
         "hasConsumer" -> Value.Bool(!i.consumerName.isNullOrBlank())
         "isEstimate" -> Value.Bool(i.isDoseAnEstimate)
         "customUnit" -> Value.Bool(i.customUnitId != null)
-        "hour" -> Value.Num(i.time.atZone(ctx.zone).hour.toDouble())
-        else -> error("Unknown ingestion property '$name'")
+        else -> null
       }
 
   private fun experienceMember(

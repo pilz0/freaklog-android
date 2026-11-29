@@ -76,6 +76,27 @@ internal constructor(
   ) : this(freakQueryRepository, userPreferences, AndroidWebhookLogger, ::delay)
 
   private val sortedSubstances = AnodyneAliases.map.keys.sortedByDescending { it.length }
+  private val sortedSubstancesSet = sortedSubstances.toHashSet()
+  private val baseHyperlinkRegex: Regex? by lazy { buildHyperlinkRegex(sortedSubstances) }
+
+  private data class WebhookDeliveryRequest(
+      val url: String,
+      val user: String,
+      val substance: String,
+      val dose: Double?,
+      val units: String?,
+      val isEstimate: Boolean,
+      val route: String,
+      val site: String?,
+      val note: String?,
+      val template: String,
+      val isHyperlinked: Boolean,
+      val substanceInfoUrl: String,
+      val isEdit: Boolean,
+      val messageId: String?,
+      val formulation: String? = null,
+      val saltForm: String? = null,
+  )
 
   companion object {
     const val DEFAULT_TEMPLATE =
@@ -102,22 +123,24 @@ internal constructor(
       saltForm: String? = null,
   ): WebhookResult {
     return sendWebhookWithRetry(
-        url = url,
-        user = user,
-        substance = substance,
-        dose = dose,
-        units = units,
-        isEstimate = isEstimate,
-        route = route,
-        site = site,
-        note = note,
-        template = template,
-        isHyperlinked = isHyperlinked,
-        substanceInfoUrl = substanceInfoUrl,
-        isEdit = false,
-        messageId = null,
-        formulation = formulation,
-        saltForm = saltForm,
+        WebhookDeliveryRequest(
+            url = url,
+            user = user,
+            substance = substance,
+            dose = dose,
+            units = units,
+            isEstimate = isEstimate,
+            route = route,
+            site = site,
+            note = note,
+            template = template,
+            isHyperlinked = isHyperlinked,
+            substanceInfoUrl = substanceInfoUrl,
+            isEdit = false,
+            messageId = null,
+            formulation = formulation,
+            saltForm = saltForm,
+        )
     )
   }
 
@@ -139,22 +162,24 @@ internal constructor(
       saltForm: String? = null,
   ): WebhookResult {
     return sendWebhookWithRetry(
-        url = url,
-        user = user,
-        substance = substance,
-        dose = dose,
-        units = units,
-        isEstimate = isEstimate,
-        route = route,
-        site = site,
-        note = note,
-        template = template,
-        isHyperlinked = isHyperlinked,
-        substanceInfoUrl = substanceInfoUrl,
-        isEdit = true,
-        messageId = messageId,
-        formulation = formulation,
-        saltForm = saltForm,
+        WebhookDeliveryRequest(
+            url = url,
+            user = user,
+            substance = substance,
+            dose = dose,
+            units = units,
+            isEstimate = isEstimate,
+            route = route,
+            site = site,
+            note = note,
+            template = template,
+            isHyperlinked = isHyperlinked,
+            substanceInfoUrl = substanceInfoUrl,
+            isEdit = true,
+            messageId = messageId,
+            formulation = formulation,
+            saltForm = saltForm,
+        )
     )
   }
 
@@ -165,6 +190,7 @@ internal constructor(
 
           val connection = requestUrl.openConnection() as HttpURLConnection
           try {
+            connection.instanceFollowRedirects = false
             connection.requestMethod = "DELETE"
             connection.connectTimeout = 10000
             connection.readTimeout = 10000
@@ -188,65 +214,13 @@ internal constructor(
         }
       }
 
-  private suspend fun sendWebhookWithRetry(
-      url: String,
-      user: String,
-      substance: String,
-      dose: Double?,
-      units: String?,
-      isEstimate: Boolean,
-      route: String,
-      site: String?,
-      note: String?,
-      template: String,
-      isHyperlinked: Boolean,
-      substanceInfoUrl: String,
-      isEdit: Boolean,
-      messageId: String?,
-      formulation: String? = null,
-      saltForm: String? = null,
-  ): WebhookResult {
-    val doseString: String
-    val unitString: String
-    if (dose != null && dose >= 0) {
-      val formattedDose =
-          if (dose.isFinite() && dose % 1.0 == 0.0 && dose <= Long.MAX_VALUE.toDouble()) {
-            dose.toLong().toString()
-          } else {
-            dose.toString()
-          }
-      doseString = if (isEstimate) "~$formattedDose" else formattedDose
-      unitString = units ?: ""
-    } else {
-      doseString = ""
-      unitString = ""
-    }
-
-    val displaySubstance = if (!saltForm.isNullOrBlank()) "$substance[$saltForm]" else substance
-    val displayFormulation = if (!formulation.isNullOrBlank()) "[$formulation]" else ""
-
-    val values =
-        mapOf(
-            "user" to user,
-            "substance" to displaySubstance,
-            "dose" to doseString,
-            "units" to unitString,
-            "route" to route,
-            "site" to (site ?: ""),
-            "note" to (note ?: ""),
-            "formulation" to displayFormulation,
-        )
-
-    val finalContent =
-        renderWebhookTemplate(template, values, isHyperlinked, substanceInfoUrl, substance)
-    val payload = buildJsonObject {
-      put("content", finalContent)
-    }
+  private suspend fun sendWebhookWithRetry(request: WebhookDeliveryRequest): WebhookResult {
+    val payload = buildWebhookPayload(request)
 
     // An insecure or malformed destination won't get better by retrying.
     val webhookUrl =
         try {
-          checkedWebhookUrl(url)
+          checkedWebhookUrl(request.url)
         } catch (e: IllegalArgumentException) {
           return WebhookResult(success = false, messageId = null, error = e)
         }
@@ -260,8 +234,8 @@ internal constructor(
             performWebhookRequest(
                 webhookUrl = webhookUrl,
                 payload = payload,
-                isEdit = isEdit,
-                messageId = messageId,
+                isEdit = request.isEdit,
+                messageId = request.messageId,
             )
         return WebhookResult(success = true, messageId = result, error = null)
       } catch (ce: CancellationException) {
@@ -283,6 +257,57 @@ internal constructor(
     return WebhookResult(success = false, messageId = null, error = lastError)
   }
 
+  private suspend fun buildWebhookPayload(request: WebhookDeliveryRequest): JsonObject {
+    val (doseString, unitString) =
+        if (request.dose != null && request.dose >= 0) {
+          val formattedDose =
+              if (
+                  request.dose.isFinite() &&
+                      request.dose % 1.0 == 0.0 &&
+                      request.dose <= Long.MAX_VALUE.toDouble()
+              ) {
+                request.dose.toLong().toString()
+              } else {
+                request.dose.toString()
+              }
+          val formatted = if (request.isEstimate) "~$formattedDose" else formattedDose
+          formatted to (request.units ?: "")
+        } else {
+          "" to ""
+        }
+
+    val displaySubstance =
+        if (!request.saltForm.isNullOrBlank()) {
+          "${request.substance}[${request.saltForm}]"
+        } else {
+          request.substance
+        }
+    val displayFormulation =
+        if (!request.formulation.isNullOrBlank()) "[${request.formulation}]" else ""
+
+    val values =
+        mapOf(
+            "user" to request.user,
+            "substance" to displaySubstance,
+            "dose" to doseString,
+            "units" to unitString,
+            "route" to request.route,
+            "site" to (request.site ?: ""),
+            "note" to (request.note ?: ""),
+            "formulation" to displayFormulation,
+        )
+
+    val finalContent =
+        renderWebhookTemplate(
+            request.template,
+            values,
+            request.isHyperlinked,
+            request.substanceInfoUrl,
+            request.substance,
+        )
+    return buildJsonObject { put("content", finalContent) }
+  }
+
   private suspend fun performWebhookRequest(
       webhookUrl: String,
       payload: JsonObject,
@@ -301,6 +326,7 @@ internal constructor(
         val connection = requestUrl.openConnection() as HttpURLConnection
         var bodySent = false
         try {
+          connection.instanceFollowRedirects = false
           if (isEdit) {
             setPatchMethod(connection)
           } else {
@@ -576,12 +602,17 @@ internal constructor(
       substanceInfoUrl: String,
       primarySubstance: String,
   ): String {
-    val names =
-        (listOf(primarySubstance) + sortedSubstances)
-            .filter { it.length >= 3 }
-            .distinct()
-            .sortedByDescending { it.length }
-    val regex = buildHyperlinkRegex(names) ?: return text
+    val regex =
+        if (primarySubstance.length < 3 || primarySubstance in sortedSubstancesSet) {
+          baseHyperlinkRegex
+        } else {
+          val names =
+              (listOf(primarySubstance) + sortedSubstances)
+                  .filter { it.length >= 3 }
+                  .distinct()
+                  .sortedByDescending { it.length }
+          buildHyperlinkRegex(names)
+        } ?: return text
     val existingLinkRanges = markdownLinkRanges(text)
     val aliasMap = anodyneAliasMap()
 

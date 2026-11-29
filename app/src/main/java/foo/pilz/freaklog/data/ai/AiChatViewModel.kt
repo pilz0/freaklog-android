@@ -189,69 +189,73 @@ constructor(
       }
       val result = repository.createChatSession(experienceId)
       if (token != sessionToken || auth.shouldLock.value) return@launch
-      when (result) {
-        is AiChatSessionResult.Disabled ->
-            _uiState.update {
-              it.copy(
-                  isContextLoading = false,
-                  isAssistantDisabled = true,
-                  setupMessage = null,
-                  modelName = null,
-              )
-            }
-        is AiChatSessionResult.NeedsSetup ->
-            _uiState.update {
-              it.copy(
-                  isContextLoading = false,
-                  setupMessage = result.message,
-                  isAssistantDisabled = false,
-                  modelName = null,
-              )
-            }
-        is AiChatSessionResult.Failed ->
-            _uiState.update {
-              it.copy(
-                  isContextLoading = false,
-                  setupMessage = null,
-                  isAssistantDisabled = false,
-                  modelName = null,
-                  items =
-                      listOf(
-                          ChatItem.Message(
-                              text = "Failed to initialise assistant: ${result.message}",
-                              isUser = false,
-                              isError = true,
-                          )
-                      ),
-              )
-            }
-        is AiChatSessionResult.Ready -> {
-          conversation = result.conversation
+      applySessionResult(result)
+    }
+  }
+
+  private fun applySessionResult(result: AiChatSessionResult) {
+    when (result) {
+      is AiChatSessionResult.Disabled ->
+          _uiState.update {
+            it.copy(
+                isContextLoading = false,
+                isAssistantDisabled = true,
+                setupMessage = null,
+                modelName = null,
+            )
+          }
+      is AiChatSessionResult.NeedsSetup ->
+          _uiState.update {
+            it.copy(
+                isContextLoading = false,
+                setupMessage = result.message,
+                isAssistantDisabled = false,
+                modelName = null,
+            )
+          }
+      is AiChatSessionResult.Failed ->
           _uiState.update {
             it.copy(
                 isContextLoading = false,
                 setupMessage = null,
                 isAssistantDisabled = false,
-                modelName = result.profile.model,
-                contextLabel = result.contextLabel,
-                suggestionPrompts =
-                    if (experienceId == null) {
-                      AiChatUiState.JOURNAL_SUGGESTIONS
-                    } else {
-                      AiChatUiState.DEFAULT_SUGGESTIONS
-                    },
+                modelName = null,
                 items =
                     listOf(
                         ChatItem.Message(
-                            text =
-                                "Hi! I'm your in-app journal assistant. I can search your past " +
-                                    "experiences, summarise patterns, and answer harm-reduction questions. " +
-                                    "Try a suggestion below or ask me anything.",
+                            text = "Failed to initialise assistant: ${result.message}",
                             isUser = false,
+                            isError = true,
                         )
                     ),
             )
           }
+      is AiChatSessionResult.Ready -> {
+        conversation = result.conversation
+        _uiState.update {
+          it.copy(
+              isContextLoading = false,
+              setupMessage = null,
+              isAssistantDisabled = false,
+              modelName = result.profile.model,
+              contextLabel = result.contextLabel,
+              suggestionPrompts =
+                  if (experienceId == null) {
+                    AiChatUiState.JOURNAL_SUGGESTIONS
+                  } else {
+                    AiChatUiState.DEFAULT_SUGGESTIONS
+                  },
+              items =
+                  listOf(
+                      ChatItem.Message(
+                          text =
+                              "Hi! I'm your in-app journal assistant. I can search your past " +
+                                  "experiences, summarise patterns, and answer harm-reduction questions. " +
+                                  "Try a suggestion below or ask me anything.",
+                          isUser = false,
+                      )
+                  ),
+          )
         }
       }
     }

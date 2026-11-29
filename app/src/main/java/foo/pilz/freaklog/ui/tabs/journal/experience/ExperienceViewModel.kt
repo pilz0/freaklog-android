@@ -68,6 +68,7 @@ import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.HeartRateSample
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.SleepHealthConnect
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.SleepSessionSample
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.VITALS_REFRESH_INTERVAL
+import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.VitalKind
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.VitalSeries
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.VitalsHealthConnect
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.isOngoingAt
@@ -601,7 +602,7 @@ constructor(
    * Shows or hides heart rate, sleep and the extra vitals enabled in Settings. While the experience
    * is ongoing they are re-read every [VITALS_REFRESH_INTERVAL].
    */
-  @Suppress("TooGenericExceptionCaught", "LongMethod")
+  @Suppress("TooGenericExceptionCaught")
   fun toggleHeartRate(context: Context, requestPermission: () -> Unit = {}) {
     val isShown =
         localHeartRateSamples.value.isNotEmpty() ||
@@ -618,45 +619,8 @@ constructor(
       try {
         val grantedPermissions =
             HealthConnectClient.getOrCreate(context).permissionController.getGrantedPermissions()
-        val isHeartRateGranted = grantedPermissions.containsAll(HeartRateHealthConnect.permissions)
-        val isSleepGranted = grantedPermissions.containsAll(SleepHealthConnect.permissions)
-        val extraKinds =
-            userPreferences.extraVitalsFlow.first().filterTo(mutableSetOf()) {
-              grantedPermissions.containsAll(it.permissions)
-            }
-        if (!isHeartRateGranted && !isSleepGranted && extraKinds.isEmpty()) {
+        if (!pollActiveVitals(context, grantedPermissions)) {
           requestPermission()
-          return@launch
-        }
-        var isFirstRead = true
-        while (true) {
-          val model =
-              (timelineDisplayOptionFlow.value as? TimelineDisplayOption.Shown)?.allTimelinesModel
-                  ?: break
-          val end = model.startTime.plusSeconds(model.widthInSeconds.toLong())
-          val hrSamples =
-              if (isHeartRateGranted) {
-                HeartRateHealthConnect.read(context, model.startTime, end)
-              } else {
-                emptyList()
-              }
-          val sleepSamples =
-              if (isSleepGranted) {
-                SleepHealthConnect.read(context, model.startTime, end)
-              } else {
-                emptyList()
-              }
-          val vitals = VitalsHealthConnect.read(context, extraKinds, model.startTime, end)
-          if (isFirstRead && hrSamples.isEmpty() && sleepSamples.isEmpty() && vitals.isEmpty()) {
-            Toast.makeText(context, "No health data found", Toast.LENGTH_SHORT).show()
-            break
-          }
-          isFirstRead = false
-          localHeartRateSamples.value = hrSamples
-          localSleepSamples.value = sleepSamples
-          localVitalSeries.value = vitals
-          if (!model.isOngoingAt(Instant.now())) break
-          delay(VITALS_REFRESH_INTERVAL.toMillis())
         }
       } catch (e: CancellationException) {
         throw e
@@ -669,6 +633,72 @@ constructor(
             .show()
       }
     }
+  }
+
+  private suspend fun pollActiveVitals(
+      context: Context,
+      grantedPermissions: Set<String>,
+  ): Boolean {
+    val isHeartRateGranted = grantedPermissions.containsAll(HeartRateHealthConnect.permissions)
+    val isSleepGranted = grantedPermissions.containsAll(SleepHealthConnect.permissions)
+    val extraKinds =
+        userPreferences.extraVitalsFlow.first().filterTo(mutableSetOf()) {
+          grantedPermissions.containsAll(it.permissions)
+        }
+    if (!isHeartRateGranted && !isSleepGranted && extraKinds.isEmpty()) {
+      return false
+    }
+    var isFirstRead = true
+    var keepPolling = true
+    while (keepPolling) {
+      val model =
+          (timelineDisplayOptionFlow.value as? TimelineDisplayOption.Shown)?.allTimelinesModel
+      keepPolling =
+          if (
+              model != null &&
+                  readVitalsSnapshot(
+                      context = context,
+                      model = model,
+                      isFirstRead = isFirstRead,
+                      isHeartRateGranted = isHeartRateGranted,
+                      isSleepGranted = isSleepGranted,
+                      extraKinds = extraKinds,
+                  ) &&
+                  model.isOngoingAt(Instant.now())
+          ) {
+            isFirstRead = false
+            delay(VITALS_REFRESH_INTERVAL.toMillis())
+            true
+          } else {
+            false
+          }
+    }
+    return true
+  }
+
+  private suspend fun readVitalsSnapshot(
+      context: Context,
+      model: AllTimelinesModel,
+      isFirstRead: Boolean,
+      isHeartRateGranted: Boolean,
+      isSleepGranted: Boolean,
+      extraKinds: Set<VitalKind>,
+  ): Boolean {
+    val end = model.startTime.plusSeconds(model.widthInSeconds.toLong())
+    val hrSamples =
+        if (isHeartRateGranted) HeartRateHealthConnect.read(context, model.startTime, end)
+        else emptyList()
+    val sleepSamples =
+        if (isSleepGranted) SleepHealthConnect.read(context, model.startTime, end) else emptyList()
+    val vitals = VitalsHealthConnect.read(context, extraKinds, model.startTime, end)
+    if (isFirstRead && hrSamples.isEmpty() && sleepSamples.isEmpty() && vitals.isEmpty()) {
+      Toast.makeText(context, "No health data found", Toast.LENGTH_SHORT).show()
+      return false
+    }
+    localHeartRateSamples.value = hrSamples
+    localSleepSamples.value = sleepSamples
+    localVitalSeries.value = vitals
+    return true
   }
 
   private val healthConnectBloodPressureReadings =
@@ -922,99 +952,16 @@ constructor(
     fun getCumulativeDoses(ingestions: List<IngestionWithAssociatedData>): List<CumulativeDose> {
       return ingestions
           .groupBy { it.ingestionWithCompanionAndCustomUnit.ingestion.substanceName }
-          .map { groupedBySubstanceName ->
-            val ingestionsOfSameSubstance = groupedBySubstanceName.value
+          .map { (substanceName, ingestionsOfSameSubstance) ->
             val cumulativeRouteDose =
                 ingestionsOfSameSubstance
                     .groupBy {
                       it.ingestionWithCompanionAndCustomUnit.ingestion.administrationRoute
                     }
-                    .mapNotNull { groupedByRoute ->
-                      val groupedIngestions = groupedByRoute.value
-                      if (
-                          groupedIngestions.any {
-                            it.ingestionWithCompanionAndCustomUnit.pureDose == null
-                          }
-                      )
-                          return@mapNotNull null
-                      val firstIngestion =
-                          groupedIngestions.first().ingestionWithCompanionAndCustomUnit
-                      val firstUnit = firstIngestion.originalUnit ?: return@mapNotNull null
-                      // Doses in g, mg and µg (or ml and l) are summed in their base unit.
-                      val bases = groupedIngestions.map {
-                        DoseUnits.toBase(it.ingestionWithCompanionAndCustomUnit.originalUnit)
-                            ?: return@mapNotNull null
-                      }
-                      val baseUnit = bases.first().first
-                      if (bases.any { it.first != baseUnit }) return@mapNotNull null
-                      val factors = bases.map { it.second }
-                      val isSingleUnit = groupedIngestions.all {
-                        RoaDose.isMatchingUnit(
-                            it.ingestionWithCompanionAndCustomUnit.originalUnit,
-                            firstUnit,
-                        )
-                      }
-                      val isEstimate = groupedIngestions.any {
-                        it.ingestionWithCompanionAndCustomUnit.ingestion.isDoseAnEstimate ||
-                            (it.ingestionWithCompanionAndCustomUnit.customUnit?.isEstimate ?: false)
-                      }
-                      val baseDose =
-                          groupedIngestions
-                              .zip(factors) { ingestion, factor ->
-                                ingestion.ingestionWithCompanionAndCustomUnit.pureDose
-                                    ?.takeIf { dose -> dose.isFinite() && dose >= 0.0 }
-                                    ?.times(factor)
-                              }
-                              .filterNotNull()
-                              .sum()
-                      val baseVariance =
-                          groupedIngestions
-                              .zip(factors) { ingestion, factor ->
-                                ingestion.ingestionWithCompanionAndCustomUnit
-                                    .pureDoseStandardDeviation
-                                    ?.takeIf { sd -> sd.isFinite() && sd > 0.0 }
-                                    ?.times(factor)
-                              }
-                              .filterNotNull()
-                              .sumOf { it * it }
-                      // One logged unit stays as logged; mixed units use the PsychonautWiki unit.
-                      val (units, divisor) =
-                          if (isSingleUnit) {
-                            firstUnit to factors.first()
-                          } else {
-                            DoseUnits.displayUnit(
-                                baseUnit,
-                                baseDose,
-                                preferred = groupedIngestions.first().roaDose?.units,
-                            )
-                          }
-                      val cumulativeDose = baseDose / divisor
-                      val cumulativeDoseStandardDeviation = sqrt(baseVariance) / divisor
-                      val numDots =
-                          groupedIngestions
-                              .first()
-                              .roaDose
-                              ?.getNumDots(
-                                  ingestionDose = cumulativeDose,
-                                  ingestionUnits = units,
-                              )
-                      CumulativeRouteAndDose(
-                          cumulativeDose = cumulativeDose,
-                          units = units,
-                          isEstimate = isEstimate,
-                          cumulativeDoseStandardDeviation =
-                              if (cumulativeDoseStandardDeviation > 0.0) {
-                                cumulativeDoseStandardDeviation
-                              } else {
-                                null
-                              },
-                          numDots = numDots,
-                          route = firstIngestion.ingestion.administrationRoute,
-                          hasMoreThanOneIngestion = groupedIngestions.size > 1,
-                      )
-                    }
-            return@map CumulativeDose(
-                substanceName = groupedBySubstanceName.key,
+                    .values
+                    .mapNotNull(::computeCumulativeRouteDose)
+            CumulativeDose(
+                substanceName = substanceName,
                 cumulativeRouteAndDose = cumulativeRouteDose,
             )
           }
@@ -1022,6 +969,78 @@ constructor(
             cumulativeDose.cumulativeRouteAndDose.isNotEmpty() &&
                 cumulativeDose.cumulativeRouteAndDose.any { it.hasMoreThanOneIngestion }
           }
+    }
+
+    private fun computeCumulativeRouteDose(
+        groupedIngestions: List<IngestionWithAssociatedData>
+    ): CumulativeRouteAndDose? {
+      if (groupedIngestions.any { it.ingestionWithCompanionAndCustomUnit.pureDose == null }) {
+        return null
+      }
+      val firstIngestion = groupedIngestions.first().ingestionWithCompanionAndCustomUnit
+      val firstUnit = firstIngestion.originalUnit ?: return null
+      // Doses in g, mg and µg (or ml and l) are summed in their base unit.
+      val bases = groupedIngestions.map {
+        DoseUnits.toBase(it.ingestionWithCompanionAndCustomUnit.originalUnit) ?: return null
+      }
+      val baseUnit = bases.first().first
+      if (bases.any { it.first != baseUnit }) return null
+      val factors = bases.map { it.second }
+      val isSingleUnit = groupedIngestions.all {
+        RoaDose.isMatchingUnit(it.ingestionWithCompanionAndCustomUnit.originalUnit, firstUnit)
+      }
+      val isEstimate = groupedIngestions.any {
+        it.ingestionWithCompanionAndCustomUnit.ingestion.isDoseAnEstimate ||
+            (it.ingestionWithCompanionAndCustomUnit.customUnit?.isEstimate ?: false)
+      }
+      val baseDose =
+          groupedIngestions
+              .zip(factors) { ingestion, factor ->
+                ingestion.ingestionWithCompanionAndCustomUnit.pureDose
+                    ?.takeIf { dose -> dose.isFinite() && dose >= 0.0 }
+                    ?.times(factor)
+              }
+              .filterNotNull()
+              .sum()
+      val baseVariance =
+          groupedIngestions
+              .zip(factors) { ingestion, factor ->
+                ingestion.ingestionWithCompanionAndCustomUnit.pureDoseStandardDeviation
+                    ?.takeIf { sd -> sd.isFinite() && sd > 0.0 }
+                    ?.times(factor)
+              }
+              .filterNotNull()
+              .sumOf { it * it }
+      // One logged unit stays as logged; mixed units use the PsychonautWiki unit.
+      val (units, divisor) =
+          if (isSingleUnit) {
+            firstUnit to factors.first()
+          } else {
+            DoseUnits.displayUnit(
+                baseUnit,
+                baseDose,
+                preferred = groupedIngestions.first().roaDose?.units,
+            )
+          }
+      val cumulativeDose = baseDose / divisor
+      val cumulativeDoseStandardDeviation = sqrt(baseVariance) / divisor
+      val numDots =
+          groupedIngestions
+              .first()
+              .roaDose
+              ?.getNumDots(
+                  ingestionDose = cumulativeDose,
+                  ingestionUnits = units,
+              )
+      return CumulativeRouteAndDose(
+          cumulativeDose = cumulativeDose,
+          units = units,
+          isEstimate = isEstimate,
+          cumulativeDoseStandardDeviation = cumulativeDoseStandardDeviation.takeIf { it > 0.0 },
+          numDots = numDots,
+          route = firstIngestion.ingestion.administrationRoute,
+          hasMoreThanOneIngestion = groupedIngestions.size > 1,
+      )
     }
   }
 

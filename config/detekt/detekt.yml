@@ -33,6 +33,12 @@ coroutines:
   active: true
   GlobalCoroutineUsage:
     active: true
+  RedundantSuspendModifier:
+    active: true
+  SleepInsteadOfDelay:
+    active: true
+  SuspendFunWithFlowReturnType:
+    active: true
 
 style:
   active: true
@@ -78,6 +84,16 @@ style:
       - "androidx.hilt.navigation.compose.hiltViewModel"
       - "kotlinx.coroutines.GlobalScope"
       - "com.isaakhanimann.journal.*"
+  VarCouldBeVal:
+    active: true
+  ForbiddenMethodCall:
+    active: true
+    methods:
+      - "kotlin.io.print"
+      - "kotlin.io.println"
+    excludes:
+      - "**/src/test/**"
+      - "**/src/androidTest/**"
 
 naming:
   active: true
@@ -107,13 +123,23 @@ exceptions:
 
 potential-bugs:
   active: true
+  DontDowncastCollectionTypes:
+    active: true
+  NullCheckOnMutableProperty:
+    active: true
+  NullableToStringCall:
+    active: true
   UnsafeCast:
+    active: true
+  UnsafeCallOnNullableType:
     active: true
   CastToNullableType:
     active: true
   MissingPackageDeclaration:
     active: true
   UnconditionalJumpStatementInLoop:
+    active: true
+  UnreachableCatchBlock:
     active: true
 
 performance:

@@ -258,13 +258,20 @@ fun DrawScope.paintScene(
   val w = size.width
   val h = size.height
   if (w <= 0f || h <= 0f) return
+  val paints = ComposePaintState(this, style)
+  scene.primitives.forEach { primitive ->
+    paintImmediatePrimitive(primitive, w, h, progress, style, textMeasurer, paints)
+  }
+}
+
+private class ComposePaintState(scope: DrawScope, style: GraphStyle) {
   val reusablePath = Path()
-  val strokeWidthPx = style.strokeWidth.toPx()
+  private val strokeWidthPx = with(scope) { style.strokeWidth.toPx() }
   val normalStroke =
       Stroke(
           width = strokeWidthPx,
           cap = StrokeCap.Round,
-          pathEffect = PathEffect.cornerPathEffect(style.cornerRadius.toPx()),
+          pathEffect = PathEffect.cornerPathEffect(with(scope) { style.cornerRadius.toPx() }),
       )
   val dottedStroke =
       Stroke(
@@ -279,96 +286,118 @@ fun DrawScope.paintScene(
               ),
       )
   val roundRectStroke = Stroke(width = strokeWidthPx)
-  val bandHeight = style.timeRangeBandHeight.toPx()
-  val markerStrokeWidth = style.markerStrokeWidth.toPx()
+  val bandHeight = with(scope) { style.timeRangeBandHeight.toPx() }
+  val markerStrokeWidth = with(scope) { style.markerStrokeWidth.toPx() }
+}
 
-  scene.primitives.forEach { primitive ->
-    when (primitive) {
-      is GraphPrimitive.StrokePath -> {
-        reusablePath.reset()
-        reusablePath.fillComposePath(primitive.ops, w, h, progress)
-        drawPath(
-            reusablePath,
+private fun DrawScope.paintImmediatePrimitive(
+    primitive: GraphPrimitive,
+    w: Float,
+    h: Float,
+    progress: Float,
+    style: GraphStyle,
+    textMeasurer: TextMeasurer,
+    paints: ComposePaintState,
+) {
+  when (primitive) {
+    is GraphPrimitive.StrokePath -> {
+      paints.reusablePath.reset()
+      paints.reusablePath.fillComposePath(primitive.ops, w, h, progress)
+      drawPath(
+          paints.reusablePath,
+          Color(primitive.color),
+          style =
+              if (primitive.role == StrokeRole.Dotted) paints.dottedStroke else paints.normalStroke,
+      )
+    }
+    is GraphPrimitive.FillPath -> {
+      paints.reusablePath.reset()
+      paints.reusablePath.fillComposePath(primitive.ops, w, h, progress)
+      drawPath(paints.reusablePath, Color(primitive.color).copy(alpha = primitive.alpha))
+    }
+    is GraphPrimitive.Dot ->
+        drawCircle(
             Color(primitive.color),
-            style = if (primitive.role == StrokeRole.Dotted) dottedStroke else normalStroke,
+            dotRadiusFor(primitive.role, style),
+            pointToOffset(primitive.center, w, h, progress),
         )
-      }
-      is GraphPrimitive.FillPath -> {
-        reusablePath.reset()
-        reusablePath.fillComposePath(primitive.ops, w, h, progress)
-        drawPath(
-            reusablePath,
-            Color(primitive.color).copy(alpha = primitive.alpha),
-        )
-      }
-      is GraphPrimitive.Dot ->
-          drawCircle(
-              Color(primitive.color),
-              dotRadiusFor(primitive.role, style),
-              pointToOffset(primitive.center, w, h, progress),
-          )
-      is GraphPrimitive.Band -> {
+    is GraphPrimitive.Band ->
         drawRect(
             color = Color(primitive.color),
-            topLeft = Offset(primitive.startXFraction * w, h - bandHeight),
-            size = Size((primitive.endXFraction - primitive.startXFraction) * w, bandHeight),
+            topLeft = Offset(primitive.startXFraction * w, h - paints.bandHeight),
+            size = Size((primitive.endXFraction - primitive.startXFraction) * w, paints.bandHeight),
         )
-      }
-      is GraphPrimitive.VerticalMarker -> {
-        val x = primitive.xFraction * w
-        drawLine(
-            color = Color(primitive.color),
-            start = Offset(x, h),
-            end = Offset(x, 0f),
-            strokeWidth = markerStrokeWidth,
-            cap = StrokeCap.Round,
-        )
-      }
-      is GraphPrimitive.RoundRect -> {
-        val left = primitive.left * w
-        val right = primitive.right * w
-        val top = h - primitive.top * h
-        val bottom = h - primitive.bottom * h
-        val radius =
-            when (primitive.corner) {
-              CornerRole.Bar -> (right - left) * style.barCornerRatio
-              CornerRole.Band -> 0f
-            }
-        val cr = CornerRadius(radius, radius)
-        if (primitive.filled) {
-          drawRoundRect(
-              Color(primitive.color),
-              Offset(left, top),
-              Size(right - left, bottom - top),
-              cr,
-          )
-        } else {
-          drawRoundRect(
-              Color(primitive.color),
-              Offset(left, top),
-              Size(right - left, bottom - top),
-              cr,
-              style = roundRectStroke,
-          )
-        }
-      }
-      is GraphPrimitive.Text -> {
-        val textStyle =
-            TextStyle(color = Color(primitive.color), fontSize = textSizeFor(primitive.role, style))
-        val measured = textMeasurer.measure(primitive.text, style = textStyle)
-        val anchorOffset =
-            when (primitive.anchor) {
-              TextAnchor.Start -> 0f
-              TextAnchor.Center -> measured.size.width / 2f
-              TextAnchor.End -> measured.size.width.toFloat()
-            }
-        drawText(
-            textLayoutResult = measured,
-            topLeft = Offset(primitive.pos.x * w - anchorOffset, h - primitive.pos.y * h),
-        )
-      }
+    is GraphPrimitive.VerticalMarker -> {
+      val x = primitive.xFraction * w
+      drawLine(
+          color = Color(primitive.color),
+          start = Offset(x, h),
+          end = Offset(x, 0f),
+          strokeWidth = paints.markerStrokeWidth,
+          cap = StrokeCap.Round,
+      )
     }
+    is GraphPrimitive.RoundRect ->
+        paintImmediateRoundRect(primitive, w, h, style, paints.roundRectStroke)
+    is GraphPrimitive.Text -> paintImmediateText(primitive, w, h, style, textMeasurer)
   }
+}
+
+private fun DrawScope.paintImmediateRoundRect(
+    primitive: GraphPrimitive.RoundRect,
+    w: Float,
+    h: Float,
+    style: GraphStyle,
+    roundRectStroke: Stroke,
+) {
+  val left = primitive.left * w
+  val right = primitive.right * w
+  val top = h - primitive.top * h
+  val bottom = h - primitive.bottom * h
+  val radius =
+      when (primitive.corner) {
+        CornerRole.Bar -> (right - left) * style.barCornerRatio
+        CornerRole.Band -> 0f
+      }
+  val cornerRadius = CornerRadius(radius, radius)
+  if (primitive.filled) {
+    drawRoundRect(
+        Color(primitive.color),
+        Offset(left, top),
+        Size(right - left, bottom - top),
+        cornerRadius,
+    )
+  } else {
+    drawRoundRect(
+        Color(primitive.color),
+        Offset(left, top),
+        Size(right - left, bottom - top),
+        cornerRadius,
+        style = roundRectStroke,
+    )
+  }
+}
+
+private fun DrawScope.paintImmediateText(
+    primitive: GraphPrimitive.Text,
+    w: Float,
+    h: Float,
+    style: GraphStyle,
+    textMeasurer: TextMeasurer,
+) {
+  val textStyle =
+      TextStyle(color = Color(primitive.color), fontSize = textSizeFor(primitive.role, style))
+  val measured = textMeasurer.measure(primitive.text, style = textStyle)
+  val anchorOffset =
+      when (primitive.anchor) {
+        TextAnchor.Start -> 0f
+        TextAnchor.Center -> measured.size.width / 2f
+        TextAnchor.End -> measured.size.width.toFloat()
+      }
+  drawText(
+      textLayoutResult = measured,
+      topLeft = Offset(primitive.pos.x * w - anchorOffset, h - primitive.pos.y * h),
+  )
 }
 
 private fun pointToOffset(v: Vec2, w: Float, h: Float, progress: Float): Offset =

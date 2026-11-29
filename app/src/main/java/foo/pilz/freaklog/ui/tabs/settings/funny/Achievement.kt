@@ -218,6 +218,44 @@ private val CONDITION_LANGUAGE_REGEX = Regex("""\b(ingestions|experiences)\b""")
 internal fun usesConditionLanguage(condition: String): Boolean =
     CONDITION_LANGUAGE_REGEX.containsMatchIn(condition)
 
+private val COUNT_THRESHOLD_METRICS: Map<String, (AchievementContext) -> Long> =
+    mapOf(
+        "min_ingestions" to { it.allIngestions.size.toLong() },
+        "min_experiences" to { it.experiences.size.toLong() },
+        "min_substances" to { it.substanceCounts.size.toLong() },
+        "min_routes" to { it.routeCounts.size.toLong() },
+        "min_notes" to { it.nonBlankIngestionNoteCount.toLong() },
+        "min_ratings" to { it.allRatings.size.toLong() },
+        "min_timed_notes" to { it.allTimedNotes.size.toLong() },
+        "min_custom_units" to { it.customUnits.size.toLong() },
+        "streak" to { longestConsecutiveDayStreakFromDates(it.sortedIngestionDates).toLong() },
+        "sober_streak" to { longestSoberStreakFromDates(it.sortedIngestionDates).toLong() },
+        "journal_span_days" to { journalSpanDays(it.allIngestions) },
+    )
+
+private val BOOLEAN_PREDICATES: Map<String, (AchievementContext) -> Boolean> =
+    mapOf(
+        "has_note" to { it.hasNonBlankIngestionNote },
+        "has_favorite" to { ctx -> ctx.experiences.any { it.experience.isFavorite } },
+        "has_location" to { ctx -> ctx.experiences.any { it.experience.location != null } },
+        "has_custom_recipe" to { it.customRecipes.isNotEmpty() },
+        "has_transdermal_site" to
+            { ctx ->
+              ctx.allIngestions.any {
+                it.administrationRoute == AdministrationRoute.TRANSDERMAL &&
+                    !it.administrationSite.isNullOrBlank()
+              }
+            },
+        "has_repeated_substance" to
+            { ctx ->
+              ctx.experiences.any { exp ->
+                val seen = hashSetOf<String>()
+                exp.ingestions.any { !seen.add(it.substanceName) }
+              }
+            },
+        "has_redose_in_peak" to ::hasRedoseInPeak,
+    )
+
 fun evaluateAchievement(condition: String, ctx: AchievementContext): Boolean {
   if (usesConditionLanguage(condition)) {
     return try {
@@ -229,18 +267,39 @@ fun evaluateAchievement(condition: String, ctx: AchievementContext): Boolean {
     }
   }
 
+  return evaluateCombinator(condition, ctx) ?: evaluateLegacyPredicate(condition, ctx)
+}
+
+private fun evaluateLegacyPredicate(condition: String, ctx: AchievementContext): Boolean {
+  val match = PREDICATE_REGEX.matchEntire(condition.trim()) ?: return false
+  val func = match.groupValues[1]
+  val args = match.groupValues[2]
+
+  val countMetric = COUNT_THRESHOLD_METRICS[func]
+  if (countMetric != null) {
+    val threshold = args.trim().toIntOrNull() ?: return false
+    return countMetric(ctx) >= threshold
+  }
+  val booleanPredicate = BOOLEAN_PREDICATES[func]
+  if (booleanPredicate != null) {
+    return booleanPredicate(ctx)
+  }
+
+  return evaluateSubstancePredicate(func, args, ctx)
+      ?: evaluateExperiencePredicate(func, args, ctx)
+      ?: false
+}
+
+private fun evaluateCombinator(condition: String, ctx: AchievementContext): Boolean? {
   splitTopLevel(condition, " & ")?.let { parts ->
     return parts.all { evaluateAchievement(it, ctx) }
   }
-
   splitTopLevel(condition, " | ")?.let { parts ->
     return parts.any { evaluateAchievement(it, ctx) }
   }
-
   unwrapOuter(condition, "not")?.let { inner ->
     return !evaluateAchievement(inner, ctx)
   }
-
   unwrapOuter(condition, "in_experience")?.let { inner ->
     return ctx.experiences.any { exp ->
       evaluateAchievement(
@@ -254,188 +313,101 @@ fun evaluateAchievement(condition: String, ctx: AchievementContext): Boolean {
       )
     }
   }
-
-  val match = PREDICATE_REGEX.matchEntire(condition.trim()) ?: return false
-  val func = match.groupValues[1]
-  val args = match.groupValues[2]
-
-  return when (func) {
-    "combo" -> {
-      val substances = args.split(",").map { it.trim() }
-      ctx.experiences.any { exp ->
-        val names = exp.ingestions.map { it.substanceName }.distinct()
-        substances.all { it in names }
-      }
-    }
-
-    "substance" -> (ctx.substanceCounts[args.trim()] ?: 0) > 0
-
-    "route" -> (ctx.routeCountsByName[args.trim()] ?: 0) > 0
-
-    "min_ingestions" -> {
-      val n = args.trim().toIntOrNull() ?: return false
-      ctx.allIngestions.size >= n
-    }
-
-    "min_experiences" -> {
-      val n = args.trim().toIntOrNull() ?: return false
-      ctx.experiences.size >= n
-    }
-
-    "min_substances" -> {
-      val n = args.trim().toIntOrNull() ?: return false
-      ctx.substanceCounts.size >= n
-    }
-
-    "min_combo" -> {
-      val n = args.trim().toIntOrNull() ?: return false
-      ctx.experiences.any { exp ->
-        exp.ingestions.distinctBy { it.substanceName }.size >= n
-      }
-    }
-
-    "dose" -> {
-      val level = args.trim()
-      ctx.allIngestions.any { ingestion ->
-        checkDoseLevel(ingestion, level, ctx.substanceRepo)
-      }
-    }
-
-    "dose_substance" -> {
-      val parts = args.split(",").map { it.trim() }
-      if (parts.size != 2) return false
-      val substanceName = parts[0]
-      val level = parts[1]
-      ctx.allIngestions.any {
-        it.substanceName == substanceName && checkDoseLevel(it, level, ctx.substanceRepo)
-      }
-    }
-
-    "category" -> {
-      val cat = args.trim()
-      ctx.substanceCounts.keys.any { substanceName ->
-        val substance = ctx.substanceRepo.getSubstance(substanceName)
-        substance?.categories?.any { it.equals(cat, ignoreCase = true) } == true
-      }
-    }
-
-    "min_routes" -> {
-      val n = args.trim().toIntOrNull() ?: return false
-      ctx.routeCounts.size >= n
-    }
-
-    "substance_count" -> {
-      val parts = args.split(",").map { it.trim() }
-      if (parts.size != 2) return false
-      val substanceName = parts[0]
-      val n = parts[1].toIntOrNull() ?: return false
-      (ctx.substanceCounts[substanceName] ?: 0) >= n
-    }
-
-    "any_substance_count" -> {
-      val n = args.trim().toIntOrNull() ?: return false
-      ctx.substanceCounts.any { it.value >= n }
-    }
-
-    "route_count" -> {
-      val parts = args.split(",").map { it.trim() }
-      if (parts.size != 2) return false
-      val route = parts[0]
-      val n = parts[1].toIntOrNull() ?: return false
-      (ctx.routeCountsByName[route] ?: 0) >= n
-    }
-
-    "has_note" -> ctx.hasNonBlankIngestionNote
-
-    "min_notes" -> {
-      val n = args.trim().toIntOrNull() ?: return false
-      ctx.nonBlankIngestionNoteCount >= n
-    }
-
-    "has_favorite" -> ctx.experiences.any { it.experience.isFavorite }
-
-    "has_location" -> ctx.experiences.any { it.experience.location != null }
-
-    "streak" -> {
-      val n = args.trim().toIntOrNull() ?: return false
-      longestConsecutiveDayStreakFromDates(ctx.sortedIngestionDates) >= n
-    }
-
-    "sober_streak" -> {
-      val n = args.trim().toIntOrNull() ?: return false
-      longestSoberStreakFromDates(ctx.sortedIngestionDates) >= n
-    }
-
-    "journal_span_days" -> {
-      val n = args.trim().toIntOrNull() ?: return false
-      journalSpanDays(ctx.allIngestions) >= n
-    }
-
-    "min_ratings" -> {
-      val n = args.trim().toIntOrNull() ?: return false
-      ctx.allRatings.size >= n
-    }
-
-    "min_timed_notes" -> {
-      val n = args.trim().toIntOrNull() ?: return false
-      ctx.allTimedNotes.size >= n
-    }
-
-    "min_custom_units" -> {
-      val n = args.trim().toIntOrNull() ?: return false
-      ctx.customUnits.size >= n
-    }
-
-    "has_custom_recipe" -> ctx.customRecipes.isNotEmpty()
-
-    "has_site" -> {
-      // If args empty → any administration site used. Otherwise match exact.
-      val arg = args.trim()
-      if (arg.isEmpty()) {
-        ctx.allIngestions.any { !it.administrationSite.isNullOrBlank() }
-      } else {
-        ctx.allIngestions.any { it.administrationSite == arg }
-      }
-    }
-
-    "has_transdermal_site" ->
-        ctx.allIngestions.any {
-          it.administrationRoute == AdministrationRoute.TRANSDERMAL &&
-              !it.administrationSite.isNullOrBlank()
-        }
-
-    "has_repeated_substance" ->
-        ctx.experiences.any { exp ->
-          val seen = hashSetOf<String>()
-          exp.ingestions.any { !seen.add(it.substanceName) }
-        }
-    "has_redose_in_peak" -> hasRedoseInPeak(ctx)
-
-    "interaction" -> {
-      val type = args.trim().lowercase(Locale.ROOT)
-      ctx.experiences.any { exp ->
-        ctx.interactionsForExperience(exp).any { it.matchesType(type) }
-      }
-    }
-
-    "min_interactions" -> {
-      val splitArgs = args.split(",").map { it.trim() }
-      val n = splitArgs.getOrNull(0)?.toIntOrNull() ?: return false
-      val type = splitArgs.getOrNull(1)?.lowercase(Locale.ROOT) ?: return false
-
-      ctx.experiences.any { exp ->
-        ctx.interactionsForExperience(exp).count { it.matchesType(type) } >= n
-      }
-    }
-
-    "stomachFullness" -> {
-      val fullness = args.trim()
-      ctx.allIngestions.any { it.stomachFullness?.name == fullness }
-    }
-
-    else -> false
-  }
+  return null
 }
+
+private fun evaluateSubstancePredicate(
+    func: String,
+    args: String,
+    ctx: AchievementContext,
+): Boolean? =
+    when (func) {
+      "substance" -> (ctx.substanceCounts[args.trim()] ?: 0) > 0
+      "route" -> (ctx.routeCountsByName[args.trim()] ?: 0) > 0
+      "dose" -> {
+        val level = args.trim()
+        ctx.allIngestions.any { checkDoseLevel(it, level, ctx.substanceRepo) }
+      }
+      "dose_substance" -> {
+        val parts = args.split(",").map { it.trim() }
+        parts.size == 2 &&
+            ctx.allIngestions.any {
+              it.substanceName == parts[0] && checkDoseLevel(it, parts[1], ctx.substanceRepo)
+            }
+      }
+      "category" -> {
+        val cat = args.trim()
+        ctx.substanceCounts.keys.any { substanceName ->
+          ctx.substanceRepo.getSubstance(substanceName)?.categories?.any {
+            it.equals(cat, ignoreCase = true)
+          } == true
+        }
+      }
+      "substance_count" -> {
+        val parts = args.split(",").map { it.trim() }
+        val threshold = parts.getOrNull(1)?.toIntOrNull()
+        parts.size == 2 && threshold != null && (ctx.substanceCounts[parts[0]] ?: 0) >= threshold
+      }
+      "any_substance_count" -> {
+        val threshold = args.trim().toIntOrNull()
+        threshold != null && ctx.substanceCounts.any { it.value >= threshold }
+      }
+      "route_count" -> {
+        val parts = args.split(",").map { it.trim() }
+        val threshold = parts.getOrNull(1)?.toIntOrNull()
+        parts.size == 2 && threshold != null && (ctx.routeCountsByName[parts[0]] ?: 0) >= threshold
+      }
+      else -> null
+    }
+
+private fun evaluateExperiencePredicate(
+    func: String,
+    args: String,
+    ctx: AchievementContext,
+): Boolean? =
+    when (func) {
+      "combo" -> {
+        val substances = args.split(",").map { it.trim() }
+        ctx.experiences.any { exp ->
+          val names = exp.ingestions.map { it.substanceName }.distinct()
+          substances.all { it in names }
+        }
+      }
+      "min_combo" -> {
+        val n = args.trim().toIntOrNull()
+        n != null &&
+            ctx.experiences.any { it.ingestions.distinctBy { ing -> ing.substanceName }.size >= n }
+      }
+      "has_site" -> {
+        // If args empty -> any administration site used. Otherwise match exact.
+        val arg = args.trim()
+        ctx.allIngestions.any {
+          if (arg.isEmpty()) !it.administrationSite.isNullOrBlank()
+          else it.administrationSite == arg
+        }
+      }
+      "interaction" -> {
+        val type = args.trim().lowercase(Locale.ROOT)
+        ctx.experiences.any { exp ->
+          ctx.interactionsForExperience(exp).any { it.matchesType(type) }
+        }
+      }
+      "min_interactions" -> {
+        val splitArgs = args.split(",").map { it.trim() }
+        val n = splitArgs.getOrNull(0)?.toIntOrNull()
+        val type = splitArgs.getOrNull(1)?.lowercase(Locale.ROOT)
+        n != null &&
+            type != null &&
+            ctx.experiences.any { exp ->
+              ctx.interactionsForExperience(exp).count { it.matchesType(type) } >= n
+            }
+      }
+      "stomachFullness" -> {
+        val fullness = args.trim()
+        ctx.allIngestions.any { it.stomachFullness?.name == fullness }
+      }
+      else -> null
+    }
 
 internal fun countInteractionsInList(
     substances: List<String>,
@@ -509,29 +481,33 @@ internal fun journalSpanDays(ingestions: List<Ingestion>): Long {
  * experience) but before that earlier ingestion's peak window has ended. Uses the route-specific
  * duration from PsychonautWiki.
  */
-internal fun hasRedoseInPeak(ctx: AchievementContext): Boolean {
-  for (exp in ctx.experiences) {
-    val byKey = exp.ingestions.groupBy { it.substanceName to it.administrationRoute }
-    for ((key, list) in byKey) {
-      if (list.size < 2) continue
-      val substance = ctx.substanceRepo.getSubstance(key.first) ?: continue
-      val roa = substance.roas.firstOrNull { it.route == key.second } ?: continue
-      val duration = roa.roaDuration ?: continue
-      val onsetMax = duration.onset?.maxInSec?.takeIf { it.isFinite() && it >= 0f } ?: 0f
-      val comeupMax = duration.comeup?.maxInSec?.takeIf { it.isFinite() && it >= 0f } ?: 0f
-      val peakMax = duration.peak?.maxInSec?.takeIf { it.isFinite() && it >= 0f } ?: 0f
-      val sum = onsetMax.toDouble() + comeupMax.toDouble() + peakMax.toDouble()
-      val peakEndSec =
-          if (sum.isFinite() && sum > 0.0) {
-            sum.coerceAtMost(Long.MAX_VALUE.toDouble()).toLong()
-          } else {
-            0L
+internal fun hasRedoseInPeak(ctx: AchievementContext): Boolean =
+    ctx.experiences.any { exp ->
+      exp.ingestions
+          .groupBy { it.substanceName to it.administrationRoute }
+          .any { (key, list) ->
+            if (list.size < 2) return@any false
+            val peakEndSec = peakEndSeconds(key.first, key.second, ctx)
+            peakEndSec > 0L && hasPairWithinPeak(list.map { it.time }.sorted(), peakEndSec)
           }
-      if (peakEndSec <= 0L) continue
-      if (hasPairWithinPeak(list.map { it.time }.sorted(), peakEndSec)) return true
     }
+
+private fun peakEndSeconds(
+    substanceName: String,
+    route: AdministrationRoute,
+    ctx: AchievementContext,
+): Long {
+  val substance = ctx.substanceRepo.getSubstance(substanceName) ?: return 0L
+  val duration = substance.roas.firstOrNull { it.route == route }?.roaDuration ?: return 0L
+  val onsetMax = duration.onset?.maxInSec?.takeIf { it.isFinite() && it >= 0f } ?: 0f
+  val comeupMax = duration.comeup?.maxInSec?.takeIf { it.isFinite() && it >= 0f } ?: 0f
+  val peakMax = duration.peak?.maxInSec?.takeIf { it.isFinite() && it >= 0f } ?: 0f
+  val sum = onsetMax.toDouble() + comeupMax.toDouble() + peakMax.toDouble()
+  return if (sum.isFinite() && sum > 0.0) {
+    sum.coerceAtMost(Long.MAX_VALUE.toDouble()).toLong()
+  } else {
+    0L
   }
-  return false
 }
 
 internal fun hasPairWithinPeak(times: List<java.time.Instant>, peakEndSec: Long): Boolean {

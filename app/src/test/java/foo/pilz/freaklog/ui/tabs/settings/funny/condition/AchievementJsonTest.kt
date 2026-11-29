@@ -48,4 +48,27 @@ class AchievementJsonTest {
         .forEach { assertFalse(it, usesConditionLanguage(it)) }
     assertTrue(usesConditionLanguage(conditionsById.getValue("night_owl")))
   }
+
+  @Test
+  fun deeplyNestedConditionIsRejectedWithoutStackOverflow() {
+    val nested = "(".repeat(80) + "experiences.size() > 0" + ")".repeat(80)
+    org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+      ConditionParser(Lexer(nested).tokenize()).parse()
+    }
+    assertFalse(
+        foo.pilz.freaklog.ui.tabs.settings.funny.evaluateAchievement(
+            nested,
+            foo.pilz.freaklog.ui.tabs.settings.funny.AchievementContext(
+                experiences = emptyList(),
+                allIngestions = emptyList(),
+                allTimedNotes = emptyList(),
+                allRatings = emptyList(),
+                customUnits = emptyList(),
+                customRecipes = emptyList(),
+                substanceRepo = io.mockk.mockk(relaxed = true),
+                interactionChecker = io.mockk.mockk(relaxed = true),
+            ),
+        )
+    )
+  }
 }

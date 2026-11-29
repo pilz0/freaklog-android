@@ -117,7 +117,8 @@ class UserPreferences @Inject constructor(private val dataStore: DataStore<Prefe
             val name =
                 preferences[PreferencesKeys.KEY_TIME_DISPLAY_OPTION]
                     ?: SavedTimeDisplayOption.AUTO.name
-            SavedTimeDisplayOption.valueOf(name)
+            runCatching { SavedTimeDisplayOption.valueOf(name) }
+                .getOrDefault(SavedTimeDisplayOption.AUTO)
           }
           .distinctUntilChanged()
 

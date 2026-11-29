@@ -1,5 +1,6 @@
 package foo.pilz.freaklog.data.ai.web
 
+import foo.pilz.freaklog.data.ai.profiles.isInsecureRemoteUrl
 import foo.pilz.freaklog.data.ai.provider.AiException
 import foo.pilz.freaklog.data.ai.provider.AiHttp
 import java.io.ByteArrayOutputStream
@@ -55,6 +56,7 @@ internal constructor(
     private const val MAX_CACHED_PAGES = 16
     private const val USER_AGENT = "FreakLog-Android"
     private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
+    private val SENSITIVE_HEADERS = setOf("x-subscription-token", "authorization", "cookie")
     private val BOT_MARKERS =
         listOf("anomaly-modal", "bots use DuckDuckGo", "challenge-form", "g-recaptcha")
   }
@@ -308,16 +310,81 @@ internal constructor(
       maxBytes: Int,
   ): HttpBytesResponse =
       withContext(Dispatchers.IO) {
-        val conn = openConnection(URL(url), headers).apply { instanceFollowRedirects = true }
-        AiHttp.withDisconnectOnCancel(conn) {
-          val code = AiHttp.mapNetworkErrors(conn) { conn.responseCode }
-          val stream =
-              AiHttp.mapNetworkErrors(conn) {
-                if (code in 200..299) conn.inputStream else conn.errorStream
+        var currentUrl = validateSearchUrl(url)
+        var currentHeaders = headers
+        var result: HttpBytesResponse? = null
+        for (hop in 0..MAX_REDIRECTS) {
+          val conn = openConnection(currentUrl, currentHeaders)
+          val nextOrResponse =
+              AiHttp.withDisconnectOnCancel(conn) {
+                try {
+                  val code = AiHttp.mapNetworkErrors(conn) { conn.responseCode }
+                  if (code in REDIRECT_CODES) {
+                    if (hop == MAX_REDIRECTS) throw AiException("Too many redirects.")
+                    val location =
+                        conn.getHeaderField("Location")?.takeIf { it.isNotBlank() }
+                            ?: throw AiException("Redirect response is missing Location header.")
+                    val nextUrl = validateSearchUrl(URL(currentUrl, location).toString())
+                    nextUrl to null
+                  } else {
+                    val stream =
+                        AiHttp.mapNetworkErrors(conn) {
+                          if (code in 200..299) conn.inputStream else conn.errorStream
+                        }
+                    val bytes = stream?.use { readCappedBytes(it, maxBytes).first } ?: ByteArray(0)
+                    null to HttpBytesResponse(code, conn.contentType.orEmpty(), bytes)
+                  }
+                } finally {
+                  conn.disconnect()
+                }
               }
-          val bytes = stream?.use { readCappedBytes(it, maxBytes).first } ?: ByteArray(0)
-          HttpBytesResponse(code, conn.contentType.orEmpty(), bytes)
+          val response = nextOrResponse.second
+          if (response != null) {
+            result = response
+            break
+          }
+          val nextUrl = checkNotNull(nextOrResponse.first)
+          if (!sameOrigin(currentUrl, nextUrl)) {
+            currentHeaders = stripSensitiveHeaders(currentHeaders)
+          }
+          currentUrl = nextUrl
         }
+        result ?: throw AiException("Too many redirects.")
+      }
+
+  private fun validateSearchUrl(rawUrl: String): URL {
+    val trimmed = rawUrl.trim()
+    val urlResult = runCatching { URL(trimmed) }
+    val uriResult = runCatching { URI(trimmed) }
+    val parsed = urlResult.getOrNull()
+    val uri = uriResult.getOrNull()
+    val parseError = urlResult.exceptionOrNull() ?: uriResult.exceptionOrNull()
+    val proto = parsed?.protocol?.lowercase(Locale.ROOT)
+    val error =
+        when {
+          parseError != null -> "Invalid URL: $trimmed"
+          proto != "http" && proto != "https" -> "Only http:// and https:// URLs are supported."
+          parsed.userInfo != null || uri?.rawUserInfo != null ->
+              "URLs with embedded credentials are not allowed."
+          isInsecureRemoteUrl(trimmed) ->
+              "HTTPS is required for remote servers. HTTP is allowed only on this device (localhost)."
+          else -> null
+        }
+    if (error != null) throw AiException(error, cause = parseError)
+    return checkNotNull(parsed)
+  }
+
+  private fun sameOrigin(a: URL, b: URL): Boolean {
+    val aPort = a.port.takeIf { it != -1 } ?: a.defaultPort
+    val bPort = b.port.takeIf { it != -1 } ?: b.defaultPort
+    return a.protocol.equals(b.protocol, ignoreCase = true) &&
+        a.host.equals(b.host, ignoreCase = true) &&
+        aPort == bPort
+  }
+
+  private fun stripSensitiveHeaders(headers: Map<String, String>): Map<String, String> =
+      headers.filterKeys {
+        it.lowercase(Locale.ROOT) !in SENSITIVE_HEADERS
       }
 
   private fun openConnection(url: URL, headers: Map<String, String>): HttpURLConnection =

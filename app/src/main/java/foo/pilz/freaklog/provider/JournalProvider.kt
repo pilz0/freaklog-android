@@ -12,6 +12,8 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import foo.pilz.freaklog.data.room.experiences.ExperienceDao
+import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
+import foo.pilz.freaklog.ui.tabs.settings.lock.BiometricAuthManager
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
@@ -22,9 +24,9 @@ class JournalProvider : ContentProvider() {
   interface ProviderEntryPoint {
     fun experienceDao(): ExperienceDao
 
-    fun biometricAuthManager(): foo.pilz.freaklog.ui.tabs.settings.lock.BiometricAuthManager
+    fun biometricAuthManager(): BiometricAuthManager
 
-    fun userPreferences(): foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
+    fun userPreferences(): UserPreferences
   }
 
   private val code =

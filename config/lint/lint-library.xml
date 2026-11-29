@@ -32,6 +32,28 @@
     <issue id="ExportedService" severity="error" />
     <issue id="UsingHttp" severity="error" />
     <issue id="PackageManagerGetSignatures" severity="error" />
+    <issue id="AllowBackup" severity="error" />
+    <issue id="WorldReadableFiles" severity="error" />
+    <issue id="WorldWriteableFiles" severity="error" />
+    <issue id="SetWorldReadable" severity="error" />
+    <issue id="SetWorldWritable" severity="error" />
+    <issue id="UnsafeProtectedBroadcastReceiver" severity="error" />
+    <issue id="HardwareIds" severity="error" />
+    <issue id="AddJavascriptInterface" severity="error" />
+    <issue id="JavascriptInterface" severity="error" />
+    <issue id="WebViewClientOnReceivedSslError" severity="error" />
+    <issue id="SSLCertificateSocketFactoryCreateSocket" severity="error" />
+    <issue id="SSLCertificateSocketFactoryGetInsecure" severity="error" />
+    <issue id="UnsafeDynamicallyLoadedCode" severity="error" />
+    <issue id="UnsafeNativeCodeLocation" severity="error" />
+    <issue id="UseCheckPermission" severity="error" />
+    <issue id="InsecureBaseConfiguration" severity="error" />
+    <issue id="AcceptsUserCertificates" severity="error" />
+    <issue id="NetworkSecurityConfig" severity="error" />
+    <issue id="AuthLeak" severity="error" />
+    <issue id="ScopedStorage" severity="error" />
+    <issue id="GrantAllUris" severity="error" />
+    <issue id="ProxyPassword" severity="error" />
 
     <!-- Noise suppressed for an English-only, reproducible Nix-locked library -->
     <issue id="MissingTranslation" severity="ignore" />
