@@ -20,12 +20,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import foo.pilz.freaklog.data.room.experiences.entities.SubstanceGroupItem
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditSubstanceGroupScreen(
     navigateBack: () -> Unit,
     navigateToAddItem: (groupId: Int) -> Unit,
+    navigateToEditItem: (SubstanceGroupItem) -> Unit,
     viewModel: EditSubstanceGroupViewModel = hiltViewModel(),
 ) {
   var isShowingDeleteDialog by remember { mutableStateOf(false) }
@@ -55,8 +57,12 @@ fun EditSubstanceGroupScreen(
         name = name,
         onNameChange = viewModel::onNameChange,
         items = items,
-        onAddItem = { navigateToAddItem(viewModel.id) },
-        onRemoveItem = viewModel::removeItem,
+        itemActions =
+            SubstanceGroupItemActions(
+                onAdd = { navigateToAddItem(viewModel.id) },
+                onEdit = navigateToEditItem,
+                onRemove = viewModel::removeItem,
+            ),
         onDelete = { isShowingDeleteDialog = true },
     )
 

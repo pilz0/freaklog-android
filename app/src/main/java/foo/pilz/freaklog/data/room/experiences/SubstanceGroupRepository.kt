@@ -39,5 +39,9 @@ constructor(
     dao.insert(item)
   }
 
+  suspend fun getItem(id: Int): SubstanceGroupItem? = dao.getSubstanceGroupItem(id)
+
+  suspend fun updateItem(item: SubstanceGroupItem) = dao.update(item)
+
   suspend fun deleteItem(item: SubstanceGroupItem) = dao.delete(item)
 }

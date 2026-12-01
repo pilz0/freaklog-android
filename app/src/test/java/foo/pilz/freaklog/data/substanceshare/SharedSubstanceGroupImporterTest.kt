@@ -227,4 +227,70 @@ class SharedSubstanceGroupImporterTest {
     }
     coVerify(exactly = 1) { experienceRepo.insert(any<CustomUnit>()) }
   }
+
+  @Test
+  fun `parseAndImportGroup preserves trimmed saltForm and defaults legacy missing saltForm to null`() =
+      runTest {
+        val withSaltJson =
+            """
+            {
+              "format": "$SHARED_SUBSTANCE_GROUP_FORMAT",
+              "version": $SHARED_SUBSTANCE_GROUP_VERSION,
+              "group": {
+                "name": "SaltStack",
+                "items": [
+                  {
+                    "sortOrder": 0,
+                    "substanceName": "MDMA",
+                    "isCustomSubstance": false,
+                    "administrationRoute": "ORAL",
+                    "dose": 100.0,
+                    "units": "mg",
+                    "saltForm": "  HCl  "
+                  },
+                  {
+                    "sortOrder": 1,
+                    "substanceName": "Caffeine",
+                    "isCustomSubstance": false,
+                    "administrationRoute": "ORAL",
+                    "dose": 50.0,
+                    "units": "mg",
+                    "saltForm": "   "
+                  },
+                  {
+                    "sortOrder": 2,
+                    "substanceName": "LSD",
+                    "isCustomSubstance": false,
+                    "administrationRoute": "SUBLINGUAL",
+                    "dose": 100.0,
+                    "units": "ug"
+                  }
+                ]
+              }
+            }
+            """
+                .trimIndent()
+
+        val result =
+            parseAndImportGroup(
+                context,
+                writeTempFile(withSaltJson),
+                groupRepo,
+                customRepo,
+                experienceRepo,
+            )
+
+        assertEquals(GroupImportResult.Imported("SaltStack"), result)
+        coVerify(exactly = 1) {
+          groupRepo.create(
+              match { it.name == "SaltStack" },
+              match {
+                it.size == 3 &&
+                    it[0].saltForm == "HCl" &&
+                    it[1].saltForm == null &&
+                    it[2].saltForm == null
+              },
+          )
+        }
+      }
 }

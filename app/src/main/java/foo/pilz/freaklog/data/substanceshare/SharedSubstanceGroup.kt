@@ -32,6 +32,7 @@ data class SharedGroupItem(
     val isEstimate: Boolean = false,
     val estimatedDoseStandardDeviation: Double? = null,
     val customUnitRef: SharedCustomUnitRef? = null,
+    val saltForm: String? = null,
 )
 
 @Serializable

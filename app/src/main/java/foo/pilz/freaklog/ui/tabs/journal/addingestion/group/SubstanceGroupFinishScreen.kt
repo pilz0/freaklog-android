@@ -463,18 +463,25 @@ private fun GroupFinishItemRow(
   }
 }
 
-private fun formatDoseRecap(item: SubstanceGroupItem, multiplier: Double): String {
-  val d = item.dose ?: return "Unknown dose"
+internal fun formatDoseRecap(item: SubstanceGroupItem, multiplier: Double): String {
+  val d = item.dose
   val u = item.units.orEmpty()
   val sd = item.estimatedDoseStandardDeviation
-  val scaledDose = d * multiplier
-  val scaledStdDev = sd?.times(multiplier)
-  return when {
-    item.isEstimate && scaledStdDev != null ->
-        "${scaledDose.toReadableString()} ± ${scaledStdDev.toReadableString()} $u"
-    item.isEstimate -> "~${scaledDose.toReadableString()} $u"
-    else -> "${scaledDose.toReadableString()} $u"
-  }.trim()
+  val doseText =
+      if (d == null) {
+        "Unknown dose"
+      } else {
+        val scaledDose = d * multiplier
+        val scaledStdDev = sd?.times(multiplier)
+        when {
+          item.isEstimate && scaledStdDev != null ->
+              "${scaledDose.toReadableString()} ± ${scaledStdDev.toReadableString()} $u"
+          item.isEstimate -> "~${scaledDose.toReadableString()} $u"
+          else -> "${scaledDose.toReadableString()} $u"
+        }.trim()
+      }
+  val saltPart = item.saltForm?.trim()?.ifBlank { null }
+  return if (saltPart != null) "$doseText · $saltPart" else doseText
 }
 
 private fun String.toMultiplierOrNull(): Double? =

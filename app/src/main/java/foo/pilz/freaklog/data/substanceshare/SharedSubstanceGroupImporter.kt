@@ -142,6 +142,7 @@ private suspend fun commitGroupImport(
             isEstimate = sharedItem.isEstimate,
             estimatedDoseStandardDeviation = sharedItem.estimatedDoseStandardDeviation,
             customUnitId = resolvedCustomUnitId,
+            saltForm = sharedItem.saltForm?.trim()?.ifBlank { null },
         )
       }
   groupRepo.create(SubstanceGroup(name = targetName), items)

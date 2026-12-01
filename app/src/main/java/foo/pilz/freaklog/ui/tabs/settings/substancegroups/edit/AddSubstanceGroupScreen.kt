@@ -19,12 +19,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import foo.pilz.freaklog.data.room.experiences.entities.SubstanceGroupItem
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddSubstanceGroupScreen(
     navigateBack: () -> Unit,
     navigateToAddItem: (groupId: Int) -> Unit,
+    navigateToEditItem: (SubstanceGroupItem) -> Unit,
     viewModel: AddSubstanceGroupViewModel = hiltViewModel(),
 ) {
   var isShowingDiscardDialog by remember { mutableStateOf(false) }
@@ -51,8 +53,12 @@ fun AddSubstanceGroupScreen(
         name = name,
         onNameChange = viewModel::onNameChange,
         items = items,
-        onAddItem = id?.let { groupId -> { navigateToAddItem(groupId) } },
-        onRemoveItem = viewModel::removeItem,
+        itemActions =
+            SubstanceGroupItemActions(
+                onAdd = id?.let { groupId -> { navigateToAddItem(groupId) } },
+                onEdit = navigateToEditItem,
+                onRemove = viewModel::removeItem,
+            ),
     )
 
     AnimatedVisibility(visible = isShowingDiscardDialog) {

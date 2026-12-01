@@ -13,6 +13,7 @@ import foo.pilz.freaklog.data.substances.classes.Substance
 import foo.pilz.freaklog.data.substances.classes.roa.Roa
 import foo.pilz.freaklog.data.substances.classes.roa.RoaDose
 import foo.pilz.freaklog.data.substances.repositories.SubstanceRepository
+import foo.pilz.freaklog.testing.EntityBuilders
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -20,7 +21,10 @@ import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -28,6 +32,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -49,6 +54,8 @@ class AddGroupItemConfigViewModelTest {
   fun setUp() {
     Dispatchers.setMain(testDispatcher)
     coEvery { groupRepo.appendItem(any(), any()) } returns Unit
+    coEvery { groupRepo.updateItem(any()) } returns Unit
+    every { experienceRepo.getSortedIngestionsFlow(any(), any()) } returns flowOf(emptyList())
   }
 
   @After
@@ -194,4 +201,251 @@ class AddGroupItemConfigViewModelTest {
           vm.viewModelScope.cancel()
         }
       }
+
+  @Test
+  fun `adding item trims salt form and converts blank salt form to null`() =
+      runTest(testDispatcher) {
+        every { substanceRepo.getSubstance("Ketamine") } returns null
+        coEvery { groupRepo.getWithItems(4) } returns
+            SubstanceGroupWithItems(SubstanceGroup(id = 4, name = "K"), emptyList())
+
+        val vm =
+            AddGroupItemConfigViewModel(
+                substanceRepo = substanceRepo,
+                experienceRepo = experienceRepo,
+                groupRepo = groupRepo,
+                state =
+                    SavedStateHandle(
+                        mapOf(
+                            "groupId" to 4,
+                            "substanceName" to "Ketamine",
+                            "isCustomSubstance" to false,
+                        )
+                    ),
+            )
+        try {
+          advanceUntilIdle()
+          vm.onDoseChange("30")
+          vm.onSaltFormChange("  HCl  ")
+          var dismissed = false
+          vm.saveAndDismiss { dismissed = true }
+          advanceUntilIdle()
+
+          assertTrue(dismissed)
+          coVerify(exactly = 1) {
+            groupRepo.appendItem(
+                4,
+                match { it.saltForm == "HCl" && it.dose == 30.0 },
+            )
+          }
+
+          vm.onSaltFormChange("   ")
+          vm.saveAndDismiss {}
+          advanceUntilIdle()
+          coVerify(exactly = 1) {
+            groupRepo.appendItem(4, match { it.saltForm == null })
+          }
+        } finally {
+          vm.viewModelScope.cancel()
+        }
+      }
+
+  @Test
+  fun `previousSaltFormsFlow emits distinct non-blank salt forms from past ingestions`() =
+      runTest(testDispatcher) {
+        every { substanceRepo.getSubstance("Ketamine") } returns null
+        every { experienceRepo.getSortedIngestionsFlow("Ketamine", 10) } returns
+            flowOf(
+                listOf(
+                    EntityBuilders.ingestion(substanceName = "Ketamine").copy(saltForm = "HCl"),
+                    EntityBuilders.ingestion(substanceName = "Ketamine").copy(saltForm = "  "),
+                    EntityBuilders.ingestion(substanceName = "Ketamine").copy(saltForm = null),
+                    EntityBuilders.ingestion(substanceName = "Ketamine").copy(saltForm = "HCl"),
+                    EntityBuilders.ingestion(substanceName = "Ketamine")
+                        .copy(saltForm = "Freebase"),
+                )
+            )
+        val vm =
+            AddGroupItemConfigViewModel(
+                substanceRepo = substanceRepo,
+                experienceRepo = experienceRepo,
+                groupRepo = groupRepo,
+                state =
+                    SavedStateHandle(
+                        mapOf(
+                            "groupId" to 4,
+                            "substanceName" to "Ketamine",
+                            "isCustomSubstance" to false,
+                        )
+                    ),
+            )
+        try {
+          backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            vm.previousSaltFormsFlow.collect {}
+          }
+          advanceUntilIdle()
+          assertEquals(listOf("HCl", "Freebase"), vm.previousSaltFormsFlow.value)
+        } finally {
+          vm.viewModelScope.cancel()
+        }
+      }
+
+  @Test
+  fun `editing existing item hydrates fields preserves customUnitId on same route and clears on route change`() =
+      runTest(testDispatcher) {
+        every { substanceRepo.getSubstance("LSD") } returns lsdSubstance()
+        val existingItem =
+            SubstanceGroupItem(
+                id = 15,
+                groupId = 3,
+                sortOrder = 2,
+                substanceName = "LSD",
+                isCustomSubstance = false,
+                administrationRoute = AdministrationRoute.SUBLINGUAL,
+                dose = 1.5,
+                units = "tab",
+                isEstimate = true,
+                estimatedDoseStandardDeviation = 0.25,
+                customUnitId = 42,
+                saltForm = "Tartrate",
+            )
+        coEvery { groupRepo.getItem(15) } returns existingItem
+
+        val vm =
+            AddGroupItemConfigViewModel(
+                substanceRepo = substanceRepo,
+                experienceRepo = experienceRepo,
+                groupRepo = groupRepo,
+                state =
+                    SavedStateHandle(
+                        mapOf(
+                            "groupId" to 3,
+                            "substanceName" to "LSD",
+                            "isCustomSubstance" to false,
+                            "itemId" to 15,
+                        )
+                    ),
+            )
+        try {
+          advanceUntilIdle()
+          assertTrue(vm.isEditing)
+          assertEquals(AdministrationRoute.SUBLINGUAL, vm.administrationRoute)
+          assertEquals("1.5", vm.doseText)
+          assertEquals("tab", vm.unitsText)
+          assertTrue(vm.isEstimate)
+          assertEquals("0.25", vm.estimatedStdDevText)
+          assertEquals("Tartrate", vm.saltForm)
+          assertTrue(vm.canSave)
+
+          vm.onSaltFormChange("  HCl ")
+          var savedCount = 0
+          vm.saveAndDismiss { savedCount++ }
+          advanceUntilIdle()
+
+          assertEquals(1, savedCount)
+          coVerify(exactly = 1) {
+            groupRepo.updateItem(
+                match {
+                  it.id == 15 &&
+                      it.groupId == 3 &&
+                      it.sortOrder == 2 &&
+                      it.customUnitId == 42 &&
+                      it.saltForm == "HCl"
+                }
+            )
+          }
+
+          vm.onRouteChange(AdministrationRoute.ORAL)
+          vm.saveAndDismiss { savedCount++ }
+          advanceUntilIdle()
+
+          assertEquals(2, savedCount)
+          coVerify(exactly = 1) {
+            groupRepo.updateItem(
+                match {
+                  it.id == 15 &&
+                      it.administrationRoute == AdministrationRoute.ORAL &&
+                      it.customUnitId == null
+                }
+            )
+          }
+        } finally {
+          vm.viewModelScope.cancel()
+        }
+      }
+
+  @Test
+  fun `editing existing unknown dose item allows saving without entering a dose`() =
+      runTest(testDispatcher) {
+        every { substanceRepo.getSubstance("MDMA") } returns null
+        val unknownDoseItem =
+            SubstanceGroupItem(
+                id = 21,
+                groupId = 5,
+                sortOrder = 0,
+                substanceName = "MDMA",
+                administrationRoute = AdministrationRoute.ORAL,
+                dose = null,
+                units = null,
+                saltForm = null,
+            )
+        coEvery { groupRepo.getItem(21) } returns unknownDoseItem
+
+        val vm =
+            AddGroupItemConfigViewModel(
+                substanceRepo = substanceRepo,
+                experienceRepo = experienceRepo,
+                groupRepo = groupRepo,
+                state =
+                    SavedStateHandle(
+                        mapOf(
+                            "groupId" to 5,
+                            "substanceName" to "MDMA",
+                            "isCustomSubstance" to false,
+                            "itemId" to 21,
+                        )
+                    ),
+            )
+        try {
+          advanceUntilIdle()
+          assertEquals("", vm.doseText)
+          assertTrue(vm.canSave)
+
+          vm.onSaltFormChange("HCl")
+          var dismissed = false
+          vm.saveAndDismiss { dismissed = true }
+          advanceUntilIdle()
+
+          assertTrue(dismissed)
+          coVerify(exactly = 1) {
+            groupRepo.updateItem(match { it.id == 21 && it.dose == null && it.saltForm == "HCl" })
+          }
+
+          vm.onDoseChange("invalid")
+          assertFalse(vm.canSave)
+        } finally {
+          vm.viewModelScope.cancel()
+        }
+      }
+
+  @Test
+  fun `formatItemDose includes non-blank trimmed salt form and omits blank or null`() {
+    val withSalt =
+        SubstanceGroupItem(
+            sortOrder = 0,
+            substanceName = "MDMA",
+            administrationRoute = AdministrationRoute.ORAL,
+            dose = 100.0,
+            units = "mg",
+            saltForm = "  HCl  ",
+        )
+    assertEquals("Oral · 100 mg · HCl", formatItemDose(withSalt))
+
+    val withBlankSalt = withSalt.copy(saltForm = "   ")
+    assertEquals("Oral · 100 mg", formatItemDose(withBlankSalt))
+
+    val withoutSalt = withSalt.copy(saltForm = null)
+    assertEquals("Oral · 100 mg", formatItemDose(withoutSalt))
+    assertNull(withoutSalt.saltForm)
+  }
 }

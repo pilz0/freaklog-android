@@ -37,6 +37,7 @@ fun SubstanceGroupWithItems.toShared(
         isEstimate = item.isEstimate,
         estimatedDoseStandardDeviation = item.estimatedDoseStandardDeviation,
         customUnitRef = ref,
+        saltForm = item.saltForm,
     )
   }
   return SharedGroup(

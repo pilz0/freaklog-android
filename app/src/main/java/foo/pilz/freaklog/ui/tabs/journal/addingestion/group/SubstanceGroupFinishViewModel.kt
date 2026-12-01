@@ -472,6 +472,7 @@ constructor(
           stomachFullness = null,
           consumerName = consumerName.ifBlank { null },
           customUnitId = item.customUnitId,
+          saltForm = item.saltForm?.trim()?.ifBlank { null },
           category = ingestionCategory,
       )
 }

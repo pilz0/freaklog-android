@@ -1204,9 +1204,14 @@ interface ExperienceDao {
 
   @Update suspend fun update(group: SubstanceGroup)
 
+  @Update suspend fun update(item: SubstanceGroupItem)
+
   @Delete suspend fun delete(group: SubstanceGroup)
 
   @Delete suspend fun delete(item: SubstanceGroupItem)
+
+  @Query("SELECT * FROM SubstanceGroupItem WHERE id = :id")
+  suspend fun getSubstanceGroupItem(id: Int): SubstanceGroupItem?
 
   @Transaction
   @Query("SELECT * FROM substancegroup ORDER BY name COLLATE NOCASE ASC")

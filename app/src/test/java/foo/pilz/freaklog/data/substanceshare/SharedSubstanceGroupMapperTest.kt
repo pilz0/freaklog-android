@@ -42,6 +42,7 @@ class SharedSubstanceGroupMapperTest {
             dose = 1.0,
             units = "tab",
             customUnitId = 42,
+            saltForm = "Tartrate",
         )
 
     val item2 =
@@ -54,6 +55,7 @@ class SharedSubstanceGroupMapperTest {
             dose = 120.0,
             units = "mg",
             customUnitId = null,
+            saltForm = null,
         )
 
     val groupWithItems =
@@ -74,8 +76,10 @@ class SharedSubstanceGroupMapperTest {
     assertEquals("LSD", shared.items[0].substanceName)
     assertNotNull(shared.items[0].customUnitRef)
     assertEquals("Voidrealm", shared.items[0].customUnitRef?.name)
+    assertEquals("Tartrate", shared.items[0].saltForm)
     assertEquals("MDMA", shared.items[1].substanceName)
     assertNull(shared.items[1].customUnitRef)
+    assertNull(shared.items[1].saltForm)
 
     val entityUnit = shared.customUnits.first().toEntity()
     assertEquals(customUnit.name, entityUnit.name)

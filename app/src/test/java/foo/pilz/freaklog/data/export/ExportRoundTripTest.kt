@@ -30,6 +30,8 @@ import foo.pilz.freaklog.data.room.experiences.entities.CustomCategoryAssignment
 import foo.pilz.freaklog.data.room.experiences.entities.CustomRecipe
 import foo.pilz.freaklog.data.room.experiences.entities.CustomRecipeComponent
 import foo.pilz.freaklog.data.room.experiences.entities.CustomSubstance
+import foo.pilz.freaklog.data.room.experiences.entities.SubstanceGroup
+import foo.pilz.freaklog.data.room.experiences.entities.SubstanceGroupItem
 import foo.pilz.freaklog.data.room.webhooks.WebhookRepository
 import foo.pilz.freaklog.data.room.webhooks.entities.Webhook
 import foo.pilz.freaklog.data.substances.AdministrationRoute
@@ -212,5 +214,56 @@ class ExportRoundTripTest {
     val legacyRestored = webhookRepo.getAll().single()
     assertThat(legacyRestored.sendTimedNotes).isEqualTo(true)
     assertThat(legacyRestored.timedNoteTemplate).isEqualTo("")
+  }
+
+  @Test
+  fun substanceGroupItemSaltFormSurvivesRoundTripAndLegacyExportsDefaultToNull() = runTest {
+    val dao = db.experienceDao()
+    dao.insertSubstanceGroupWithItems(
+        SubstanceGroup(name = "Salted"),
+        listOf(
+            SubstanceGroupItem(
+                sortOrder = 0,
+                substanceName = "MDMA",
+                administrationRoute = AdministrationRoute.ORAL,
+                dose = 100.0,
+                units = "mg",
+                saltForm = "HCl",
+            )
+        ),
+    )
+
+    val json = buildJournalExportJson(repository, WebhookRepository(db.webhookDao()))
+    repository.deleteEverything()
+    repository.replaceEverything(lenientJson.decodeFromString(json))
+
+    val restoredItem = dao.getSubstanceGroupsWithItems().single().sortedItems.single()
+    assertThat(restoredItem.saltForm).isEqualTo("HCl")
+
+    val legacyJson =
+        """
+        {
+          "substanceGroups": [
+            {
+              "name": "LegacyGroup",
+              "items": [
+                {
+                  "sortOrder": 0,
+                  "substanceName": "Caffeine",
+                  "administrationRoute": "ORAL",
+                  "dose": 100.0,
+                  "units": "mg"
+                }
+              ]
+            }
+          ]
+        }
+        """
+            .trimIndent()
+    repository.replaceEverything(lenientJson.decodeFromString(legacyJson))
+
+    val legacyRestored = dao.getSubstanceGroupsWithItems().single().sortedItems.single()
+    assertThat(legacyRestored.substanceName).isEqualTo("Caffeine")
+    assertThat(legacyRestored.saltForm).isEqualTo(null)
   }
 }

@@ -58,7 +58,7 @@ import foo.pilz.freaklog.data.room.webhooks.entities.Webhook
     AdministrationRouteConverter::class,
 )
 @Database(
-    version = 33,
+    version = 34,
     entities =
         [
             Experience::class,
@@ -119,6 +119,7 @@ import foo.pilz.freaklog.data.room.webhooks.entities.Webhook
             AutoMigration(from = 30, to = 31, spec = AppDatabase.DropInventory::class),
             AutoMigration(from = 31, to = 32, spec = AppDatabase.DropCustomFormulations::class),
             AutoMigration(from = 32, to = 33),
+            AutoMigration(from = 33, to = 34),
         ],
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -201,7 +202,7 @@ abstract class AppDatabase : RoomDatabase() {
      * The current schema version. Kept in sync with the `version = ` field on the `@Database`
      * annotation above. Exposed for migration tests so they don't have to hard-code the value.
      */
-    const val LATEST_SCHEMA_VERSION: Int = 33
+    const val LATEST_SCHEMA_VERSION: Int = 34
 
     /**
      * Installs change-log triggers on the Ingestion table. Called from both [MIGRATION_21_22]

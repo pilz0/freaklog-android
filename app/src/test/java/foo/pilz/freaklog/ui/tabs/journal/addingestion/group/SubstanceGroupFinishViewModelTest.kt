@@ -64,6 +64,7 @@ class SubstanceGroupFinishViewModelTest {
                       administrationRoute = AdministrationRoute.ORAL,
                       dose = 100.0,
                       units = "mg",
+                      saltForm = "  HCl  ",
                   ),
                   SubstanceGroupItem(
                       id = 2,
@@ -75,6 +76,7 @@ class SubstanceGroupFinishViewModelTest {
                       units = "mg",
                       isEstimate = true,
                       estimatedDoseStandardDeviation = 10.0,
+                      saltForm = "   ",
                   ),
               ),
       )
@@ -250,5 +252,46 @@ class SubstanceGroupFinishViewModelTest {
     dispatcher.scheduler.advanceUntilIdle()
 
     assertThat(viewModel.enteredTitle).isEqualTo("Custom Weekend Group")
+  }
+
+  @Test
+  fun `logging a group carries trimmed saltForm onto saved ingestions and webhooks`() {
+    val ingestions = slot<List<Ingestion>>()
+    coEvery { sender.send(capture(ingestions), any()) } returns Unit
+
+    viewModel.confirmAndDismiss {}
+    dispatcher.scheduler.advanceUntilIdle()
+
+    assertThat(ingestions.captured.map { it.saltForm }).containsExactly("HCl", null)
+  }
+
+  @Test
+  fun `formatDoseRecap appends trimmed saltForm when present`() {
+    val mdmaWithSalt = group.items[0]
+    val caffeineBlankSalt = group.items[1]
+    val unknownWithSalt =
+        SubstanceGroupItem(
+            id = 3,
+            groupId = 3,
+            sortOrder = 2,
+            substanceName = "Ketamine",
+            administrationRoute = AdministrationRoute.INSUFFLATED,
+            dose = null,
+            units = "mg",
+            saltForm = "HCl",
+        )
+
+    assertThat(formatDoseRecap(mdmaWithSalt, 1.0)).isEqualTo("100 mg · HCl")
+    assertThat(formatDoseRecap(caffeineBlankSalt, 1.0)).isEqualTo("80 ± 10 mg")
+    assertThat(
+            formatDoseRecap(
+                caffeineBlankSalt.copy(estimatedDoseStandardDeviation = null, saltForm = "Citrate"),
+                1.0,
+            )
+        )
+        .isEqualTo("~80 mg · Citrate")
+    assertThat(formatDoseRecap(unknownWithSalt, 1.0)).isEqualTo("Unknown dose · HCl")
+    assertThat(formatDoseRecap(unknownWithSalt.copy(saltForm = null), 1.0))
+        .isEqualTo("Unknown dose")
   }
 }

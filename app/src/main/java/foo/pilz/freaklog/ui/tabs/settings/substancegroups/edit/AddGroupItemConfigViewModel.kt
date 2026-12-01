@@ -13,11 +13,15 @@ import foo.pilz.freaklog.data.room.experiences.entities.SubstanceGroupItem
 import foo.pilz.freaklog.data.substances.AdministrationRoute
 import foo.pilz.freaklog.data.substances.repositories.SubstanceRepository
 import foo.pilz.freaklog.ui.main.navigation.graphs.AddGroupItemConfigRoute
+import foo.pilz.freaklog.ui.tabs.search.substance.roa.toPreservedString
 import foo.pilz.freaklog.ui.utils.evaluateNumericExpression
 import foo.pilz.freaklog.ui.utils.isValidOptionalStandardDeviationText
 import foo.pilz.freaklog.ui.utils.isValidPositiveDoseText
+import foo.pilz.freaklog.ui.utils.stateInVm
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -35,12 +39,15 @@ constructor(
   val groupId: Int = route.groupId
   val substanceName: String = route.substanceName
   val isCustomSubstance: Boolean = route.isCustomSubstance
+  val itemId: Int = route.itemId
+  val isEditing: Boolean = itemId >= 0
 
   var availableRoutes by
       mutableStateOf<List<AdministrationRoute>>(AdministrationRoute.entries.toList())
     private set
 
   private var defaultUnitsByRoute: Map<AdministrationRoute, String> = emptyMap()
+  private var existingItem by mutableStateOf<SubstanceGroupItem?>(null)
 
   var administrationRoute by mutableStateOf(AdministrationRoute.ORAL)
     private set
@@ -49,21 +56,41 @@ constructor(
   var unitsText by mutableStateOf("mg")
   var isEstimate by mutableStateOf(false)
   var estimatedStdDevText by mutableStateOf("")
+  var saltForm by mutableStateOf("")
   private var isSaving = false
+
+  val previousSaltFormsFlow: StateFlow<List<String>> =
+      experienceRepo
+          .getSortedIngestionsFlow(substanceName, limit = 10)
+          .map { list ->
+            list.mapNotNull { it.saltForm }.filter { it.isNotBlank() }.distinct()
+          }
+          .stateInVm(viewModelScope, emptyList())
 
   init {
     viewModelScope.launch {
+      val loadedItem = if (isEditing) groupRepo.getItem(itemId) else null
+      existingItem = loadedItem
       if (isCustomSubstance) {
         val custom = experienceRepo.getCustomSubstance(substanceName)
-        unitsText = custom?.units ?: "mg"
-        administrationRoute = AdministrationRoute.ORAL
+        if (loadedItem == null) {
+          unitsText = custom?.units ?: "mg"
+          administrationRoute = AdministrationRoute.ORAL
+        }
       } else {
         val substance = substanceRepo.getSubstance(substanceName)
         if (substance != null) {
           val routes = substance.roas.map { it.route }
           if (routes.isNotEmpty()) {
-            availableRoutes = routes
-            administrationRoute = routes.first()
+            availableRoutes =
+                if (loadedItem != null && loadedItem.administrationRoute !in routes) {
+                  routes + loadedItem.administrationRoute
+                } else {
+                  routes
+                }
+            if (loadedItem == null) {
+              administrationRoute = routes.first()
+            }
           }
           defaultUnitsByRoute =
               substance.roas
@@ -71,8 +98,18 @@ constructor(
                     roa.roaDose?.units?.let { roa.route to it }
                   }
                   .toMap()
-          unitsText = defaultUnitsByRoute[administrationRoute] ?: "mg"
+          if (loadedItem == null) {
+            unitsText = defaultUnitsByRoute[administrationRoute] ?: "mg"
+          }
         }
+      }
+      if (loadedItem != null) {
+        administrationRoute = loadedItem.administrationRoute
+        doseText = loadedItem.dose?.toPreservedString() ?: ""
+        unitsText = loadedItem.units ?: ""
+        isEstimate = loadedItem.isEstimate
+        estimatedStdDevText = loadedItem.estimatedDoseStandardDeviation?.toPreservedString() ?: ""
+        saltForm = loadedItem.saltForm ?: ""
       }
     }
   }
@@ -99,10 +136,18 @@ constructor(
     estimatedStdDevText = value
   }
 
+  fun onSaltFormChange(value: String) {
+    saltForm = value
+  }
+
   val canSave: Boolean
-    get() =
-        isValidPositiveDoseText(doseText) &&
-            (!isEstimate || isValidOptionalStandardDeviationText(estimatedStdDevText))
+    get() {
+      if (isEditing && existingItem == null) return false
+      val doseOk =
+          (isEditing && existingItem?.dose == null && doseText.isBlank()) ||
+              isValidPositiveDoseText(doseText)
+      return doseOk && (!isEstimate || isValidOptionalStandardDeviationText(estimatedStdDevText))
+    }
 
   private fun buildItem(sortOrder: Int): SubstanceGroupItem {
     val dose = evaluateNumericExpression(doseText)
@@ -117,6 +162,7 @@ constructor(
         isEstimate = isEstimate,
         estimatedDoseStandardDeviation = if (isEstimate) stdDev else null,
         customUnitId = null,
+        saltForm = saltForm.trim().ifBlank { null },
     )
   }
 
@@ -125,9 +171,30 @@ constructor(
     isSaving = true
     viewModelScope.launch {
       try {
-        val existing = groupRepo.getWithItems(groupId)
-        val nextSort = (existing?.items?.maxOfOrNull { it.sortOrder } ?: -1) + 1
-        groupRepo.appendItem(groupId, buildItem(nextSort))
+        if (isEditing) {
+          val current = existingItem ?: return@launch
+          val updated =
+              current.copy(
+                  administrationRoute = administrationRoute,
+                  dose = evaluateNumericExpression(doseText),
+                  units = unitsText.ifBlank { null },
+                  isEstimate = isEstimate,
+                  estimatedDoseStandardDeviation =
+                      if (isEstimate) evaluateNumericExpression(estimatedStdDevText) else null,
+                  customUnitId =
+                      if (administrationRoute == current.administrationRoute) {
+                        current.customUnitId
+                      } else {
+                        null
+                      },
+                  saltForm = saltForm.trim().ifBlank { null },
+              )
+          groupRepo.updateItem(updated)
+        } else {
+          val existing = groupRepo.getWithItems(groupId)
+          val nextSort = (existing?.items?.maxOfOrNull { it.sortOrder } ?: -1) + 1
+          groupRepo.appendItem(groupId, buildItem(nextSort))
+        }
         withContext(Dispatchers.Main) { onDone() }
       } finally {
         isSaving = false

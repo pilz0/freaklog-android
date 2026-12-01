@@ -335,6 +335,36 @@ class AppDatabaseMigrationTest {
         }
   }
 
+  @Test
+  fun migrate_v33_to_v34_adds_salt_form_column_to_substance_group_item() {
+    helper.createDatabase(TEST_DB, 33).use { db ->
+      db.execSQL("INSERT INTO SubstanceGroup (id, name) VALUES (1, 'Stack')")
+      db.execSQL(
+          "INSERT INTO SubstanceGroupItem" +
+              " (id, groupId, sortOrder, substanceName, isCustomSubstance, administrationRoute, dose, units, isEstimate)" +
+              " VALUES (1, 1, 0, 'MDMA', 0, 'ORAL', 100.0, 'mg', 0)"
+      )
+    }
+    helper
+        .runMigrationsAndValidate(
+            TEST_DB,
+            AppDatabase.LATEST_SCHEMA_VERSION,
+            /* validateDroppedTables = */ true,
+            AppDatabase.MIGRATION_21_22,
+        )
+        .use { db ->
+          db.query("SELECT saltForm FROM SubstanceGroupItem WHERE id = 1").use { cursor ->
+            check(cursor.moveToFirst())
+            assertEquals(true, cursor.isNull(0))
+          }
+          db.execSQL("UPDATE SubstanceGroupItem SET saltForm = 'HCl' WHERE id = 1")
+          db.query("SELECT saltForm FROM SubstanceGroupItem WHERE id = 1").use { cursor ->
+            check(cursor.moveToFirst())
+            assertEquals("HCl", cursor.getString(0))
+          }
+        }
+  }
+
   companion object {
     private const val TEST_DB = "migration-test.db"
 
@@ -377,6 +407,7 @@ class AppDatabaseMigrationTest {
             30 to 31,
             31 to 32,
             32 to 33,
+            33 to 34,
         )
   }
 }

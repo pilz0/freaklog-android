@@ -27,6 +27,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
@@ -44,93 +45,21 @@ fun SubstanceGroupEditorContent(
     name: String,
     onNameChange: (String) -> Unit,
     items: List<SubstanceGroupItem>,
-    onAddItem: (() -> Unit)?,
-    onRemoveItem: (SubstanceGroupItem) -> Unit,
+    itemActions: SubstanceGroupItemActions,
     onDelete: (() -> Unit)? = null,
 ) {
   val spacing = LocalSpacing.current
   val scrollState = rememberScrollState()
-  val focusManager = LocalFocusManager.current
 
   Column(
       modifier = Modifier.padding(padding).verticalScroll(scrollState),
       verticalArrangement = Arrangement.spacedBy(spacing.sm),
   ) {
     SectionHeader("Basics")
-    ElevatedCard(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
-    ) {
-      Column(
-          modifier = Modifier.padding(spacing.lg),
-          verticalArrangement = Arrangement.spacedBy(spacing.sm),
-      ) {
-        OutlinedTextField(
-            value = name,
-            onValueChange = onNameChange,
-            label = { Text("Name") },
-            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-            keyboardOptions =
-                KeyboardOptions(
-                    keyboardType = KeyboardType.Text,
-                    capitalization = KeyboardCapitalization.Words,
-                ),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-      }
-    }
+    SubstanceGroupBasicsCard(name = name, onNameChange = onNameChange)
 
     SectionHeader("Substances")
-    ElevatedCard(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
-    ) {
-      Column {
-        items.forEachIndexed { index, item ->
-          SubstanceGroupItemRow(
-              item = item,
-              onRemove = { onRemoveItem(item) },
-          )
-          if (index < items.lastIndex) {
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = spacing.lg),
-            )
-          }
-        }
-        if (items.isNotEmpty()) {
-          HorizontalDivider(modifier = Modifier.padding(horizontal = spacing.lg))
-        }
-        ListItem(
-            content = {
-              Text(
-                  text = "Add substance",
-                  color =
-                      if (onAddItem != null) {
-                        MaterialTheme.colorScheme.primary
-                      } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                      },
-              )
-            },
-            leadingContent = {
-              Icon(
-                  Icons.Outlined.Add,
-                  contentDescription = null,
-                  tint =
-                      if (onAddItem != null) {
-                        MaterialTheme.colorScheme.primary
-                      } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                      },
-              )
-            },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            modifier =
-                Modifier.clickable(enabled = onAddItem != null) {
-                  onAddItem?.invoke()
-                },
-        )
-      }
-    }
+    SubstanceGroupItemsCard(items = items, itemActions = itemActions)
 
     if (onDelete != null) {
       TextButton(
@@ -154,14 +83,93 @@ fun SubstanceGroupEditorContent(
 }
 
 @Composable
+private fun SubstanceGroupBasicsCard(
+    name: String,
+    onNameChange: (String) -> Unit,
+) {
+  val spacing = LocalSpacing.current
+  val focusManager = LocalFocusManager.current
+  ElevatedCard(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
+  ) {
+    Column(
+        modifier = Modifier.padding(spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(spacing.sm),
+    ) {
+      OutlinedTextField(
+          value = name,
+          onValueChange = onNameChange,
+          label = { Text("Name") },
+          keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+          keyboardOptions =
+              KeyboardOptions(
+                  keyboardType = KeyboardType.Text,
+                  capitalization = KeyboardCapitalization.Words,
+              ),
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth(),
+      )
+    }
+  }
+}
+
+@Composable
+private fun SubstanceGroupItemsCard(
+    items: List<SubstanceGroupItem>,
+    itemActions: SubstanceGroupItemActions,
+) {
+  val spacing = LocalSpacing.current
+  val addTint =
+      if (itemActions.onAdd != null) {
+        MaterialTheme.colorScheme.primary
+      } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+      }
+  ElevatedCard(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
+  ) {
+    Column {
+      items.forEachIndexed { index, item ->
+        SubstanceGroupItemRow(
+            item = item,
+            onClick = { itemActions.onEdit(item) },
+            onRemove = { itemActions.onRemove(item) },
+        )
+        if (index < items.lastIndex) {
+          HorizontalDivider(modifier = Modifier.padding(horizontal = spacing.lg))
+        }
+      }
+      if (items.isNotEmpty()) {
+        HorizontalDivider(modifier = Modifier.padding(horizontal = spacing.lg))
+      }
+      ListItem(
+          content = { Text(text = "Add substance", color = addTint) },
+          leadingContent = {
+            Icon(Icons.Outlined.Add, contentDescription = null, tint = addTint)
+          },
+          colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+          modifier =
+              Modifier.clickable(enabled = itemActions.onAdd != null) {
+                itemActions.onAdd?.invoke()
+              },
+      )
+    }
+  }
+}
+
+@Composable
 private fun SubstanceGroupItemRow(
     item: SubstanceGroupItem,
+    onClick: () -> Unit,
     onRemove: () -> Unit,
 ) {
   val spacing = LocalSpacing.current
   Row(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.lg, vertical = spacing.sm),
-      verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+      modifier =
+          Modifier.fillMaxWidth()
+              .clickable(onClick = onClick)
+              .padding(horizontal = spacing.lg, vertical = spacing.sm),
+      verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(spacing.sm),
   ) {
     Column(modifier = Modifier.weight(1f)) {
@@ -186,7 +194,7 @@ private fun SubstanceGroupItemRow(
   }
 }
 
-private fun formatItemDose(item: SubstanceGroupItem): String {
+internal fun formatItemDose(item: SubstanceGroupItem): String {
   val route = item.administrationRoute.displayText
   // "80 mg", not "80.0 mg"
   val dose = item.dose?.toPreservedString()
@@ -200,5 +208,6 @@ private fun formatItemDose(item: SubstanceGroupItem): String {
         item.isEstimate -> "~$dose $unit"
         else -> "$dose $unit"
       }.trim()
-  return "$route · $dosePart"
+  val saltPart = item.saltForm?.trim()?.ifBlank { null }
+  return listOfNotNull(route, dosePart, saltPart).joinToString(" · ")
 }

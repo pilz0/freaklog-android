@@ -43,4 +43,5 @@ data class SubstanceGroupItem(
     val isEstimate: Boolean = false,
     val estimatedDoseStandardDeviation: Double? = null,
     var customUnitId: Int? = null,
+    val saltForm: String? = null,
 )

@@ -22,6 +22,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.navigation
 import androidx.navigation.toRoute
+import foo.pilz.freaklog.data.room.experiences.entities.SubstanceGroupItem
 import foo.pilz.freaklog.ui.main.navigation.SettingsTopLevelRoute
 import foo.pilz.freaklog.ui.main.navigation.composableWithTransitions
 import foo.pilz.freaklog.ui.tabs.search.custom.AddCustomSubstanceScreen
@@ -147,12 +148,23 @@ fun NavGraphBuilder.settingsGraph(navController: NavHostController) {
           },
       )
     }
+    val navigateToEditGroupItem: (SubstanceGroupItem) -> Unit = { item ->
+      navController.navigate(
+          AddGroupItemConfigRoute(
+              groupId = item.groupId,
+              substanceName = item.substanceName,
+              isCustomSubstance = item.isCustomSubstance,
+              itemId = item.id,
+          )
+      )
+    }
     composableWithTransitions<AddSubstanceGroupRoute> {
       AddSubstanceGroupScreen(
           navigateBack = navController::popBackStack,
           navigateToAddItem = { groupId ->
             navController.navigate(AddGroupItemPickerRoute(groupId))
           },
+          navigateToEditItem = navigateToEditGroupItem,
       )
     }
     composableWithTransitions<EditSubstanceGroupRoute> {
@@ -161,6 +173,7 @@ fun NavGraphBuilder.settingsGraph(navController: NavHostController) {
           navigateToAddItem = { groupId ->
             navController.navigate(AddGroupItemPickerRoute(groupId))
           },
+          navigateToEditItem = navigateToEditGroupItem,
       )
     }
     composableWithTransitions<AddGroupItemPickerRoute> { backStackEntry ->
@@ -183,10 +196,14 @@ fun NavGraphBuilder.settingsGraph(navController: NavHostController) {
       AddGroupItemConfigScreen(
           navigateBack = navController::popBackStack,
           onSaved = {
-            navController.popBackStack(
-                route = AddGroupItemPickerRoute(configRoute.groupId),
-                inclusive = true,
-            )
+            if (configRoute.itemId >= 0) {
+              navController.popBackStack()
+            } else {
+              navController.popBackStack(
+                  route = AddGroupItemPickerRoute(configRoute.groupId),
+                  inclusive = true,
+              )
+            }
           },
       )
     }
@@ -340,6 +357,7 @@ data class AddGroupItemConfigRoute(
     val groupId: Int,
     val substanceName: String,
     val isCustomSubstance: Boolean,
+    val itemId: Int = -1,
 )
 
 @Serializable object AnodyneSettingsRoute
