@@ -71,10 +71,6 @@
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-            <intent-filter>
                 <action android:name="foo.pilz.freaklog.ADD_INGESTION" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
@@ -87,6 +83,45 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <activity-alias
+            android:name=".MainActivityDefault"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".MainActivityAnodyne"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_anodyne"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_anodyne_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name=".MainActivityAnodyneYinYang"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_anodyne_yinyang"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_anodyne_yinyang_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <!-- Health Connect opens this to explain why the app reads health data (heart rate, sleep and blood pressure on timelines). -->
         <activity-alias
             android:name="ViewPermissionUsageActivity"

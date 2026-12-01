@@ -4,6 +4,8 @@ import androidx.lifecycle.viewModelScope
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.data.room.reminders.entities.Reminder
 import foo.pilz.freaklog.scheduled.NotificationScheduler
+import foo.pilz.freaklog.ui.tabs.settings.appicon.AppIcon
+import foo.pilz.freaklog.ui.tabs.settings.appicon.AppIconManager
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import foo.pilz.freaklog.ui.tabs.settings.funny.FunnyConfig
 import foo.pilz.freaklog.ui.tabs.settings.lock.BiometricAuthManager
@@ -38,6 +40,7 @@ class SettingsViewModelTest {
   private val userPreferences = mockk<UserPreferences>()
   private val biometricAuthManager = mockk<BiometricAuthManager>()
   private val notificationScheduler = mockk<NotificationScheduler>()
+  private val appIconManager = mockk<AppIconManager>()
   private val shouldLockFlow = MutableStateFlow(false)
 
   @Before
@@ -80,6 +83,8 @@ class SettingsViewModelTest {
     every { biometricAuthManager.setLockEnabled(any()) } returns Unit
     every { biometricAuthManager.setLockTimeOption(any()) } returns Unit
     every { notificationScheduler.cancelReminder(any<Int>(), any()) } returns Unit
+    every { appIconManager.currentIcon } returns MutableStateFlow(AppIcon.DEFAULT)
+    every { appIconManager.selectIcon(any()) } returns true
     coEvery { experienceRepo.getAllReminders() } returns emptyList()
     coEvery { experienceRepo.deleteEverything() } returns Unit
   }
@@ -98,10 +103,13 @@ class SettingsViewModelTest {
                 userPreferences,
                 biometricAuthManager,
                 notificationScheduler,
+                appIconManager,
             )
         try {
           assertEquals(true, vm.isTimelineNotificationAutoStartFlow.first { it })
           assertEquals(BiometricAvailability.AVAILABLE, vm.biometricAvailability())
+          assertEquals(AppIcon.DEFAULT, vm.currentAppIconFlow.value)
+          assertEquals(true, vm.selectAppIcon(AppIcon.ANODYNE))
 
           vm.saveDosageDotsAreHidden(true)
           vm.saveAreSubstanceHeightsIndependent(true)
@@ -125,6 +133,7 @@ class SettingsViewModelTest {
           verify(exactly = 1) {
             biometricAuthManager.setLockTimeOption(LockTimeOption.AFTER_5_MINUTES)
           }
+          verify(exactly = 1) { appIconManager.selectIcon(AppIcon.ANODYNE) }
         } finally {
           vm.viewModelScope.cancel()
         }
@@ -141,6 +150,7 @@ class SettingsViewModelTest {
                 userPreferences,
                 biometricAuthManager,
                 notificationScheduler,
+                appIconManager,
             )
         try {
           shouldLockFlow.value = true

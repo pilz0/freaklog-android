@@ -33,6 +33,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.DeleteForever
@@ -87,6 +88,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import foo.pilz.freaklog.ui.VERSION_NAME
 import foo.pilz.freaklog.ui.tabs.journal.experience.components.CardWithTitle
+import foo.pilz.freaklog.ui.tabs.settings.appicon.AppIcon
+import foo.pilz.freaklog.ui.tabs.settings.appicon.AppIconDialog
 import foo.pilz.freaklog.ui.tabs.settings.funny.FunnyConfig
 import foo.pilz.freaklog.ui.theme.horizontalPadding
 import foo.pilz.freaklog.ui.utils.HapticType
@@ -220,6 +223,8 @@ fun SettingsScreen(
       lockTimeOption = viewModel.lockTimeOptionFlow.collectAsStateWithLifecycle().value,
       saveLockTimeOption = viewModel::saveLockTimeOption,
       biometricAvailability = viewModel.biometricAvailability(),
+      currentAppIcon = viewModel.currentAppIconFlow.collectAsStateWithLifecycle().value,
+      selectAppIcon = viewModel::selectAppIcon,
   )
 }
 
@@ -277,6 +282,8 @@ fun SettingsScreen(
     lockTimeOption: foo.pilz.freaklog.ui.tabs.settings.lock.LockTimeOption,
     saveLockTimeOption: (foo.pilz.freaklog.ui.tabs.settings.lock.LockTimeOption) -> Unit,
     biometricAvailability: foo.pilz.freaklog.ui.tabs.settings.lock.BiometricAvailability,
+    currentAppIcon: AppIcon = AppIcon.DEFAULT,
+    selectAppIcon: (AppIcon) -> Boolean = { false },
 ) {
   val performHaptic = rememberHaptic()
 
@@ -294,6 +301,7 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState())
     ) {
       var isShowingVisibleTabsDialog by remember { mutableStateOf(false) }
+      var isShowingAppIconDialog by remember { mutableStateOf(false) }
       var isShowingDeleteDialog by remember { mutableStateOf(false) }
       val scope = rememberCoroutineScope()
       val uriHandler = LocalUriHandler.current
@@ -394,6 +402,15 @@ fun SettingsScreen(
         ) {
           performHaptic(HapticType.CLICK)
           isShowingVisibleTabsDialog = true
+        }
+        HorizontalDivider()
+        SettingsButton(
+            imageVector = Icons.Outlined.Apps,
+            text = "App icon",
+            trailingText = currentAppIcon.displayName,
+        ) {
+          performHaptic(HapticType.CLICK)
+          isShowingAppIconDialog = true
         }
         HorizontalDivider()
         SettingsSwitchRow(
@@ -632,6 +649,24 @@ fun SettingsScreen(
           saveActivateSafer = saveActivateSafer,
           performHaptic = performHaptic,
       )
+      AppIconDialog(
+          visible = isShowingAppIconDialog,
+          selectedIcon = currentAppIcon,
+          onSelectIcon = { icon ->
+            val changed = selectAppIcon(icon)
+            isShowingAppIconDialog = false
+            if (changed) {
+              scope.launch {
+                snackbarHostState.showSnackbar(
+                    message = "App icon set to ${icon.displayName}",
+                    duration = SnackbarDuration.Short,
+                )
+              }
+            }
+          },
+          onDismiss = { isShowingAppIconDialog = false },
+          performHaptic = performHaptic,
+      )
       ConfirmActionDialog(
           visible = isShowingDeleteDialog,
           title = "Delete everything?",
@@ -788,7 +823,12 @@ private fun ConfirmActionDialog(
 }
 
 @Composable
-fun SettingsButton(imageVector: ImageVector, text: String, onClick: () -> Unit) {
+fun SettingsButton(
+    imageVector: ImageVector,
+    text: String,
+    trailingText: String? = null,
+    onClick: () -> Unit,
+) {
   TextButton(
       onClick = onClick,
       modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
@@ -801,6 +841,13 @@ fun SettingsButton(imageVector: ImageVector, text: String, onClick: () -> Unit) 
     Spacer(Modifier.size(ButtonDefaults.IconSpacing))
     Text(text)
     Spacer(modifier = Modifier.weight(1f))
+    if (trailingText != null) {
+      Text(
+          text = trailingText,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
   }
 }
 

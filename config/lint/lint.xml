@@ -26,8 +26,8 @@
         <ignore regexp="org\.jacoco\.agent" />
     </issue>
     <issue id="IconExpectedSize">
-        <!-- Adaptive icon monochrome layers in mipmap-* are sized for the 108dp canvas, not 48dp legacy icons. -->
-        <ignore regexp="ic_launcher_monochrome\.webp" />
+        <!-- Adaptive icon foreground and monochrome layers in mipmap-* are sized for the 108dp canvas, not 48dp legacy icons. -->
+        <ignore regexp="ic_launcher.*_(foreground|monochrome)\.webp" />
     </issue>
 
     <!-- Security checks -->

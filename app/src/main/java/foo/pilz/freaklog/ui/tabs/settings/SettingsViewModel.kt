@@ -24,6 +24,8 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.scheduled.NotificationScheduler
+import foo.pilz.freaklog.ui.tabs.settings.appicon.AppIcon
+import foo.pilz.freaklog.ui.tabs.settings.appicon.AppIconManager
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import foo.pilz.freaklog.ui.tabs.settings.funny.FunnyConfig
 import foo.pilz.freaklog.ui.tabs.settings.lock.BiometricAuthManager
@@ -31,6 +33,7 @@ import foo.pilz.freaklog.ui.tabs.settings.lock.BiometricAvailability
 import foo.pilz.freaklog.ui.tabs.settings.lock.LockTimeOption
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -42,7 +45,12 @@ constructor(
     private val userPreferences: UserPreferences,
     private val biometricAuthManager: BiometricAuthManager,
     private val notificationScheduler: NotificationScheduler,
+    private val appIconManager: AppIconManager,
 ) : ViewModel() {
+
+  val currentAppIconFlow: StateFlow<AppIcon> = appIconManager.currentIcon
+
+  fun selectAppIcon(icon: AppIcon): Boolean = appIconManager.selectIcon(icon)
 
   fun saveDosageDotsAreHidden(value: Boolean) = viewModelScope.launch {
     userPreferences.saveDosageDotsAreHidden(value)
