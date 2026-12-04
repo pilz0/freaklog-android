@@ -159,10 +159,11 @@ internal fun TourCalendar(year: WrappedYear, p: WrappedPalette) {
   Headline("Tour calendar", p)
   val peaks = year.peakMonths.joinToString { it.label(locale) }
   Text(
-      "$peaks led with ${countLabel(year.peakCount, "entry", "entries")}${if (year.peakMonths.size > 1) " each" else ""}. Tap a month for its tracklist.",
+      "$peaks led with ${countLabel(year.peakCount, "entry", "entries")}" +
+          "${if (year.peakMonths.size > 1) " each" else ""}. Tap a month for its tracklist.",
       color = p.ink,
   )
-  (1..12).chunked(3).forEach { row ->
+  for (row in (1..12).chunked(3)) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
       row.forEach { number ->
         val inPeriod = number <= year.through.monthValue

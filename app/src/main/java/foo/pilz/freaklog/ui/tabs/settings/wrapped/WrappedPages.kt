@@ -228,7 +228,9 @@ private fun DoubleFeature(year: WrappedYear, prior: PriorEdition, p: WrappedPale
   ComparisonRow("Substances", prior.substances.toString(), year.substanceCount.toString(), p)
   HorizontalDivider(color = p.accent)
   Text(
-      "From ${dateLabel(year.through.withDayOfYear(1))} through ${dateLabel(prior.through)} ${prior.through.year} and ${dateLabel(year.through)} ${year.year}, respectively.",
+      "From ${dateLabel(year.through.withDayOfYear(1))} through " +
+          "${dateLabel(prior.through)} ${prior.through.year} and " +
+          "${dateLabel(year.through)} ${year.year}, respectively.",
       color = p.ink,
       style = MaterialTheme.typography.bodyMedium,
   )
@@ -266,7 +268,8 @@ private fun PosterContents(year: WrappedYear, p: WrappedPalette) {
       fontWeight = FontWeight.Bold,
   )
   Text(
-      "${countLabel(year.substanceCount, "substance", "substances")}   ·   ${countLabel(year.debutCount, "journal debut", "journal debuts")}",
+      "${countLabel(year.substanceCount, "substance", "substances")}   ·   " +
+          countLabel(year.debutCount, "journal debut", "journal debuts"),
       color = p.ink,
   )
   Imprint("ON ROTATION   /   ENTRIES", p.accent)
