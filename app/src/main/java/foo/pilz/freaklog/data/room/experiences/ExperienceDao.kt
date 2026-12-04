@@ -158,6 +158,9 @@ interface ExperienceDao {
   @Query("SELECT * FROM ingestion WHERE webhookMessageId IS NOT NULL")
   suspend fun getIngestionsWithLegacyWebhookMessageId(): List<Ingestion>
 
+  @Query("SELECT substanceName, time FROM ingestion WHERE consumerName IS NULL")
+  fun getWrappedEntries(): Flow<List<WrappedEntry>>
+
   @Query("SELECT * FROM ingestion ORDER BY time DESC")
   fun getSortedIngestionsFlow(): Flow<List<Ingestion>>
 

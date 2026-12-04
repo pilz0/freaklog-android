@@ -45,6 +45,7 @@ import androidx.navigation.compose.rememberNavController
 import foo.pilz.freaklog.ui.main.navigation.JournalTopLevelRoute
 import foo.pilz.freaklog.ui.main.navigation.graphs.AddIngestionRoute
 import foo.pilz.freaklog.ui.main.navigation.graphs.ExperienceRoute
+import foo.pilz.freaklog.ui.main.navigation.graphs.WrappedRoute
 import foo.pilz.freaklog.ui.main.navigation.graphs.journalGraph
 import foo.pilz.freaklog.ui.main.navigation.graphs.saferGraph
 import foo.pilz.freaklog.ui.main.navigation.graphs.searchGraph
@@ -136,8 +137,11 @@ fun MainScreen(
         // drop it while typing. A side rail stays.
         val isBottomBarUnderKeyboard =
             WindowInsets.isImeVisible && adaptiveLayout == NavigationSuiteType.NavigationBar
+        val isWrapped = navBackStackEntry?.destination?.hasRoute<WrappedRoute>() == true
         NavigationSuiteScaffold(
-            layoutType = if (isBottomBarUnderKeyboard) NavigationSuiteType.None else adaptiveLayout,
+            layoutType =
+                if (isBottomBarUnderKeyboard || isWrapped) NavigationSuiteType.None
+                else adaptiveLayout,
             navigationSuiteItems = {
               val currentDestination = navBackStackEntry?.destination
               topLevelRoutes(hideSafer, hideStats, hideDrugs).forEach { topLevelRoute ->

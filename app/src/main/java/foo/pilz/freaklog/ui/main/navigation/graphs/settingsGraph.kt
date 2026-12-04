@@ -48,6 +48,7 @@ import foo.pilz.freaklog.ui.tabs.settings.substancegroups.edit.AddSubstanceGroup
 import foo.pilz.freaklog.ui.tabs.settings.substancegroups.edit.EditSubstanceGroupScreen
 import foo.pilz.freaklog.ui.tabs.settings.webhooks.WebhookEditorScreen
 import foo.pilz.freaklog.ui.tabs.settings.webhooks.WebhooksListScreen
+import foo.pilz.freaklog.ui.tabs.settings.wrapped.WrappedScreen
 import kotlinx.serialization.Serializable
 
 @Suppress("LongMethod")
@@ -77,6 +78,7 @@ fun NavGraphBuilder.settingsGraph(navController: NavHostController) {
           navigateToReminders = {
             navController.navigate(RemindersScreenRoute)
           },
+          navigateToWrapped = { navController.navigate(WrappedRoute) },
           navigateToAchievements = {
             navController.navigate(AchievementsRoute)
           },
@@ -234,6 +236,9 @@ fun NavGraphBuilder.settingsGraph(navController: NavHostController) {
     composableWithTransitions<FreakQueryShellRoute> {
       FreakQueryShellScreen(navigateBack = navController::popBackStack)
     }
+    composableWithTransitions<WrappedRoute> {
+      WrappedScreen(onDisabled = { navController.popBackStack() })
+    }
     composableWithTransitions<AchievementsRoute> { AchievementsScreen() }
     composableWithTransitions<CombinationSettingsRoute> { CombinationSettingsScreen() }
     composableWithTransitions<SubstanceColorsRoute> { SubstanceColorsScreen() }
@@ -330,6 +335,8 @@ data class EditIntakeLimitRoute(
 @Serializable object RemindersScreenRoute
 
 @Serializable data class EditReminderRoute(val reminderId: Int)
+
+@Serializable object WrappedRoute
 
 @Serializable object AchievementsRoute
 

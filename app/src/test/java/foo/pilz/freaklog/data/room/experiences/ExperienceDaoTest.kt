@@ -150,4 +150,13 @@ class ExperienceDaoTest {
     val times = dao.getIngestionTimesBetween(t0, t3)
     assertThat(times).containsExactly(t0, t1, t2)
   }
+
+  @Test
+  fun `Wrapped includes only personal ingestions even within a shared experience`() = runTest {
+    val id = dao.insert(EntityBuilders.experience()).toInt()
+    dao.insert(EntityBuilders.ingestion(experienceId = id, dose = null))
+    dao.insert(EntityBuilders.ingestion(experienceId = id, consumerName = "Guest"))
+    assertThat(dao.getWrappedEntries().first())
+        .containsExactly(WrappedEntry("Caffeine", EntityBuilders.FIXED_INSTANT))
+  }
 }

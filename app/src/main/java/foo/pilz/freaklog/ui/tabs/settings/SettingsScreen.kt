@@ -156,6 +156,7 @@ fun SettingsScreen(
     navigateToSubstanceGroups: () -> Unit = {},
     navigateToReminders: () -> Unit,
     navigateToAchievements: () -> Unit = {},
+    navigateToWrapped: () -> Unit = {},
     navigateToIntakeLimits: () -> Unit = {},
     navigateToExportBackup: () -> Unit = {},
     navigateToFreakQueryShell: () -> Unit = {},
@@ -173,6 +174,7 @@ fun SettingsScreen(
       navigateToSubstanceGroups = navigateToSubstanceGroups,
       navigateToReminders = navigateToReminders,
       navigateToAchievements = navigateToAchievements,
+      navigateToWrapped = navigateToWrapped,
       navigateToIntakeLimits = navigateToIntakeLimits,
       navigateToExportBackup = navigateToExportBackup,
       navigateToFreakQueryShell = navigateToFreakQueryShell,
@@ -189,9 +191,7 @@ fun SettingsScreen(
           viewModel.isTimelineNotificationAutoStartFlow.collectAsStateWithLifecycle().value,
       saveTimelineNotificationAutoStart = viewModel::saveTimelineNotificationAutoStart,
       isUltraFunModeEnabled =
-          viewModel.funnyConfigFlow.collectAsStateWithLifecycle().value.let {
-            it.enableFunny && it.teamsSkin
-          },
+          viewModel.funnyConfigFlow.collectAsStateWithLifecycle().value.isUltraFunModeEnabled,
       saveUltraFunModeEnabled = {
         viewModel.saveFunnyConfig(FunnyConfig(enableFunny = it, teamsSkin = it))
       },
@@ -241,6 +241,7 @@ fun SettingsScreen(
     navigateToSubstanceGroups: () -> Unit = {},
     navigateToReminders: () -> Unit,
     navigateToAchievements: () -> Unit = {},
+    navigateToWrapped: () -> Unit = {},
     navigateToIntakeLimits: () -> Unit = {},
     navigateToExportBackup: () -> Unit = {},
     navigateToFreakQueryShell: () -> Unit = {},
@@ -445,12 +446,22 @@ fun SettingsScreen(
             checked = isUltraFunModeEnabled,
             description =
                 "Changes random elements of the UI during active psychedelic ingestions. " +
-                    "Tap anywhere or press back to return to the normal screen. It is purely cosmetic.",
+                    "Tap anywhere or press back to exit a skin. Also unlocks your annual Freaklog Wrapped.",
             onCheckedChange = {
               performHaptic(HapticType.TOGGLE)
               saveUltraFunModeEnabled(it)
             },
         )
+        if (isUltraFunModeEnabled) {
+          HorizontalDivider()
+          SettingsButton(
+              imageVector = Icons.AutoMirrored.Outlined.MenuBook,
+              text = "Freaklog Wrapped",
+          ) {
+            performHaptic(HapticType.CLICK)
+            navigateToWrapped()
+          }
+        }
         HorizontalDivider()
         SettingsSwitchRow(
             text = "Independent substance heights",

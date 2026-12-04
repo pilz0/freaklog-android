@@ -16,7 +16,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dagger.hilt.android.EntryPointAccessors
 import foo.pilz.freaklog.MainActivity
+import foo.pilz.freaklog.provider.JournalProvider
+import foo.pilz.freaklog.ui.tabs.settings.funny.FunnyConfig
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -69,6 +74,33 @@ class NavigationAndToolsE2ETest {
     compose.waitUntilAtLeastOneExists(hasText(expectedTitle), timeoutMillis = 10_000)
     compose.onNodeWithContentDescription("Back").performClick()
     compose.waitUntilAtLeastOneExists(hasText("Custom units"), timeoutMillis = 10_000)
+  }
+
+  @Test
+  fun wrappedIsAvailableOnlyWhileUltraFunModeIsOn() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val preferences =
+        EntryPointAccessors.fromApplication(context, JournalProvider.ProviderEntryPoint::class.java)
+            .userPreferences()
+    val original = runBlocking { preferences.funnyConfigFlow.first() }
+    try {
+      runBlocking { preferences.saveFunnyConfig(FunnyConfig()) }
+      acceptConditionsIfShown()
+      compose.onNodeWithText("Settings").performClick()
+      val switch = compose.onNodeWithText("Ultra fun mode")
+      switch.performScrollTo()
+      compose.onNodeWithText("Freaklog Wrapped").assertDoesNotExist()
+      switch.performClick()
+      compose.waitUntilAtLeastOneExists(hasText("Freaklog Wrapped"), timeoutMillis = 5_000)
+      compose.onNodeWithText("Freaklog Wrapped").performScrollTo().performClick()
+      compose.waitUntilAtLeastOneExists(hasContentDescription("Back"), timeoutMillis = 5_000)
+      // Simulate a preference change while the destination is already open.
+      runBlocking { preferences.saveFunnyConfig(FunnyConfig()) }
+      compose.waitUntilAtLeastOneExists(hasText("Ultra fun mode"), timeoutMillis = 5_000)
+      compose.onNodeWithText("Freaklog Wrapped").assertDoesNotExist()
+    } finally {
+      runBlocking { preferences.saveFunnyConfig(original) }
+    }
   }
 
   @Test
