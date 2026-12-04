@@ -1,6 +1,7 @@
+@file:Suppress("MatchingDeclarationName")
+
 package foo.pilz.freaklog.ui.tabs.settings.wrapped
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,218 +15,271 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import java.time.Month
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
-import java.util.Locale
-
-internal data class WrappedPalette(val paper: Color, val ink: Color, val accent: Color)
-
-private val darkInk = Color(0xFF211825)
-internal val wrappedPalettes =
-    listOf(
-        WrappedPalette(Color(0xFF342142), Color(0xFFFFF3DF), Color(0xFFFF9379)),
-        WrappedPalette(Color(0xFFFFC45C), darkInk, Color(0xFFA43F23)),
-        WrappedPalette(Color(0xFFD8CCFF), darkInk, Color(0xFF6445AD)),
-        WrappedPalette(Color(0xFFB4E5DF), darkInk, Color(0xFF156962)),
-        WrappedPalette(Color(0xFFFFEAD4), darkInk, Color(0xFFA43F23)),
-    )
 
 @Composable
-internal fun WrappedPage(year: WrappedYear, page: Int) {
-  val palette = wrappedPalettes[page]
-  if (page == wrappedPalettes.lastIndex) {
-    WrappedPoster(year)
-    return
-  }
+internal fun WrappedPage(year: WrappedYear, chapter: Chapter, active: Boolean) {
+  val p = chapter.palette
   Column(
       Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(24.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    when (page) {
-      0 -> {
-        Imprint(palette)
-        FolioArt(palette, Modifier.fillMaxWidth().height(166.dp))
-        Headline("Your year\nin entries", palette)
+    when (chapter) {
+      Chapter.COVER -> {
+        Imprint("FREAKLOG RECORDS   /   ${year.year}", p.accent)
+        SpinningSleeve(year, p, active)
+        SleeveTitle("Your year on record", p)
         Text(
-            year.year.toString(),
-            color = palette.accent,
-            fontSize = 46.sp,
-            fontWeight = FontWeight.Black,
-        )
-      }
-      1 -> {
-        Imprint(palette)
-        FolioArt(palette, Modifier.fillMaxWidth().height(92.dp))
-        Headline(countLabel(year.loggedDays, "day", "days"), palette)
-        Text(
-            "Your journal has ${countLabel(year.total, "ingestion", "ingestions")} across these dates in ${year.year}.",
-            style = MaterialTheme.typography.headlineSmall,
-            color = palette.ink,
-        )
-      }
-      2 -> {
-        Headline("Most logged", palette)
-        val first = year.topSubstances.first()
-        Text(
-            "${first.name} appears in ${first.count} of your ${countLabel(year.total, "entry", "entries")}.",
-            color = palette.ink,
-        )
-        RankedList(year, palette)
-      }
-      3 -> {
-        Headline("Month by month", palette)
-        MonthChart(year, palette)
-        val months =
-            year.peakMonths.joinToString { it.getDisplayName(TextStyle.FULL, Locale.getDefault()) }
-        val subject = if (year.peakMonths.size == 12) "Every month" else months
-        val perMonth = if (year.peakMonths.size == 1) "" else " each"
-        Text(
-            "$subject had the most entries (${year.peakCount}$perMonth).",
+            "The ${year.year} pressing",
+            color = p.ink,
             style = MaterialTheme.typography.titleLarge,
-            color = palette.ink,
+        )
+      }
+      Chapter.TICKET -> Ticket(year, p)
+      Chapter.BOOKENDS -> {
+        Headline("From first entry to last", p)
+        Bookend("SIDE A   /   OPENING DATE", year.opening, p)
+        Bookend("SIDE B   /   CLOSING DATE", year.closing, p)
+      }
+      Chapter.RANKS -> Rankings(year, p)
+      Chapter.CLOCK -> BroadcastHours(year, p)
+      Chapter.WEEK -> WeeklyRhythm(year, p)
+      Chapter.DEBUTS -> FirstPressings(year, p)
+      Chapter.ROUTES -> {
+        Headline("Liner notes", p)
+        Text("How administration routes appear in your entries.", color = p.ink)
+        year.routes.forEach { (name, count) ->
+          CountLine(name, count, year.routes.first().second, p)
+        }
+      }
+      Chapter.QUIZ -> Soundcheck(year, p)
+      Chapter.MONTHS -> TourCalendar(year, p)
+      Chapter.COMPARE -> year.prior?.let { DoubleFeature(year, it, p) }
+      Chapter.POSTER -> PosterContents(year, p)
+    }
+  }
+}
+
+@Composable
+private fun Ticket(year: WrappedYear, p: WrappedPalette) {
+  Imprint("ADMIT ONE   /   ${year.year}", p.accent)
+  Headline("The ticket stub", p)
+  Column(
+      Modifier.fillMaxWidth().background(p.ink).padding(20.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    Imprint("PERSONAL JOURNAL", p.paper)
+    Text(
+        countLabel(year.total, "entry", "entries"),
+        color = p.paper,
+        fontWeight = FontWeight.Black,
+        style = MaterialTheme.typography.displaySmall,
+    )
+    HorizontalDivider(color = p.paper)
+    listOf(
+            "Logged days" to year.loggedDays,
+            "Experiences" to year.experiences,
+            "Substances" to year.substanceCount,
+            "Months with entries" to year.months.count { it.entries > 0 },
+        )
+        .forEach { (label, value) ->
+          Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, color = p.paper)
+            Imprint(value.toString(), p.paper)
+          }
+        }
+  }
+}
+
+@Composable
+private fun dateLabel(date: LocalDate): String {
+  val locale = LocalConfiguration.current.locales[0]
+  val format =
+      remember(locale) {
+        val pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, "MMMMd")
+        DateTimeFormatter.ofPattern(pattern, locale)
+      }
+  return date.format(format)
+}
+
+internal fun namePreview(names: List<String>): String =
+    names.take(3).joinToString(" · ") + if (names.size > 3) " +${names.size - 3} more" else ""
+
+@Composable
+private fun Bookend(label: String, entry: JournalDate, p: WrappedPalette) {
+  HorizontalDivider(color = p.accent)
+  Imprint(label, p.accent)
+  SleeveTitle(dateLabel(entry.date), p)
+  Text(namePreview(entry.names), color = p.ink, style = MaterialTheme.typography.titleLarge)
+}
+
+@Composable
+private fun Rankings(year: WrappedYear, p: WrappedPalette) {
+  var byDays by rememberSaveable { mutableStateOf(false) }
+  val ranks = if (byDays) year.topByDays else year.topSubstances
+  Headline("On rotation", p)
+  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    StoryChoice("Entries", !byDays, p) { byDays = false }
+    StoryChoice("Distinct days", byDays, p) { byDays = true }
+  }
+  Text(
+      if (byDays) "One count per substance per calendar day."
+      else "One count per logged ingestion.",
+      color = p.ink,
+  )
+  ranks.forEach { CountLine(it.name, it.count, ranks.first().count, p) }
+}
+
+@Composable
+private fun WeeklyRhythm(year: WrappedYear, p: WrappedPalette) {
+  val locale = LocalConfiguration.current.locales[0]
+  val peak = year.weekdayDays.max()
+  val labels =
+      year.weekdayDays.indices.map {
+        DayOfWeek.of(it + 1).getDisplayName(TextStyle.FULL, locale)
+      }
+  val leaders = labels.filterIndexed { i, _ -> year.weekdayDays[i] == peak }
+  Headline("Weekly rhythm", p)
+  Text("Distinct dates with an entry, by weekday.", color = p.ink)
+  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    year.weekdayDays.forEachIndexed { index, count ->
+      Column(
+          Modifier.weight(1f),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(3.dp),
+      ) {
+        Imprint(count.toString(), p.ink)
+        val lit = (count * 8 + peak - 1) / peak
+        for (step in 8 downTo 1) {
+          Box(
+              Modifier.fillMaxWidth()
+                  .height(9.dp)
+                  .background(
+                      if (step > lit) p.ink.copy(alpha = 0.1f)
+                      else if (count == peak) p.ink else p.accent
+                  )
+          )
+        }
+        Text(
+            DayOfWeek.of(index + 1).getDisplayName(TextStyle.SHORT, locale),
+            color = p.ink,
+            style = MaterialTheme.typography.labelSmall,
         )
       }
     }
   }
+  Text(
+      if (leaders.size == 1) "${leaders.first()} appears most often."
+      else "${leaders.joinToString()} tied at ${countLabel(peak, "date", "dates")} each.",
+      color = p.ink,
+  )
+}
+
+@Composable
+private fun FirstPressings(year: WrappedYear, p: WrappedPalette) {
+  val returning = year.substanceCount - year.debutCount
+  Headline("First pressings", p)
+  SleeveTitle(countLabel(year.debutCount, "debut", "debuts"), p)
+  Text(
+      if (year.debutCount == 0)
+          "Every substance in this edition also appeared in an earlier journal year."
+      else "First appearances anywhere in your personal journal.",
+      color = p.ink,
+      style = MaterialTheme.typography.titleMedium,
+  )
+  val firstNames =
+      year.debuts.asSequence().flatMap { day -> day.names.map { day.date to it } }.take(4).toList()
+  firstNames.forEach { (date, name) ->
+    HorizontalDivider(color = p.accent.copy(alpha = 0.45f))
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+      Text(name, Modifier.weight(1f), color = p.ink, style = MaterialTheme.typography.titleMedium)
+      Imprint(dateLabel(date), p.accent)
+    }
+  }
+  if (year.debutCount > firstNames.size)
+      Text("+${year.debutCount - firstNames.size} more first appearances", color = p.ink)
+  Text(
+      "${countLabel(returning, "returning substance", "returning substances")} this year.",
+      color = p.ink,
+  )
+}
+
+@Composable
+private fun DoubleFeature(year: WrappedYear, prior: PriorEdition, p: WrappedPalette) {
+  Headline("Double feature", p)
+  Text("Two editions of your journal, side by side.", color = p.ink)
+  ComparisonRow("", prior.through.year.toString(), year.year.toString(), p)
+  HorizontalDivider(color = p.accent)
+  ComparisonRow("Entries", prior.entries.toString(), year.total.toString(), p)
+  ComparisonRow("Logged days", prior.days.toString(), year.loggedDays.toString(), p)
+  ComparisonRow("Substances", prior.substances.toString(), year.substanceCount.toString(), p)
+  HorizontalDivider(color = p.accent)
+  Text(
+      "From ${dateLabel(year.through.withDayOfYear(1))} through ${dateLabel(prior.through)} ${prior.through.year} and ${dateLabel(year.through)} ${year.year}, respectively.",
+      color = p.ink,
+      style = MaterialTheme.typography.bodyMedium,
+  )
+}
+
+@Composable
+private fun ComparisonRow(label: String, previous: String, current: String, p: WrappedPalette) {
+  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Text(label, Modifier.weight(1.4f), color = p.ink)
+    Text(
+        previous,
+        Modifier.weight(1f),
+        color = p.ink,
+        style = MaterialTheme.typography.headlineSmall,
+    )
+    Text(
+        current,
+        Modifier.weight(1f),
+        color = p.accent,
+        style = MaterialTheme.typography.headlineSmall,
+        fontWeight = FontWeight.Black,
+    )
+  }
+}
+
+@Composable
+private fun PosterContents(year: WrappedYear, p: WrappedPalette) {
+  Imprint("FREAKLOG RECORDS   /   WRAPPED", p.accent)
+  SleeveTitle("${year.year} · ${edition(year)}", p)
+  RecordArt(year, p, Modifier.fillMaxWidth().height(116.dp))
+  Text(
+      "${countLabel(year.total, "entry", "entries")}   ·   ${countLabel(year.loggedDays, "logged day", "logged days")}",
+      color = p.ink,
+      style = MaterialTheme.typography.titleLarge,
+      fontWeight = FontWeight.Bold,
+  )
+  Text(
+      "${countLabel(year.substanceCount, "substance", "substances")}   ·   ${countLabel(year.debutCount, "journal debut", "journal debuts")}",
+      color = p.ink,
+  )
+  Imprint("ON ROTATION   /   ENTRIES", p.accent)
+  year.topSubstances.forEach { CountLine(it.name, it.count, year.topSubstances.first().count, p) }
 }
 
 @Composable
 internal fun WrappedPoster(year: WrappedYear) {
-  val palette = wrappedPalettes.last()
+  val p = Chapter.POSTER.palette
   Column(
-      Modifier.fillMaxWidth().background(palette.paper).padding(24.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
+      Modifier.fillMaxWidth().background(p.paper).padding(24.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    Imprint(palette)
-    FolioArt(palette, Modifier.fillMaxWidth().height(72.dp))
-    Headline("${year.year} in review", palette)
-    Text(
-        "${countLabel(year.total, "ingestion", "ingestions")} · ${countLabel(year.loggedDays, "day", "days")} logged",
-        style = MaterialTheme.typography.titleMedium,
-        color = palette.ink,
-    )
-    Text(countLabel(year.substanceCount, "substance", "substances"), color = palette.ink)
-    Text(
-        "Most logged",
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
-        color = palette.ink,
-    )
-    RankedList(year, palette)
-  }
-}
-
-private fun countLabel(n: Int, singular: String, plural: String) =
-    "$n ${if (n == 1) singular else plural}"
-
-@Composable
-private fun RankedList(year: WrappedYear, palette: WrappedPalette) {
-  year.topSubstances.forEach { substance ->
-    HorizontalDivider(color = palette.ink.copy(alpha = 0.3f))
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      Text(
-          substance.name,
-          Modifier.weight(1f),
-          color = palette.ink,
-          style = MaterialTheme.typography.titleLarge,
-          maxLines = 3,
-          overflow = TextOverflow.Ellipsis,
-      )
-      Text(
-          substance.count.toString(),
-          color = palette.accent,
-          style = MaterialTheme.typography.headlineSmall,
-          fontWeight = FontWeight.Black,
-      )
-    }
-  }
-}
-
-@Composable
-private fun MonthChart(year: WrappedYear, palette: WrappedPalette) {
-  val locale = Locale.getDefault()
-  val description =
-      year.monthlyCounts
-          .mapIndexed { i, n -> "${Month.of(i + 1).getDisplayName(TextStyle.FULL, locale)} $n" }
-          .joinToString()
-  val peak = year.peakCount
-  Row(
-      Modifier.fillMaxWidth().height(132.dp).semantics { contentDescription = description },
-      horizontalArrangement = Arrangement.spacedBy(4.dp),
-      verticalAlignment = Alignment.Bottom,
-  ) {
-    year.monthlyCounts.forEach { count ->
-      val height = 3.dp + 125.dp * (count.toFloat() / peak)
-      Box(
-          Modifier.weight(1f)
-              .height(height)
-              .background(if (count == peak) palette.ink else palette.accent)
-      )
-    }
-  }
-  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-    Text(Month.JANUARY.getDisplayName(TextStyle.SHORT, locale), color = palette.ink)
-    Text(Month.DECEMBER.getDisplayName(TextStyle.SHORT, locale), color = palette.ink)
-  }
-}
-
-@Composable
-private fun Headline(label: String, palette: WrappedPalette) {
-  Text(
-      label,
-      color = palette.ink,
-      style = MaterialTheme.typography.displayMedium,
-      fontWeight = FontWeight.Black,
-      letterSpacing = (-1.5).sp,
-  )
-}
-
-@Composable
-private fun Imprint(palette: WrappedPalette) {
-  Text(
-      "FREAKLOG  /  WRAPPED",
-      color = palette.ink,
-      fontWeight = FontWeight.Bold,
-      style = MaterialTheme.typography.labelLarge,
-      letterSpacing = 2.sp,
-  )
-}
-
-/** A fan of journal leaves, drawn at the available size for both slides and the exported poster. */
-@Composable
-private fun FolioArt(palette: WrappedPalette, modifier: Modifier) {
-  Canvas(modifier.clipToBounds()) {
-    val leaf = Size(size.width * 0.57f, size.height * 0.78f)
-    repeat(14) { i ->
-      val pivot = Offset(size.width * (0.18f + i * 0.048f), size.height * 0.5f)
-      rotate(-22f + i * 2.8f, pivot) {
-        drawRoundRect(
-            palette.accent,
-            Offset(pivot.x - leaf.width / 2, pivot.y - leaf.height / 2),
-            leaf,
-            CornerRadius(size.height * 0.18f),
-            style = Stroke(width = 2.dp.toPx()),
-        )
-      }
-    }
+    PosterContents(year, p)
   }
 }

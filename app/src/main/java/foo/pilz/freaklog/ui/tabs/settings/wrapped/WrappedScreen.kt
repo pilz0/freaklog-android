@@ -19,13 +19,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,7 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -73,7 +76,7 @@ private fun WrappedArchive(years: List<WrappedYear>?) {
   Scaffold(
       topBar = {
         TopAppBar(
-            title = { Text("Freaklog Wrapped") },
+            title = { Text("Freaklog Wrapped", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             navigationIcon = { NavigateBackButton() },
             actions = {
               if (recap != null && !years.isNullOrEmpty()) {
@@ -121,33 +124,51 @@ private fun YearMenu(years: List<WrappedYear>, selected: Int, onSelect: (Int) ->
 }
 
 @Composable
-private fun WrappedStory(recap: WrappedYear) {
-  val pageCount = wrappedPalettes.size
-  val pager = rememberPagerState { pageCount }
+internal fun WrappedStory(recap: WrappedYear) {
+  var play by rememberSaveable { mutableIntStateOf(0) }
+  key(play) { StoryPlayer(recap, onReplay = { play++ }) }
+}
+
+@Composable
+private fun StoryPlayer(recap: WrappedYear, onReplay: () -> Unit) {
+  val chapters = remember(recap) { recap.chapters() }
+  val pager = rememberPagerState { chapters.size }
   val scope = rememberCoroutineScope()
-  val page = pager.currentPage
-  val last = page == pageCount - 1
-  Column(Modifier.fillMaxSize()) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).semantics {
-          contentDescription = "Page ${page + 1} of $pageCount"
-        },
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+  val index = pager.currentPage.coerceIn(chapters.indices)
+  val chapter = chapters[index]
+  val p = chapter.palette
+  Column(Modifier.fillMaxSize().background(p.paper)) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-      repeat(pageCount) { index ->
-        val color =
-            if (index <= page) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.surfaceVariant
-        Box(Modifier.weight(1f).height(4.dp).background(color))
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Imprint(chapter.title, p.ink)
+        Imprint("${index + 1} / ${chapters.size}", p.ink)
+      }
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        chapters.indices.forEach { i ->
+          Box(
+              Modifier.weight(1f)
+                  .height(3.dp)
+                  .background(if (i <= index) p.ink else p.ink.copy(alpha = 0.18f))
+          )
+        }
       }
     }
-    HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().weight(1f)) { index ->
-      val palette = wrappedPalettes[index]
+    HorizontalPager(
+        state = pager,
+        key = { chapters[it].name },
+        modifier = Modifier.fillMaxWidth().weight(1f),
+    ) { i ->
+      val current = chapters[i]
       Box(
-          Modifier.fillMaxSize().background(palette.paper).verticalScroll(rememberScrollState()),
+          Modifier.fillMaxSize()
+              .background(current.palette.paper)
+              .verticalScroll(rememberScrollState()),
           contentAlignment = Alignment.Center,
       ) {
-        WrappedPage(recap, index)
+        WrappedPage(recap, current, pager.settledPage == i)
       }
     }
     Row(
@@ -156,16 +177,27 @@ private fun WrappedStory(recap: WrappedYear) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
       TextButton(
-          enabled = page > 0,
-          onClick = { scope.launch { pager.animateScrollToPage(page - 1) } },
+          enabled = index > 0,
+          onClick = { scope.launch { pager.animateScrollToPage(index - 1) } },
+          colors =
+              ButtonDefaults.textButtonColors(
+                  contentColor = p.ink,
+                  disabledContentColor = p.ink.copy(alpha = 0.38f),
+              ),
       ) {
         Text("Previous")
       }
-      if (last) {
+      if (chapter == Chapter.POSTER) {
+        IconButton(onClick = onReplay) {
+          Icon(Icons.Filled.Replay, contentDescription = "Replay Wrapped", tint = p.ink)
+        }
         ShareCardButton(recap)
       } else {
-        Button(onClick = { scope.launch { pager.animateScrollToPage(page + 1) } }) {
-          Text(if (page == 0) "Open recap" else "Next")
+        Button(
+            onClick = { scope.launch { pager.animateScrollToPage(index + 1) } },
+            colors = ButtonDefaults.buttonColors(containerColor = p.ink, contentColor = p.paper),
+        ) {
+          Text(if (index == 0) "Open recap" else "Next")
         }
       }
     }

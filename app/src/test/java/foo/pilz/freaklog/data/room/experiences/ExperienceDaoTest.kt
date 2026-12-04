@@ -18,6 +18,7 @@ import assertk.assertions.containsExactly
 import assertk.assertions.hasSize
 import assertk.assertions.isEqualTo
 import foo.pilz.freaklog.data.room.AppDatabase
+import foo.pilz.freaklog.data.substances.AdministrationRoute
 import foo.pilz.freaklog.testing.EntityBuilders
 import java.time.Instant
 import kotlinx.coroutines.flow.first
@@ -157,6 +158,8 @@ class ExperienceDaoTest {
     dao.insert(EntityBuilders.ingestion(experienceId = id, dose = null))
     dao.insert(EntityBuilders.ingestion(experienceId = id, consumerName = "Guest"))
     assertThat(dao.getWrappedEntries().first())
-        .containsExactly(WrappedEntry("Caffeine", EntityBuilders.FIXED_INSTANT))
+        .containsExactly(
+            WrappedEntry("Caffeine", EntityBuilders.FIXED_INSTANT, id, AdministrationRoute.ORAL)
+        )
   }
 }
