@@ -297,7 +297,10 @@ jobs:
         run: |
           [ -f "freaklog.aab" ] || { echo "freaklog.aab missing"; exit 1; }
           unzip -t freaklog.aab
-          jarsigner -verify -strict freaklog.aab
+          # No -strict: self-signed upload key makes chain warnings expected.
+          # Bad or missing signatures still fail.
+          jarsigner -verify freaklog.aab | tee jarsigner.out
+          grep -q "^jar verified" jarsigner.out
           echo "AAB size: $(stat -c%s freaklog.aab) bytes"
 
   # =========================================================================
