@@ -104,7 +104,16 @@ class JournalIngestionE2ETest {
     doseField.performTextClearance()
     doseField.performTextInput("150")
     Espresso.closeSoftKeyboard()
+    compose.waitUntilAtLeastOneExists(
+        hasSetTextAction() and hasText("150", substring = true),
+        timeoutMillis = 5_000,
+    )
+    compose.waitForIdle()
     compose.onNodeWithContentDescription("Done").performClick()
+    // On slower emulators the first tap can be swallowed by the closing keyboard.
+    if (!compose.waitUntilGoneOrTimeout(hasText("Edit ingestion"), 3_000)) {
+      compose.onNodeWithContentDescription("Done").performClick()
+    }
 
     compose.waitUntilAtLeastOneExists(
         hasText("150 mg", substring = true),
@@ -128,4 +137,15 @@ class JournalIngestionE2ETest {
 
     compose.waitUntilAtLeastOneExists(hasContentDescription("Add"), timeoutMillis = 10_000)
   }
+
+  private fun androidx.compose.ui.test.junit4.ComposeTestRule.waitUntilGoneOrTimeout(
+      matcher: androidx.compose.ui.test.SemanticsMatcher,
+      timeoutMillis: Long,
+  ): Boolean =
+      try {
+        waitUntilDoesNotExist(matcher, timeoutMillis)
+        true
+      } catch (_: androidx.compose.ui.test.ComposeTimeoutException) {
+        false
+      }
 }
