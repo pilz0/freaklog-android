@@ -147,7 +147,11 @@ internal constructor(
       resolver.openOutputStream(fileUri)?.use { it.write(encrypted) }
           ?: throw IOException("Could not write backup file")
     } catch (e: Throwable) {
-      runCatching { DocumentsContract.deleteDocument(resolver, fileUri) }
+      try {
+        DocumentsContract.deleteDocument(resolver, fileUri)
+      } catch (_: Exception) {
+        // best-effort cleanup; the original failure is rethrown below
+      }
       throw e
     }
   }
