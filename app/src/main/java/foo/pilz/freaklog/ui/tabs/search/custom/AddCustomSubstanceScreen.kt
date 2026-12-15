@@ -34,6 +34,7 @@ fun AddCustomSubstanceScreen(
   var isShowingDiscardDialog by remember { mutableStateOf(false) }
   val substance = viewModel.substanceFlow.collectAsStateWithLifecycle().value
   val id = viewModel.idFlow.collectAsStateWithLifecycle().value
+  val name by viewModel.nameFlow.collectAsStateWithLifecycle()
 
   BackHandler { isShowingDiscardDialog = true }
 
@@ -46,12 +47,20 @@ fun AddCustomSubstanceScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
               }
             },
+            actions = {
+              TextButton(
+                  onClick = { viewModel.save(navigateBack) },
+                  enabled = name.isNotBlank(),
+              ) {
+                Text("Save")
+              }
+            },
         )
       },
   ) { padding ->
     CustomSubstanceEditorContent(
         padding = padding,
-        name = viewModel.nameFlow.collectAsStateWithLifecycle().value,
+        name = name,
         onNameChange = viewModel::onNameChange,
         units = viewModel.unitsFlow.collectAsStateWithLifecycle().value,
         onUnitsChange = viewModel::onUnitsChange,

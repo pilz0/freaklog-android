@@ -134,4 +134,22 @@ class AddCustomSubstanceViewModelTest {
     assertThat(doneCount).isEqualTo(1)
     assertThat(customRepo.getWithEverything(id)).isEqualTo(null)
   }
+
+  @Test
+  fun saveFlushesPendingChangesBeforeInvokingCallback() = runBlocking {
+    val (customRepo, viewModel) = createViewModel()
+    val id = withTimeout(5_000) { viewModel.idFlow.first { it != null }!! }
+
+    viewModel.onNameChange("Flushed")
+    val saved = CompletableDeferred<Unit>()
+    var doneCount = 0
+    viewModel.save {
+      doneCount++
+      saved.complete(Unit)
+    }
+
+    withTimeout(5_000) { saved.await() }
+    assertThat(doneCount).isEqualTo(1)
+    assertThat(customRepo.getWithEverything(id)?.substance?.name).isEqualTo("Flushed")
+  }
 }

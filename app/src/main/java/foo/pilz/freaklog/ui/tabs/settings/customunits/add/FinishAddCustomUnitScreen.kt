@@ -41,6 +41,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -67,13 +68,11 @@ import foo.pilz.freaklog.data.substances.AdministrationRoute
 import foo.pilz.freaklog.data.substances.classes.roa.DoseClass
 import foo.pilz.freaklog.data.substances.classes.roa.RoaDose
 import foo.pilz.freaklog.ui.components.NavigateBackButton
-import foo.pilz.freaklog.ui.components.clearOfImeFab
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.dose.CurrentDoseClassInfo
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.dose.StandardDeviationExplanation
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.search.suggestion.models.toStringWith
 import foo.pilz.freaklog.ui.tabs.journal.experience.components.ingestion.IngestionRow
 import foo.pilz.freaklog.ui.tabs.journal.experience.models.IngestionElement
-import foo.pilz.freaklog.ui.tabs.journal.experience.rating.FloatingDoneButton
 import foo.pilz.freaklog.ui.tabs.search.substance.roa.dose.RoaDosePreviewProvider
 import foo.pilz.freaklog.ui.tabs.search.substance.roa.dose.RoaDoseView
 import foo.pilz.freaklog.ui.theme.horizontalPadding
@@ -182,12 +181,11 @@ private fun FinishAddCustomUnitScreenContent(
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
             title = { Text("$substanceName unit") },
-        )
-      },
-      floatingActionButton = {
-        FloatingDoneButton(
-            onDone = dismiss,
-            modifier = Modifier.imePadding(),
+            actions = {
+              TextButton(onClick = dismiss) {
+                Text("Save")
+              }
+            },
         )
       },
   ) { padding ->
@@ -249,9 +247,7 @@ fun EditCustomUnitSections(
     isArchived: Boolean,
     onChangeOfIsArchived: (Boolean) -> Unit,
 ) {
-  Column(
-      modifier = Modifier.padding(padding).clearOfImeFab().verticalScroll(rememberScrollState())
-  ) {
+  Column(modifier = Modifier.padding(padding).imePadding().verticalScroll(rememberScrollState())) {
     Spacer(modifier = Modifier.height(4.dp))
     val textStyle = MaterialTheme.typography.titleMedium
     val focusRequesterName = remember { FocusRequester() }
@@ -750,6 +746,7 @@ fun EditCustomUnitSections(
         Text("Archived custom units don't show up when adding ingestions")
       }
     }
+    Spacer(modifier = Modifier.height(16.dp))
   }
 }
 

@@ -45,6 +45,14 @@ fun AddSubstanceGroupScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
               }
             },
+            actions = {
+              TextButton(
+                  onClick = { viewModel.save(navigateBack) },
+                  enabled = name.isNotBlank(),
+              ) {
+                Text("Save")
+              }
+            },
         )
       },
   ) { padding ->

@@ -27,7 +27,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowDropUp
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
@@ -36,7 +35,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,7 +51,6 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -90,7 +87,6 @@ import foo.pilz.freaklog.ui.tabs.journal.experience.components.TimeDisplayOption
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.AllTimelines
 import foo.pilz.freaklog.ui.tabs.search.substance.roa.dose.RoaDoseView
 import foo.pilz.freaklog.ui.theme.LocalSpacing
-import foo.pilz.freaklog.ui.utils.DisappearingFAB
 import java.util.Locale
 
 @Preview(
@@ -213,11 +209,6 @@ fun CustomDurationEditorScreen(
     if (choice.replacesData(roaDose, roaDuration)) pendingCopy = choice else copy(choice)
   }
   val scrollState = rememberScrollState()
-  // hidden if scrolled all the way down, unless there's not enough content to allow scrolling.
-  // derivedStateOf so the FAB only recomposes when this flips, not on every scroll pixel.
-  val isFabVisible by remember {
-    derivedStateOf { scrollState.canScrollForward || !scrollState.canScrollBackward }
-  }
 
   Scaffold(
       topBar = {
@@ -236,17 +227,11 @@ fun CustomDurationEditorScreen(
               IconButton(onClick = { showDeleteDialog = true }) {
                 Icon(Icons.Outlined.Delete, "Delete")
               }
+              TextButton(onClick = onDone) {
+                Text("Save")
+              }
             },
         )
-      },
-      floatingActionButton = {
-        DisappearingFAB(isFabVisible) {
-          ExtendedFloatingActionButton(
-              onClick = onDone,
-              icon = { Icon(Icons.Outlined.Check, contentDescription = null) },
-              text = { Text("Save") },
-          )
-        }
       },
   ) { padding ->
     Column(modifier = Modifier.padding(padding).verticalScroll(scrollState).imePadding()) {

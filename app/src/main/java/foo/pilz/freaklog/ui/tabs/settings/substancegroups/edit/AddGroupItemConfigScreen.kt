@@ -17,14 +17,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowDropUp
-import androidx.compose.material.icons.filled.Done
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +30,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -69,22 +67,14 @@ fun AddGroupItemConfigScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
               }
             },
-        )
-      },
-      floatingActionButton = {
-        ExtendedFloatingActionButton(
-            text = { Text(if (viewModel.isEditing) "Save" else "Add to group") },
-            icon = {
-              Icon(
-                  if (viewModel.isEditing) Icons.Default.Done else Icons.Default.Add,
-                  contentDescription = null,
-              )
+            actions = {
+              TextButton(
+                  onClick = { viewModel.saveAndDismiss(onSaved) },
+                  enabled = viewModel.canSave,
+              ) {
+                Text("Save")
+              }
             },
-            onClick = { viewModel.saveAndDismiss(onSaved) },
-            containerColor =
-                if (viewModel.canSave) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.imePadding(),
         )
       },
   ) { padding ->
@@ -92,6 +82,7 @@ fun AddGroupItemConfigScreen(
         modifier =
             Modifier.padding(padding)
                 .fillMaxSize()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = spacing.screenHorizontal, vertical = spacing.md),
         verticalArrangement = Arrangement.spacedBy(spacing.md),
@@ -108,7 +99,7 @@ fun AddGroupItemConfigScreen(
           onSaltFormChange = viewModel::onSaltFormChange,
           modifier = Modifier.fillMaxWidth(),
       )
-      Spacer(modifier = Modifier.height(spacing.fabBottomPad))
+      Spacer(modifier = Modifier.height(spacing.lg))
     }
   }
 }

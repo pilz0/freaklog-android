@@ -23,11 +23,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -88,8 +86,11 @@ fun EditReminderScreen(
               }
             },
             actions = {
-              IconButton(onClick = { viewModel.save(navigateBack) }) {
-                Icon(Icons.Default.Check, contentDescription = "Save")
+              TextButton(
+                  onClick = { viewModel.save(navigateBack) },
+                  enabled = state.canSave,
+              ) {
+                Text("Save")
               }
             },
         )
@@ -198,22 +199,11 @@ fun EditReminderScreen(
 
       Spacer(Modifier.height(8.dp))
 
-      Row(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+      OutlinedButton(
+          onClick = { viewModel.test() },
           modifier = Modifier.fillMaxWidth(),
       ) {
-        OutlinedButton(
-            onClick = { viewModel.test() },
-            modifier = Modifier.weight(1f),
-        ) {
-          Text("Test now")
-        }
-        Button(
-            onClick = { viewModel.save(navigateBack) },
-            modifier = Modifier.weight(1f),
-        ) {
-          Text("Save")
-        }
+        Text("Test now")
       }
     }
   }

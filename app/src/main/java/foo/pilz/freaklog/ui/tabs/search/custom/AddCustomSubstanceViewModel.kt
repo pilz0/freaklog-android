@@ -89,44 +89,57 @@ constructor(
   }
 
   private fun persistSubstance() {
-    viewModelScope.launch {
-      // One save at a time, from the row as stored: concurrent saves from fast typing read a stale
-      // copy and lost the last characters of a rename or reverted other fields.
-      persistLock.withLock {
-        if (draftDeleted) return@withLock
-        val id = _idFlow.value ?: return@withLock
-        val current = customRepo.getWithEverything(id)?.substance ?: return@withLock
-        val newName = nameFlow.value
-        val newUnits = unitsFlow.value
-        // A name that is already taken keeps the old one until the user types a free name.
-        val name =
-            if (current.name != newName && newName.isNotBlank()) {
-              if (customRepo.renameCustom(current.name, newName)) newName else current.name
-            } else {
-              current.name
-            }
-        if (current.units != newUnits) {
-          customRepo.setAllRoaDoseUnits(current.id, newUnits)
-        }
-        val updated =
-            current.copy(
-                name = name,
-                units = newUnits,
-                description = "",
-                summary = summaryFlow.value.ifBlank { null },
-            )
-        experienceRepo.update(updated)
+    viewModelScope.launch { persistSubstanceLocked() }
+  }
+
+  private suspend fun persistSubstanceLocked() {
+    // One save at a time, from the row as stored: concurrent saves from fast typing read a stale
+    // copy and lost the last characters of a rename or reverted other fields.
+    persistLock.withLock {
+      if (draftDeleted) return@withLock
+      val id = _idFlow.value ?: return@withLock
+      val current = customRepo.getWithEverything(id)?.substance ?: return@withLock
+      val newName = nameFlow.value
+      val newUnits = unitsFlow.value
+      // A name that is already taken keeps the old one until the user types a free name.
+      val name =
+          if (current.name != newName && newName.isNotBlank()) {
+            if (customRepo.renameCustom(current.name, newName)) newName else current.name
+          } else {
+            current.name
+          }
+      if (current.units != newUnits) {
+        customRepo.setAllRoaDoseUnits(current.id, newUnits)
       }
+      val updated =
+          current.copy(
+              name = name,
+              units = newUnits,
+              description = "",
+              summary = summaryFlow.value.ifBlank { null },
+          )
+      experienceRepo.update(updated)
     }
   }
 
   private fun persistCategory() {
+    viewModelScope.launch { persistCategoryLocked() }
+  }
+
+  private suspend fun persistCategoryLocked() {
+    if (draftDeleted) return
+    val name = nameFlow.value
+    if (name.isBlank()) return
+    val companion = experienceRepo.getSubstanceCompanion(name) ?: SubstanceCompanion(name)
+    experienceRepo.upsert(companion.copy(defaultCategory = categoryFlow.value))
+  }
+
+  fun save(onDone: () -> Unit = {}) {
     viewModelScope.launch {
-      if (draftDeleted) return@launch
-      val name = nameFlow.value
-      if (name.isBlank()) return@launch
-      val companion = experienceRepo.getSubstanceCompanion(name) ?: SubstanceCompanion(name)
-      experienceRepo.upsert(companion.copy(defaultCategory = categoryFlow.value))
+      initJob.join()
+      persistSubstanceLocked()
+      persistCategoryLocked()
+      withContext(Dispatchers.Main) { onDone() }
     }
   }
 

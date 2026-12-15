@@ -40,13 +40,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import foo.pilz.freaklog.data.room.experiences.entities.IntakeLimitType
 import foo.pilz.freaklog.ui.components.NavigateBackButton
-import foo.pilz.freaklog.ui.components.clearOfImeFab
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.components.WarningBanner
-import foo.pilz.freaklog.ui.tabs.journal.experience.rating.FloatingDoneButton
 import foo.pilz.freaklog.ui.tabs.search.substance.roa.dose.RoaDoseView
 import foo.pilz.freaklog.ui.theme.LocalSpacing
 
@@ -70,20 +67,18 @@ fun EditIntakeLimitScreen(
                   Icon(Icons.Default.Delete, contentDescription = "Delete intake limit")
                 }
               }
+              TextButton(
+                  onClick = { viewModel.saveAndDismiss(navigateBack) },
+                  enabled = viewModel.isValid,
+              ) {
+                Text("Save")
+              }
             },
         )
       },
-      floatingActionButton = {
-        if (viewModel.isValid) {
-          FloatingDoneButton(
-              onDone = { viewModel.saveAndDismiss(navigateBack) },
-              modifier = Modifier.imePadding(),
-          )
-        }
-      },
   ) { padding ->
     Column(
-        modifier = Modifier.padding(padding).clearOfImeFab().verticalScroll(rememberScrollState()),
+        modifier = Modifier.padding(padding).imePadding().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
       ElevatedCard(
@@ -337,7 +332,7 @@ fun EditIntakeLimitScreen(
         }
       }
 
-      Spacer(modifier = Modifier.height(72.dp))
+      Spacer(modifier = Modifier.height(spacing.lg))
     }
   }
 

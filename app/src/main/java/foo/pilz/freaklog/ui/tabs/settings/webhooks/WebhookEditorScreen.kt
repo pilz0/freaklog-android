@@ -26,7 +26,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,13 +61,20 @@ fun WebhookEditorScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
               }
             },
+            actions = {
+              TextButton(
+                  onClick = { viewModel.save(navigateBack) },
+                  enabled = viewModel.canSave,
+              ) {
+                Text("Save")
+              }
+            },
         )
       }
   ) { padding ->
     WebhookEditorBody(
         padding = padding,
         viewModel = viewModel,
-        navigateBack = navigateBack,
     )
   }
 }
@@ -78,7 +84,6 @@ fun WebhookEditorScreen(
 private fun WebhookEditorBody(
     padding: PaddingValues,
     viewModel: WebhookEditorViewModel,
-    navigateBack: () -> Unit,
 ) {
   val uriHandler = LocalUriHandler.current
 
@@ -186,13 +191,7 @@ private fun WebhookEditorBody(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
-    Button(
-        onClick = { viewModel.save(navigateBack) },
-        enabled = viewModel.canSave,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-      Text("Save")
-    }
+    Spacer(modifier = Modifier.size(16.dp))
   }
 }
 

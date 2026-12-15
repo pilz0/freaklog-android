@@ -7,7 +7,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +41,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,12 +54,14 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -389,48 +391,86 @@ private fun Transcript(
   }
 }
 
+internal data class MarkdownBubblePalette(
+    val containerColor: Color,
+    val contentColor: Color,
+    val codeBackgroundColor: Color,
+    val codeTextColor: Color,
+    val linkColor: Color,
+)
+
+internal fun markdownBubblePalette(
+    colorScheme: ColorScheme,
+    isUser: Boolean,
+    isError: Boolean,
+): MarkdownBubblePalette {
+  val containerColor =
+      when {
+        isError -> colorScheme.errorContainer
+        isUser -> colorScheme.primaryContainer
+        else -> colorScheme.secondaryContainer
+      }
+  val contentColor =
+      when {
+        isError -> colorScheme.onErrorContainer
+        isUser -> colorScheme.onPrimaryContainer
+        else -> colorScheme.onSecondaryContainer
+      }
+  return MarkdownBubblePalette(
+      containerColor = containerColor,
+      contentColor = contentColor,
+      // surfaceContainerLowest contrasts cleanly against both container bubbles and onSurface text
+      // in light and dark Material You themes, avoiding MarkdownText's hardcoded LightGray block
+      // bg.
+      codeBackgroundColor = colorScheme.surfaceContainerLowest,
+      codeTextColor = colorScheme.onSurface,
+      linkColor = contentColor,
+  )
+}
+
 @Composable
 private fun MessageBubble(message: ChatItem.Message, showActions: Boolean, onRetry: (() -> Unit)?) {
   val context = LocalContext.current
   val images = remember(context) { assistantImageLoader(context) }
-  val backgroundColor =
-      when {
-        message.isError -> MaterialTheme.colorScheme.errorContainer
-        message.isUser -> MaterialTheme.colorScheme.primaryContainer
-        else -> MaterialTheme.colorScheme.secondaryContainer
-      }
-  val contentColor =
-      when {
-        message.isError -> MaterialTheme.colorScheme.onErrorContainer
-        message.isUser -> MaterialTheme.colorScheme.onPrimaryContainer
-        else -> MaterialTheme.colorScheme.onSecondaryContainer
-      }
+  val palette =
+      markdownBubblePalette(
+          colorScheme = MaterialTheme.colorScheme,
+          isUser = message.isUser,
+          isError = message.isError,
+      )
   val alignment = if (message.isUser) Alignment.End else Alignment.Start
 
   Column(
       modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
       horizontalAlignment = alignment,
   ) {
-    Box(
-        modifier =
-            Modifier.fillMaxWidth(0.88f)
-                .background(backgroundColor, RoundedCornerShape(16.dp))
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+    Surface(
+        color = palette.containerColor,
+        contentColor = palette.contentColor,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth(0.88f),
     ) {
-      if (message.isLoading && message.text.isBlank()) {
-        TypingIndicator(color = contentColor)
-      } else if (message.isStopped && message.text.isBlank()) {
-        Text(
-            "Stopped before an answer arrived.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = contentColor.copy(alpha = 0.7f),
-        )
-      } else {
-        MarkdownText(
-            markdown = sanitizeMarkdownTables(message.text),
-            imageLoader = images,
-            style = MaterialTheme.typography.bodyMedium.copy(color = contentColor),
-        )
+      Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+        if (message.isLoading && message.text.isBlank()) {
+          TypingIndicator(color = palette.contentColor)
+        } else if (message.isStopped && message.text.isBlank()) {
+          Text(
+              "Stopped before an answer arrived.",
+              style = MaterialTheme.typography.bodyMedium,
+              color = palette.contentColor.copy(alpha = 0.7f),
+          )
+        } else {
+          key(palette.codeBackgroundColor, palette.codeTextColor, palette.linkColor) {
+            MarkdownText(
+                markdown = sanitizeMarkdownTables(message.text),
+                imageLoader = images,
+                linkColor = palette.linkColor,
+                syntaxHighlightColor = palette.codeBackgroundColor,
+                syntaxHighlightTextColor = palette.codeTextColor,
+                style = MaterialTheme.typography.bodyMedium.copy(color = palette.contentColor),
+            )
+          }
+        }
       }
     }
     val showCopy =

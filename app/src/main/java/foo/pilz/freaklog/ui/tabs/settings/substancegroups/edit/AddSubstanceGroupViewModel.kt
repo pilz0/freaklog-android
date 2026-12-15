@@ -62,12 +62,22 @@ constructor(
   }
 
   private fun persist() {
+    viewModelScope.launch { persistLocked() }
+  }
+
+  private suspend fun persistLocked() {
+    persistLock.withLock {
+      if (draftDeleted) return@withLock
+      val id = _idFlow.value ?: return@withLock
+      groupRepo.update(SubstanceGroup(id = id, name = nameFlow.value.trim()))
+    }
+  }
+
+  fun save(onDone: () -> Unit = {}) {
     viewModelScope.launch {
-      persistLock.withLock {
-        if (draftDeleted) return@withLock
-        val id = _idFlow.value ?: return@withLock
-        groupRepo.update(SubstanceGroup(id = id, name = nameFlow.value.trim()))
-      }
+      initJob.join()
+      persistLocked()
+      withContext(Dispatchers.Main) { onDone() }
     }
   }
 

@@ -48,6 +48,12 @@ fun EditSubstanceGroupScreen(
               IconButton(onClick = { viewModel.share(context) }) {
                 Icon(Icons.Outlined.IosShare, contentDescription = "Share")
               }
+              TextButton(
+                  onClick = { viewModel.save(navigateBack) },
+                  enabled = name.isNotBlank(),
+              ) {
+                Text("Save")
+              }
             },
         )
       },

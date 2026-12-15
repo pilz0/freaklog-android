@@ -66,4 +66,23 @@ class AnodyneSettingsViewModelTest {
     coVerify { prefs.saveAnodyneBaseUrl(AnodyneRepository.DEFAULT_INSTANCE_URL) }
     verify { repo.clearCache() }
   }
+
+  @Test
+  fun testDraftUrlDoesNotPersistUntilApplyDraftUrl() {
+    val vm = AnodyneSettingsViewModel(prefs, repo)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    vm.onDraftUrlChange("wiki.example.org")
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    assertTrue(vm.isDraftValid.value)
+    coVerify(exactly = 0) { prefs.saveAnodyneBaseUrl(any()) }
+    verify(exactly = 0) { repo.clearCache() }
+
+    vm.applyDraftUrl()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    coVerify(exactly = 1) { prefs.saveAnodyneBaseUrl("https://wiki.example.org") }
+    verify(exactly = 1) { repo.clearCache() }
+  }
 }

@@ -1,6 +1,7 @@
 package foo.pilz.freaklog.ui.tabs.settings.anodyne
 
 import android.text.format.Formatter
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -91,10 +92,8 @@ fun AnodyneSettingsScreen(
           draftUrl = draftUrl,
           configuredUrl = configuredUrl,
           isValid = isValid,
-          onDraftUrlChange = {
-            viewModel.onDraftUrlChange(it)
-            viewModel.applyDraftUrl()
-          },
+          onDraftUrlChange = viewModel::onDraftUrlChange,
+          onSaveUrl = viewModel::applyDraftUrl,
           onResetToDefault = viewModel::resetToDefaultUrl,
       )
 
@@ -162,8 +161,14 @@ private fun InstanceUrlCard(
     configuredUrl: String,
     isValid: Boolean,
     onDraftUrlChange: (String) -> Unit,
+    onSaveUrl: () -> Unit,
     onResetToDefault: () -> Unit,
 ) {
+  val effectiveDraft =
+      if (draftUrl.isBlank()) AnodyneRepository.DEFAULT_INSTANCE_URL
+      else AnodyneRepository.normalizeUrl(draftUrl.trim())
+  val hasUnsavedChanges = effectiveDraft != null && effectiveDraft != configuredUrl
+
   ElevatedCard(
       modifier = Modifier.fillMaxWidth().padding(vertical = verticalPaddingCards),
   ) {
@@ -198,10 +203,18 @@ private fun InstanceUrlCard(
         )
       }
 
-      if (configuredUrl != AnodyneRepository.DEFAULT_INSTANCE_URL) {
-        Spacer(Modifier.height(8.dp))
-        TextButton(onClick = onResetToDefault) {
-          Text("Use anodyne.wiki")
+      Spacer(Modifier.height(8.dp))
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(
+            onClick = onSaveUrl,
+            enabled = isValid && hasUnsavedChanges,
+        ) {
+          Text("Save")
+        }
+        if (configuredUrl != AnodyneRepository.DEFAULT_INSTANCE_URL) {
+          TextButton(onClick = onResetToDefault) {
+            Text("Use anodyne.wiki")
+          }
         }
       }
     }

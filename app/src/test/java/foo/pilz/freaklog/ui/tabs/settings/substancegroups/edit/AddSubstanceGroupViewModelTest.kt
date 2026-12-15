@@ -83,4 +83,27 @@ class AddSubstanceGroupViewModelTest {
     coVerify(exactly = 1) { groupRepo.delete(SubstanceGroup(id = 44, name = "Should not persist")) }
     coVerify(exactly = 0) { groupRepo.update(any()) }
   }
+
+  @Test
+  fun `save flushes pending group update before invoking onDone`() = runTest {
+    val createDeferred = CompletableDeferred<Int>()
+    val groupRepo =
+        mockk<SubstanceGroupRepository>(relaxed = true) {
+          coEvery { create(any()) } coAnswers { createDeferred.await() }
+          every { getWithItemsFlow(any()) } returns flowOf(null)
+        }
+    val viewModel = AddSubstanceGroupViewModel(groupRepo)
+    var doneCount = 0
+
+    viewModel.onNameChange("  Saved Group  ")
+    viewModel.save { doneCount++ }
+    advanceUntilIdle()
+    assertEquals(0, doneCount)
+
+    createDeferred.complete(7)
+    advanceUntilIdle()
+
+    assertEquals(1, doneCount)
+    coVerify(atLeast = 1) { groupRepo.update(SubstanceGroup(id = 7, name = "Saved Group")) }
+  }
 }

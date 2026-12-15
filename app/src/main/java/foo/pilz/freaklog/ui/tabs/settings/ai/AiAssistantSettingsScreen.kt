@@ -342,7 +342,7 @@ private fun WebToolsSection(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     AiWebSearchEngine.SEARXNG ->
-        SearxngUrlField(savedUrl = searxngUrl, onValidOrCleared = onSearxngUrlChange)
+        SearxngUrlField(savedUrl = searxngUrl, onSaveUrl = onSearxngUrlChange)
     AiWebSearchEngine.BRAVE ->
         BraveApiKeyField(
             hasSavedKey = hasBraveApiKey,
@@ -384,21 +384,19 @@ private fun WebEngineSelector(
 }
 
 @Composable
-private fun SearxngUrlField(savedUrl: String, onValidOrCleared: (String) -> Unit) {
+private fun SearxngUrlField(savedUrl: String, onSaveUrl: (String) -> Unit) {
   var draftUrl by remember { mutableStateOf(savedUrl) }
   var hasEdited by remember { mutableStateOf(false) }
   LaunchedEffect(savedUrl) {
     if (!hasEdited) draftUrl = savedUrl
   }
   val isValid = draftUrl.isBlank() || WebUrlValidator.normalizeSearxngUrl(draftUrl) != null
+  val hasUnsavedChanges = draftUrl.trim() != savedUrl.trim()
   OutlinedTextField(
       value = draftUrl,
       onValueChange = { value ->
         hasEdited = true
         draftUrl = value
-        if (value.isBlank() || WebUrlValidator.normalizeSearxngUrl(value) != null) {
-          onValidOrCleared(value)
-        }
       },
       label = { Text("SearXNG instance URL") },
       placeholder = { Text("https://searx.example.org") },
@@ -417,6 +415,15 @@ private fun SearxngUrlField(savedUrl: String, onValidOrCleared: (String) -> Unit
       },
       modifier = Modifier.fillMaxWidth(),
   )
+  OutlinedButton(
+      onClick = {
+        onSaveUrl(draftUrl.trim())
+        hasEdited = false
+      },
+      enabled = isValid && hasUnsavedChanges,
+  ) {
+    Text("Save")
+  }
 }
 
 @Composable
@@ -454,7 +461,7 @@ private fun BraveApiKeyField(
         },
         enabled = keyState.text.isNotBlank(),
     ) {
-      Text("Save key")
+      Text("Save")
     }
     if (hasSavedKey) {
       TextButton(onClick = onRemoveKey) { Text("Remove saved key") }

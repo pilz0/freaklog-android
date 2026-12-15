@@ -44,7 +44,13 @@ data class ReminderFormState(
     val dose: String = "",
     val units: String = "",
     val notes: String = "",
-)
+    val isLoaded: Boolean = true,
+) {
+  val canSave: Boolean
+    get() =
+        isLoaded &&
+            (scheduleType == ReminderSchedule.SCHEDULE_TYPE_INTERVAL || timesOfDay.isNotEmpty())
+}
 
 @HiltViewModel
 class EditReminderViewModel
@@ -59,10 +65,9 @@ constructor(
 
   val isNew: Boolean = reminderId <= 0
 
-  private val _state = MutableStateFlow(ReminderFormState())
+  private val _state = MutableStateFlow(ReminderFormState(isLoaded = isNew))
   val state: StateFlow<ReminderFormState> = _state.asStateFlow()
 
-  private var isLoaded = isNew
   private var isSaving = false
 
   init {
@@ -74,7 +79,7 @@ constructor(
             _state.value = existing.toForm()
           }
         } finally {
-          isLoaded = true
+          _state.update { it.copy(isLoaded = true) }
         }
       }
     }
@@ -129,7 +134,7 @@ constructor(
 
   /** Saves the form, schedules the reminder, then invokes [onDone]. */
   fun save(onDone: () -> Unit = {}) {
-    if (!isLoaded || isSaving) return
+    if (!_state.value.canSave || isSaving) return
     isSaving = true
     viewModelScope.launch {
       try {

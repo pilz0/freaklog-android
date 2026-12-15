@@ -11,11 +11,13 @@ import foo.pilz.freaklog.data.room.experiences.relations.CustomSubstanceWithEver
 import foo.pilz.freaklog.ui.main.navigation.graphs.CustomToleranceEditorRoute
 import foo.pilz.freaklog.ui.utils.stateInVm
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 @HiltViewModel
 class CustomToleranceEditorViewModel
@@ -76,19 +78,29 @@ constructor(
 
   private fun persist() {
     if (!hasHydrated) return
+    viewModelScope.launch { persistLocked() }
+  }
+
+  private suspend fun persistLocked() {
+    if (!hasHydrated) return
+    // One save at a time, from the row as stored: concurrent saves from fast typing read a stale
+    // copy and lost the last characters of a rename or reverted other fields.
+    persistLock.withLock {
+      val current = customRepo.getWithEverything(customSubstanceId)?.substance ?: return@withLock
+      val updated =
+          current.copy(
+              toleranceFull = fullFlow.value.ifBlank { null },
+              toleranceHalf = halfFlow.value.ifBlank { null },
+              toleranceZero = zeroFlow.value.ifBlank { null },
+          )
+      experienceRepo.update(updated)
+    }
+  }
+
+  fun save(onDone: () -> Unit = {}) {
     viewModelScope.launch {
-      // One save at a time, from the row as stored: concurrent saves from fast typing read a stale
-      // copy and lost the last characters of a rename or reverted other fields.
-      persistLock.withLock {
-        val current = customRepo.getWithEverything(customSubstanceId)?.substance ?: return@withLock
-        val updated =
-            current.copy(
-                toleranceFull = fullFlow.value.ifBlank { null },
-                toleranceHalf = halfFlow.value.ifBlank { null },
-                toleranceZero = zeroFlow.value.ifBlank { null },
-            )
-        experienceRepo.update(updated)
-      }
+      persistLocked()
+      withContext(Dispatchers.Main) { onDone() }
     }
   }
 }

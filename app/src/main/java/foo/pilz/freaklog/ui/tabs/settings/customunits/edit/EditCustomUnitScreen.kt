@@ -19,7 +19,6 @@
 package foo.pilz.freaklog.ui.tabs.settings.customunits.edit
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
@@ -35,7 +34,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -43,7 +41,6 @@ import foo.pilz.freaklog.data.substances.AdministrationRoute
 import foo.pilz.freaklog.data.substances.classes.roa.DoseClass
 import foo.pilz.freaklog.data.substances.classes.roa.RoaDose
 import foo.pilz.freaklog.ui.components.NavigateBackButton
-import foo.pilz.freaklog.ui.tabs.journal.experience.rating.FloatingDoneButton
 import foo.pilz.freaklog.ui.tabs.search.substance.roa.dose.RoaDosePreviewProvider
 import foo.pilz.freaklog.ui.tabs.settings.customunits.add.EditCustomUnitSections
 
@@ -194,13 +191,10 @@ private fun EditCustomUnitScreenContent(
                     },
                 )
               }
+              TextButton(onClick = dismiss) {
+                Text("Save")
+              }
             },
-        )
-      },
-      floatingActionButton = {
-        FloatingDoneButton(
-            onDone = dismiss,
-            modifier = Modifier.imePadding(),
         )
       },
   ) { padding ->

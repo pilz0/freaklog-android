@@ -68,11 +68,21 @@ constructor(
 
   private fun persist() {
     if (!hasHydrated || isDeleting) return
+    viewModelScope.launch { persistLocked() }
+  }
+
+  private suspend fun persistLocked() {
+    if (!hasHydrated || isDeleting) return
+    persistLock.withLock {
+      if (isDeleting) return@withLock
+      groupRepo.update(SubstanceGroup(id = id, name = nameFlow.value.trim()))
+    }
+  }
+
+  fun save(onDone: () -> Unit = {}) {
     viewModelScope.launch {
-      persistLock.withLock {
-        if (isDeleting) return@withLock
-        groupRepo.update(SubstanceGroup(id = id, name = nameFlow.value.trim()))
-      }
+      persistLocked()
+      withContext(Dispatchers.Main) { onDone() }
     }
   }
 
