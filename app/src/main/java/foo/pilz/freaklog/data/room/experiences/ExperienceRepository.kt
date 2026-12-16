@@ -173,6 +173,7 @@ constructor(
       journalExport.reminders.forEach { reminderDao.insert(it) }
       ingestionWebhookMessageDao.deleteAll()
       db.timedNoteWebhookMessageDao().deleteAll()
+      db.bloodPressureWebhookMessageDao().deleteAll()
       webhookDao.deleteAll()
       db.customRecipeDao().deleteAllComponents()
       db.customRecipeDao().deleteAllRecipes()
@@ -227,6 +228,7 @@ constructor(
       reminderDao.deleteAll()
       ingestionWebhookMessageDao.deleteAll()
       db.timedNoteWebhookMessageDao().deleteAll()
+      db.bloodPressureWebhookMessageDao().deleteAll()
       webhookDao.deleteAll()
       db.customRecipeDao().deleteAllComponents()
       db.customRecipeDao().deleteAllRecipes()

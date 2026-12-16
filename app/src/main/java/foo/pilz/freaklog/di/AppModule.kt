@@ -85,6 +85,13 @@ object AppModule {
 
   @Singleton
   @Provides
+  fun provideBloodPressureWebhookMessageDao(
+      appDatabase: AppDatabase
+  ): foo.pilz.freaklog.data.room.webhooks.BloodPressureWebhookMessageDao =
+      appDatabase.bloodPressureWebhookMessageDao()
+
+  @Singleton
+  @Provides
   fun provideAppDatabase(@ApplicationContext context: Context): AppDatabase =
       Room.databaseBuilder(
               context,

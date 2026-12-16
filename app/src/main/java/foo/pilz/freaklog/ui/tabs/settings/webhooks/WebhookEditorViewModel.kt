@@ -44,6 +44,8 @@ constructor(
   var template by mutableStateOf("")
   var sendTimedNotes by mutableStateOf(true)
   var timedNoteTemplate by mutableStateOf("")
+  var sendBloodPressure by mutableStateOf(false)
+  var bloodPressureTemplate by mutableStateOf("")
   var isHyperlinked by mutableStateOf(true)
   var isEnabled by mutableStateOf(true)
   var useFreakQuery by mutableStateOf(true)
@@ -73,6 +75,8 @@ constructor(
       template = existing.template
       sendTimedNotes = existing.sendTimedNotes
       timedNoteTemplate = existing.timedNoteTemplate
+      sendBloodPressure = existing.sendBloodPressure
+      bloodPressureTemplate = existing.bloodPressureTemplate
       isHyperlinked = existing.isHyperlinked
       isEnabled = existing.isEnabled
       sortOrder = existing.sortOrder
@@ -98,6 +102,8 @@ constructor(
               sortOrder = sortOrder,
               sendTimedNotes = sendTimedNotes,
               timedNoteTemplate = timedNoteTemplate,
+              sendBloodPressure = sendBloodPressure,
+              bloodPressureTemplate = bloodPressureTemplate,
           )
       webhookRepository.upsert(webhook)
       userPreferences.saveWebhookUseFreakQuery(useFreakQuery)

@@ -158,6 +158,26 @@ private fun WebhookEditorBody(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
+    SwitchRow("Send blood pressure readings", viewModel.sendBloodPressure) {
+      viewModel.sendBloodPressure = it
+    }
+    if (viewModel.sendBloodPressure) {
+      OutlinedTextField(
+          value = viewModel.bloodPressureTemplate,
+          onValueChange = { viewModel.bloodPressureTemplate = it },
+          label = { Text("Blood pressure template (leave blank for default)") },
+          placeholder = { Text(WebhookService.DEFAULT_BLOOD_PRESSURE_TEMPLATE) },
+          modifier = Modifier.fillMaxWidth(),
+          minLines = 2,
+      )
+      Text(
+          "Placeholders: {user}, {systolic}, {diastolic}, {experience}, {time}. " +
+              "Square-bracketed blocks are removed when their placeholder is empty. " +
+              "FreakQuery tags are also supported.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
     SwitchRow("Link substances to Anodyne wiki", viewModel.isHyperlinked) {
       viewModel.isHyperlinked = it
     }

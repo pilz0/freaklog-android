@@ -45,9 +45,11 @@ import foo.pilz.freaklog.data.room.experiences.entities.SubstanceCompanion
 import foo.pilz.freaklog.data.room.experiences.entities.TimedNote
 import foo.pilz.freaklog.data.room.reminders.ReminderDao
 import foo.pilz.freaklog.data.room.reminders.entities.Reminder
+import foo.pilz.freaklog.data.room.webhooks.BloodPressureWebhookMessageDao
 import foo.pilz.freaklog.data.room.webhooks.IngestionWebhookMessageDao
 import foo.pilz.freaklog.data.room.webhooks.TimedNoteWebhookMessageDao
 import foo.pilz.freaklog.data.room.webhooks.WebhookDao
+import foo.pilz.freaklog.data.room.webhooks.entities.BloodPressureWebhookMessage
 import foo.pilz.freaklog.data.room.webhooks.entities.IngestionWebhookMessage
 import foo.pilz.freaklog.data.room.webhooks.entities.TimedNoteWebhookMessage
 import foo.pilz.freaklog.data.room.webhooks.entities.Webhook
@@ -58,7 +60,7 @@ import foo.pilz.freaklog.data.room.webhooks.entities.Webhook
     AdministrationRouteConverter::class,
 )
 @Database(
-    version = 34,
+    version = 35,
     entities =
         [
             Experience::class,
@@ -75,6 +77,7 @@ import foo.pilz.freaklog.data.room.webhooks.entities.Webhook
             Webhook::class,
             IngestionWebhookMessage::class,
             TimedNoteWebhookMessage::class,
+            BloodPressureWebhookMessage::class,
             IngestionChangeLog::class,
             foo.pilz.freaklog.data.room.experiences.entities.IntakeLimit::class,
             foo.pilz.freaklog.data.room.experiences.entities.CustomRoa::class,
@@ -120,6 +123,7 @@ import foo.pilz.freaklog.data.room.webhooks.entities.Webhook
             AutoMigration(from = 31, to = 32, spec = AppDatabase.DropCustomFormulations::class),
             AutoMigration(from = 32, to = 33),
             AutoMigration(from = 33, to = 34),
+            AutoMigration(from = 34, to = 35),
         ],
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -136,6 +140,8 @@ abstract class AppDatabase : RoomDatabase() {
   abstract fun ingestionWebhookMessageDao(): IngestionWebhookMessageDao
 
   abstract fun timedNoteWebhookMessageDao(): TimedNoteWebhookMessageDao
+
+  abstract fun bloodPressureWebhookMessageDao(): BloodPressureWebhookMessageDao
 
   /**
    * Legacy reminders (schema ≤ 16) only had interval-based scheduling. The v17 schema adds a
@@ -202,7 +208,7 @@ abstract class AppDatabase : RoomDatabase() {
      * The current schema version. Kept in sync with the `version = ` field on the `@Database`
      * annotation above. Exposed for migration tests so they don't have to hard-code the value.
      */
-    const val LATEST_SCHEMA_VERSION: Int = 34
+    const val LATEST_SCHEMA_VERSION: Int = 35
 
     /**
      * Installs change-log triggers on the Ingestion table. Called from both [MIGRATION_21_22]

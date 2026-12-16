@@ -59,6 +59,17 @@ data class TimedNoteWebhookRequest(
     val substanceInfoUrl: String = AnodyneInstance.baseUrl + "/substance/",
 )
 
+data class BloodPressureWebhookRequest(
+    val user: String,
+    val systolic: Double,
+    val diastolic: Double,
+    val experienceTitle: String? = null,
+    val time: String? = null,
+    val template: String = WebhookService.DEFAULT_BLOOD_PRESSURE_TEMPLATE,
+    val isHyperlinked: Boolean = false,
+    val substanceInfoUrl: String = AnodyneInstance.baseUrl + "/substance/",
+)
+
 /** Minimal logger seam so unit tests can avoid the Android framework. */
 internal fun interface WebhookLogger {
   fun warn(tag: String, message: String)
@@ -112,6 +123,8 @@ internal constructor(
     const val DEFAULT_TEMPLATE =
         "{user}: [{dose} {units} ]{substance}[{formulation}] via {route}[ at {site}][\n> {note}]"
     const val DEFAULT_TIMED_NOTE_TEMPLATE = "{user}[ ({experience})][ at {time}]:\n> {note}"
+    const val DEFAULT_BLOOD_PRESSURE_TEMPLATE =
+        "{user}[ ({experience})][ at {time}]: {systolic}/{diastolic} mmHg"
     private const val MAX_RETRIES = 3
     private val TEMPLATE_BRACKET_REGEX = Regex("\\[([^\\[\\]]+)\\]")
     private val PLACEHOLDER_REGEX = Regex("\\{([a-zA-Z]+)\\}")
@@ -213,6 +226,33 @@ internal constructor(
       request: TimedNoteWebhookRequest,
   ): WebhookResult {
     val payload = buildTimedNotePayload(request)
+    return sendPayloadWithRetry(
+        url = url,
+        payload = payload,
+        isEdit = true,
+        messageId = messageId,
+    )
+  }
+
+  suspend fun sendBloodPressureWebhook(
+      url: String,
+      request: BloodPressureWebhookRequest,
+  ): WebhookResult {
+    val payload = buildBloodPressurePayload(request)
+    return sendPayloadWithRetry(
+        url = url,
+        payload = payload,
+        isEdit = false,
+        messageId = null,
+    )
+  }
+
+  suspend fun editBloodPressureWebhook(
+      url: String,
+      messageId: String,
+      request: BloodPressureWebhookRequest,
+  ): WebhookResult {
+    val payload = buildBloodPressurePayload(request)
     return sendPayloadWithRetry(
         url = url,
         payload = payload,
@@ -327,19 +367,37 @@ internal constructor(
     return buildJsonObject { put("content", finalContent) }
   }
 
+  private suspend fun buildBloodPressurePayload(request: BloodPressureWebhookRequest): JsonObject {
+    val values =
+        mapOf(
+            "user" to request.user,
+            "systolic" to formatNumericValue(request.systolic),
+            "diastolic" to formatNumericValue(request.diastolic),
+            "experience" to (request.experienceTitle ?: ""),
+            "time" to (request.time ?: ""),
+        )
+    val finalContent =
+        renderWebhookTemplate(
+            template = request.template,
+            values = values,
+            isHyperlinked = request.isHyperlinked,
+            substanceInfoUrl = request.substanceInfoUrl,
+            substance = "",
+        )
+    return buildJsonObject { put("content", finalContent) }
+  }
+
+  private fun formatNumericValue(value: Double): String =
+      if (value.isFinite() && value % 1.0 == 0.0 && value <= Long.MAX_VALUE.toDouble()) {
+        value.toLong().toString()
+      } else {
+        value.toString()
+      }
+
   private suspend fun buildWebhookPayload(request: WebhookDeliveryRequest): JsonObject {
     val (doseString, unitString) =
         if (request.dose != null && request.dose >= 0) {
-          val formattedDose =
-              if (
-                  request.dose.isFinite() &&
-                      request.dose % 1.0 == 0.0 &&
-                      request.dose <= Long.MAX_VALUE.toDouble()
-              ) {
-                request.dose.toLong().toString()
-              } else {
-                request.dose.toString()
-              }
+          val formattedDose = formatNumericValue(request.dose)
           val formatted = if (request.isEstimate) "~$formattedDose" else formattedDose
           formatted to (request.units ?: "")
         } else {

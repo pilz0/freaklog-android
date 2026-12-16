@@ -41,6 +41,12 @@ interface WebhookDao {
   )
   suspend fun getEnabledForTimedNotes(): List<Webhook>
 
+  @Query(
+      "SELECT * FROM webhook WHERE isEnabled = 1 AND sendBloodPressure = 1 " +
+          "ORDER BY sortOrder ASC, id ASC"
+  )
+  suspend fun getEnabledForBloodPressure(): List<Webhook>
+
   @Query("SELECT * FROM webhook WHERE id = :id") suspend fun getById(id: Int): Webhook?
 
   @Query("SELECT COUNT(*) FROM webhook") suspend fun count(): Int
@@ -57,11 +63,15 @@ interface WebhookDao {
   @Query("DELETE FROM timed_note_webhook_message WHERE webhookId = :webhookId")
   suspend fun invalidateTimedNoteMessages(webhookId: Int)
 
+  @Query("DELETE FROM blood_pressure_webhook_message WHERE webhookId = :webhookId")
+  suspend fun invalidateBloodPressureMessages(webhookId: Int)
+
   @Transaction
   suspend fun update(webhook: Webhook) {
     if (getById(webhook.id)?.url != webhook.url) {
       invalidateMessages(webhook.id)
       invalidateTimedNoteMessages(webhook.id)
+      invalidateBloodPressureMessages(webhook.id)
     }
     updateRow(webhook)
   }
@@ -71,6 +81,7 @@ interface WebhookDao {
     if (getById(webhook.id)?.url != webhook.url) {
       invalidateMessages(webhook.id)
       invalidateTimedNoteMessages(webhook.id)
+      invalidateBloodPressureMessages(webhook.id)
     }
     return upsertRow(webhook)
   }

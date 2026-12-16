@@ -32,6 +32,8 @@ class WebhookRepository @Inject constructor(private val webhookDao: WebhookDao) 
 
   suspend fun getEnabledForTimedNotes(): List<Webhook> = webhookDao.getEnabledForTimedNotes()
 
+  suspend fun getEnabledForBloodPressure(): List<Webhook> = webhookDao.getEnabledForBloodPressure()
+
   suspend fun getById(id: Int): Webhook? = webhookDao.getById(id)
 
   suspend fun count(): Int = webhookDao.count()

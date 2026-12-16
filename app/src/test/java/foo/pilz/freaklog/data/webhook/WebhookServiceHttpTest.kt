@@ -1260,4 +1260,61 @@ class WebhookServiceHttpTest {
         JSONObject(takeRequest().body.readUtf8()).getString("content"),
     )
   }
+
+  @Test
+  fun sendBloodPressureWebhook_postsFormattedReadingAndReturnsMessageId() = runBlocking {
+    enqueue(200, """{"id":"bp-42"}""")
+
+    val result =
+        service.sendBloodPressureWebhook(
+            url = baseUrl,
+            request =
+                BloodPressureWebhookRequest(
+                    user = "Alice",
+                    systolic = 124.0,
+                    diastolic = 82.5,
+                    experienceTitle = "Lake Trip",
+                    time = "15:10",
+                ),
+        )
+
+    assertTrue(result.success)
+    assertEquals("bp-42", result.messageId)
+    val req = takeRequest()
+    assertEquals("POST", req.method)
+    assertEquals("/webhooks/abc/token?wait=true", req.path)
+    assertEquals(
+        "Alice (Lake Trip) at 15:10: 124/82.5 mmHg",
+        JSONObject(req.body.readUtf8()).getString("content"),
+    )
+  }
+
+  @Test
+  fun editBloodPressureWebhook_issuesPatchWithRenderedContent() = runBlocking {
+    enqueue(200, """{"id":"bp-42"}""")
+
+    val result =
+        service.editBloodPressureWebhook(
+            url = baseUrl,
+            messageId = "bp-42",
+            request =
+                BloodPressureWebhookRequest(
+                    user = "Alice",
+                    systolic = 130.0,
+                    diastolic = 85.0,
+                    experienceTitle = null,
+                    time = "16:00",
+                ),
+        )
+
+    assertTrue(result.success)
+    assertNull(result.messageId)
+    val req = takeRequest()
+    assertEquals("PATCH", req.method)
+    assertEquals("/webhooks/abc/token/messages/bp-42", req.path)
+    assertEquals(
+        "Alice at 16:00: 130/85 mmHg",
+        JSONObject(req.body.readUtf8()).getString("content"),
+    )
+  }
 }

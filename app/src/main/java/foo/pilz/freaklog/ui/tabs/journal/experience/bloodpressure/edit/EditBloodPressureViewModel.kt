@@ -15,6 +15,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import foo.pilz.freaklog.data.webhook.BloodPressureWebhookReading
+import foo.pilz.freaklog.data.webhook.BloodPressureWebhookSender
+import foo.pilz.freaklog.di.ApplicationScope
 import foo.pilz.freaklog.ui.main.navigation.graphs.EditBloodPressureRoute
 import foo.pilz.freaklog.ui.tabs.journal.experience.bloodpressure.bloodPressureFieldErrors
 import foo.pilz.freaklog.ui.tabs.journal.experience.bloodpressure.isBloodPressureInputValid
@@ -24,6 +27,7 @@ import foo.pilz.freaklog.ui.utils.getLocalDateTime
 import java.time.LocalDateTime
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -31,12 +35,31 @@ import kotlinx.coroutines.withContext
 
 @HiltViewModel
 class EditBloodPressureViewModel
-@Inject
-constructor(
+internal constructor(
     @ApplicationContext private val context: Context,
+    private val bloodPressureWebhookSender: BloodPressureWebhookSender,
+    @ApplicationScope private val externalScope: CoroutineScope,
     state: SavedStateHandle,
+    private val clientProvider: (Context) -> HealthConnectClient,
 ) : ViewModel() {
-  private val recordId = state.toRoute<EditBloodPressureRoute>().recordId
+
+  @Inject
+  constructor(
+      @ApplicationContext context: Context,
+      bloodPressureWebhookSender: BloodPressureWebhookSender,
+      @ApplicationScope externalScope: CoroutineScope,
+      state: SavedStateHandle,
+  ) : this(
+      context = context,
+      bloodPressureWebhookSender = bloodPressureWebhookSender,
+      externalScope = externalScope,
+      state = state,
+      clientProvider = HealthConnectClient::getOrCreate,
+  )
+
+  private val route = state.toRoute<EditBloodPressureRoute>()
+  private val recordId = route.recordId
+  private val experienceId = route.experienceId
 
   var systolic by mutableStateOf("")
   var diastolic by mutableStateOf("")
@@ -54,7 +77,7 @@ constructor(
   init {
     viewModelScope.launch {
       try {
-        val client = HealthConnectClient.getOrCreate(context)
+        val client = clientProvider(context)
         val record = client.readRecord(BloodPressureRecord::class, recordId).record
         metadata = record.metadata
         systolic = record.systolic.inMillimetersOfMercury.toPreservedString()
@@ -105,8 +128,19 @@ constructor(
         )
     viewModelScope.launch {
       try {
-        val client = HealthConnectClient.getOrCreate(context)
+        val client = clientProvider(context)
         client.updateRecords(listOf(record))
+        externalScope.launch {
+          bloodPressureWebhookSender.edit(
+              BloodPressureWebhookReading(
+                  recordId = recordId,
+                  experienceId = experienceId,
+                  time = record.time,
+                  systolic = systolicValue,
+                  diastolic = diastolicValue,
+              )
+          )
+        }
         withContext(Dispatchers.Main) { onDone() }
       } catch (ce: CancellationException) {
         throw ce
@@ -128,8 +162,9 @@ constructor(
     isBusy = true
     viewModelScope.launch {
       try {
-        val client = HealthConnectClient.getOrCreate(context)
+        val client = clientProvider(context)
         client.deleteRecords(BloodPressureRecord::class, listOf(recordId), emptyList())
+        bloodPressureWebhookSender.deleteMessages(recordId)
         withContext(Dispatchers.Main) { onDone() }
       } catch (ce: CancellationException) {
         throw ce

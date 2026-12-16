@@ -214,6 +214,31 @@ class ExportRoundTripTest {
     val legacyRestored = webhookRepo.getAll().single()
     assertThat(legacyRestored.sendTimedNotes).isEqualTo(true)
     assertThat(legacyRestored.timedNoteTemplate).isEqualTo("")
+    assertThat(legacyRestored.sendBloodPressure).isEqualTo(false)
+    assertThat(legacyRestored.bloodPressureTemplate).isEqualTo("")
+  }
+
+  @Test
+  fun webhookBloodPressureSettingsSurviveRoundTripAndDefaultToOptInDisabled() = runTest {
+    val webhookRepo = WebhookRepository(db.webhookDao())
+    webhookRepo.insert(
+        Webhook(
+            name = "Friends",
+            url = "https://discord.com/api/webhooks/123/secret",
+            displayName = "Alice",
+            isEnabled = true,
+            sendBloodPressure = true,
+            bloodPressureTemplate = "{user}: {systolic}/{diastolic}",
+        )
+    )
+
+    val json = buildJournalExportJson(repository, webhookRepo)
+    repository.deleteEverything()
+    repository.replaceEverything(lenientJson.decodeFromString(json))
+
+    val restored = webhookRepo.getAll().single()
+    assertThat(restored.sendBloodPressure).isEqualTo(true)
+    assertThat(restored.bloodPressureTemplate).isEqualTo("{user}: {systolic}/{diastolic}")
   }
 
   @Test

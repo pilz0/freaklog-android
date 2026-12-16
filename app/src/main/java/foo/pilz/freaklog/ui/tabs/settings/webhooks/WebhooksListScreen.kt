@@ -87,7 +87,7 @@ fun WebhooksListScreen(
         EmptyScreenDisclaimer(
             title = "No webhooks yet",
             description =
-                "Add a Discord webhook to post new ingestions and timed notes to a channel",
+                "Add a Discord webhook to post new ingestions, timed notes, and blood pressure readings to a channel",
             icon = Icons.Outlined.Webhook,
         )
       }

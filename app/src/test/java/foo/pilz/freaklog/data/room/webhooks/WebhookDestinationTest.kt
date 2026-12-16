@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import foo.pilz.freaklog.data.room.AppDatabase
 import foo.pilz.freaklog.data.room.experiences.entities.AdaptiveColor
 import foo.pilz.freaklog.data.room.experiences.entities.TimedNote
+import foo.pilz.freaklog.data.room.webhooks.entities.BloodPressureWebhookMessage
 import foo.pilz.freaklog.data.room.webhooks.entities.IngestionWebhookMessage
 import foo.pilz.freaklog.data.room.webhooks.entities.TimedNoteWebhookMessage
 import foo.pilz.freaklog.data.room.webhooks.entities.Webhook
@@ -97,6 +98,47 @@ class WebhookDestinationTest {
       dao.upsert(saved)
       assertTrue(links.getByIngestion(ingestion).isEmpty())
       assertTrue(noteLinks.getByTimedNote(timedNote).isEmpty())
+    } finally {
+      db.close()
+    }
+  }
+
+  @Test
+  fun changingDestinationUnlinksBloodPressureMessageIdsButEditingLabelKeepsThem() = runTest {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val db =
+        Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+    try {
+      val dao = db.webhookDao()
+      val first = Webhook(name = "first", url = "https://example.com/webhooks/1/old")
+      val id = dao.insert(first).toInt()
+      val saved = first.copy(id = id)
+      val bpLinks = db.bloodPressureWebhookMessageDao()
+      bpLinks.insert(
+          BloodPressureWebhookMessage(
+              recordId = "bp-record-1",
+              webhookId = id,
+              messageId = "private-bp-message",
+          )
+      )
+      dao.update(saved.copy(name = "new label"))
+      assertEquals(1, bpLinks.getByRecord("bp-record-1").size)
+      val capturedBp = bpLinks.getByRecord("bp-record-1").single()
+      dao.update(saved.copy(url = "https://example.com/webhooks/2/new"))
+      assertTrue(bpLinks.getByRecord("bp-record-1").isEmpty())
+      assertFalse(bpLinks.isCurrentDestination(capturedBp.id, capturedBp.messageId, saved.url))
+      assertNull(bpLinks.insertForDestination(capturedBp.copy(id = 0), saved.url))
+      bpLinks.insert(
+          BloodPressureWebhookMessage(
+              recordId = "bp-record-1",
+              webhookId = id,
+              messageId = "second-bp-message",
+          )
+      )
+      dao.upsert(saved)
+      assertTrue(bpLinks.getByRecord("bp-record-1").isEmpty())
     } finally {
       db.close()
     }

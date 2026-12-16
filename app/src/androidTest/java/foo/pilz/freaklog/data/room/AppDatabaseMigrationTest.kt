@@ -365,6 +365,35 @@ class AppDatabaseMigrationTest {
         }
   }
 
+  @Test
+  fun migrate_v34_to_v35_adds_blood_pressure_webhook_columns_and_message_table() {
+    helper.createDatabase(TEST_DB, 34).use { db ->
+      db.execSQL(
+          "INSERT INTO webhook (id, name, url, displayName, template, isHyperlinked, isEnabled, sortOrder)" +
+              " VALUES (1, 'Friends', 'https://discord.com/api/webhooks/1/a', 'Alice', '', 1, 1, 0)"
+      )
+    }
+    helper
+        .runMigrationsAndValidate(
+            TEST_DB,
+            AppDatabase.LATEST_SCHEMA_VERSION,
+            /* validateDroppedTables = */ true,
+            AppDatabase.MIGRATION_21_22,
+        )
+        .use { db ->
+          db.query("SELECT sendBloodPressure, bloodPressureTemplate FROM webhook WHERE id = 1")
+              .use { cursor ->
+                check(cursor.moveToFirst())
+                assertEquals(0, cursor.getInt(0))
+                assertEquals("", cursor.getString(1))
+              }
+          db.query(
+                  "SELECT name FROM sqlite_master WHERE type='table' AND name='blood_pressure_webhook_message'"
+              )
+              .use { cursor -> check(cursor.moveToFirst()) }
+        }
+  }
+
   companion object {
     private const val TEST_DB = "migration-test.db"
 
@@ -408,6 +437,7 @@ class AppDatabaseMigrationTest {
             31 to 32,
             32 to 33,
             33 to 34,
+            34 to 35,
         )
   }
 }

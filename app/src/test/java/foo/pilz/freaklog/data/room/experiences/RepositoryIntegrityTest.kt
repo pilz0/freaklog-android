@@ -19,6 +19,7 @@ import foo.pilz.freaklog.data.room.experiences.entities.CustomSubstance
 import foo.pilz.freaklog.data.room.experiences.entities.SubstanceCompanion
 import foo.pilz.freaklog.data.room.experiences.entities.TimedNote
 import foo.pilz.freaklog.data.room.reminders.entities.Reminder
+import foo.pilz.freaklog.data.room.webhooks.entities.BloodPressureWebhookMessage
 import foo.pilz.freaklog.data.room.webhooks.entities.IngestionWebhookMessage
 import foo.pilz.freaklog.data.room.webhooks.entities.TimedNoteWebhookMessage
 import foo.pilz.freaklog.data.substances.AdministrationRoute
@@ -226,6 +227,14 @@ class RepositoryIntegrityTest {
                 messageId = "note-message",
             )
         )
+    db.bloodPressureWebhookMessageDao()
+        .insert(
+            BloodPressureWebhookMessage(
+                recordId = "bp-record-1",
+                webhookId = webhookId,
+                messageId = "bp-message",
+            )
+        )
   }
 
   private suspend fun assertSeedJournal() {
@@ -238,6 +247,7 @@ class RepositoryIntegrityTest {
             "webhook",
             "ingestion_webhook_message",
             "timed_note_webhook_message",
+            "blood_pressure_webhook_message",
         )
         .forEach { assertRowCount(it, 1) }
   }

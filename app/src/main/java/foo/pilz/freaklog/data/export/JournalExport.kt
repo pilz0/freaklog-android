@@ -88,6 +88,8 @@ data class WebhookSerializable(
     val sortOrder: Int = 0,
     val sendTimedNotes: Boolean = true,
     val timedNoteTemplate: String = "",
+    val sendBloodPressure: Boolean = false,
+    val bloodPressureTemplate: String = "",
 ) {
   companion object {
     /**
@@ -138,6 +140,8 @@ data class WebhookSerializable(
             sortOrder = webhook.sortOrder,
             sendTimedNotes = webhook.sendTimedNotes,
             timedNoteTemplate = webhook.timedNoteTemplate,
+            sendBloodPressure = webhook.sendBloodPressure,
+            bloodPressureTemplate = webhook.bloodPressureTemplate,
         )
   }
 
@@ -154,6 +158,8 @@ data class WebhookSerializable(
           sortOrder = sortOrder,
           sendTimedNotes = sendTimedNotes,
           timedNoteTemplate = timedNoteTemplate,
+          sendBloodPressure = sendBloodPressure,
+          bloodPressureTemplate = bloodPressureTemplate,
       )
 }
 

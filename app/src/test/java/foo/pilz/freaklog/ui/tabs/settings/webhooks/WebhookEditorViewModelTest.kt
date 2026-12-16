@@ -65,11 +65,15 @@ class WebhookEditorViewModelTest {
           advanceUntilIdle()
           assertTrue(vm.sendTimedNotes)
           assertEquals("", vm.timedNoteTemplate)
+          assertFalse(vm.sendBloodPressure)
+          assertEquals("", vm.bloodPressureTemplate)
 
           vm.name = "Friends"
           vm.url = "https://discord.com/api/webhooks/1/a"
           vm.sendTimedNotes = false
           vm.timedNoteTemplate = "[{time}] {note}"
+          vm.sendBloodPressure = true
+          vm.bloodPressureTemplate = "{user}: {systolic}/{diastolic}"
           var saved = false
           vm.save { saved = true }
           advanceUntilIdle()
@@ -80,7 +84,9 @@ class WebhookEditorViewModelTest {
                 match {
                   it.name == "Friends" &&
                       !it.sendTimedNotes &&
-                      it.timedNoteTemplate == "[{time}] {note}"
+                      it.timedNoteTemplate == "[{time}] {note}" &&
+                      it.sendBloodPressure &&
+                      it.bloodPressureTemplate == "{user}: {systolic}/{diastolic}"
                 }
             )
           }
@@ -100,6 +106,8 @@ class WebhookEditorViewModelTest {
                 displayName = "Alice",
                 sendTimedNotes = false,
                 timedNoteTemplate = "{user}: {note}",
+                sendBloodPressure = true,
+                bloodPressureTemplate = "{systolic}/{diastolic}",
             )
 
         val vm =
@@ -112,15 +120,22 @@ class WebhookEditorViewModelTest {
           advanceUntilIdle()
           assertFalse(vm.sendTimedNotes)
           assertEquals("{user}: {note}", vm.timedNoteTemplate)
+          assertTrue(vm.sendBloodPressure)
+          assertEquals("{systolic}/{diastolic}", vm.bloodPressureTemplate)
 
           vm.sendTimedNotes = true
+          vm.sendBloodPressure = false
           vm.save {}
           advanceUntilIdle()
 
           coVerify(exactly = 1) {
             webhookRepository.upsert(
                 match {
-                  it.id == 7 && it.sendTimedNotes && it.timedNoteTemplate == "{user}: {note}"
+                  it.id == 7 &&
+                      it.sendTimedNotes &&
+                      it.timedNoteTemplate == "{user}: {note}" &&
+                      !it.sendBloodPressure &&
+                      it.bloodPressureTemplate == "{systolic}/{diastolic}"
                 }
             )
           }

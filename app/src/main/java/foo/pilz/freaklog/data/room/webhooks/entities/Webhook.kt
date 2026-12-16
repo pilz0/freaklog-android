@@ -47,4 +47,14 @@ data class Webhook(
      * [foo.pilz.freaklog.data.webhook.WebhookService.DEFAULT_TIMED_NOTE_TEMPLATE] is used.
      */
     @ColumnInfo(defaultValue = "") val timedNoteTemplate: String = "",
+    /**
+     * When true, blood pressure measurements logged/edited/deleted are sent to this webhook. Opt-in
+     * (disabled by default for both existing and new webhooks).
+     */
+    @ColumnInfo(defaultValue = "0") val sendBloodPressure: Boolean = false,
+    /**
+     * Per-webhook template for blood pressure messages. When blank,
+     * [foo.pilz.freaklog.data.webhook.WebhookService.DEFAULT_BLOOD_PRESSURE_TEMPLATE] is used.
+     */
+    @ColumnInfo(defaultValue = "") val bloodPressureTemplate: String = "",
 )

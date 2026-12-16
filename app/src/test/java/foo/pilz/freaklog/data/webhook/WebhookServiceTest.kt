@@ -373,4 +373,36 @@ class WebhookServiceTest {
         )
     assertEquals("Alice ({note}) at 14:30:\n> {user}[{experience}]", result)
   }
+
+  @Test
+  fun testProcessTemplate_bloodPressureDefaultAllValuesPresent() {
+    val result =
+        webhookService.processTemplate(
+            WebhookService.DEFAULT_BLOOD_PRESSURE_TEMPLATE,
+            mapOf(
+                "user" to "Alice",
+                "experience" to "Forest Walk",
+                "time" to "14:30",
+                "systolic" to "122",
+                "diastolic" to "78",
+            ),
+        )
+    assertEquals("Alice (Forest Walk) at 14:30: 122/78 mmHg", result)
+  }
+
+  @Test
+  fun testProcessTemplate_bloodPressureDefaultMissingExperienceAndTime() {
+    val result =
+        webhookService.processTemplate(
+            WebhookService.DEFAULT_BLOOD_PRESSURE_TEMPLATE,
+            mapOf(
+                "user" to "Alice",
+                "experience" to "",
+                "time" to "",
+                "systolic" to "118",
+                "diastolic" to "74",
+            ),
+        )
+    assertEquals("Alice: 118/74 mmHg", result)
+  }
 }
