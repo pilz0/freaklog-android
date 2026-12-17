@@ -48,6 +48,11 @@ object AiToolLabels {
             "Checked what is still active (last ${arg("hours_back") ?: "24"} h)"
         "search_anodyne_wiki" -> "Searched anodyne.wiki for “${arg("query").orEmpty()}”"
         "lookup_anodyne_wiki" -> "Read anodyne.wiki on ${arg("substance").orEmpty()}"
+        "lookup_anodyne_user_page" -> {
+          val target = arg("username")?.let { "anodyne.wiki/user/$it" } ?: "your AnodyneWiki page"
+          val sub = arg("substance")?.let { " ($it)" }.orEmpty()
+          "Read $target$sub"
+        }
         "web_search" -> "Searched the web for “${arg("query").orEmpty()}”"
         "fetch_webpage" -> "Read ${hostOrRaw(arg("url").orEmpty())}"
         "get_vitals" ->
@@ -59,7 +64,8 @@ object AiToolLabels {
   fun progress(name: String): String =
       when (name) {
         "search_anodyne_wiki",
-        "lookup_anodyne_wiki" -> "Asking anodyne.wiki…"
+        "lookup_anodyne_wiki",
+        "lookup_anodyne_user_page" -> "Asking anodyne.wiki…"
         "web_search" -> "Searching the web…"
         "fetch_webpage" -> "Reading webpage…"
         "get_vitals" -> "Reading your vitals…"
@@ -118,6 +124,8 @@ object AiToolLabels {
           "$active probably still active"
         }
         "search_anodyne_wiki" -> "${result.optJSONArray("matches")?.length() ?: 0} matches"
+        "lookup_anodyne_user_page" ->
+            "${result.optString("username", "user")} (${result.optInt("total_substances")} substances)"
         "web_search" -> "${result.optJSONArray("results")?.length() ?: 0} results"
         "fetch_webpage" -> result.optString("title").ifBlank { "page loaded" }.take(60)
         "get_vitals" -> summariseVitals(result)

@@ -141,6 +141,7 @@ class AiChatbotRepositoryPreferenceTest {
     val (preferences, store, repository) = setUp()
     preferences.saveAiAssistantEnabled(true)
     preferences.saveAiCustomInstructions("Prefer bullet points. User weighs 70kg.")
+    preferences.saveAnodyneUsername("0xea")
     val customProfile = gemini().copy(temperature = 0.4, maxOutputTokens = 4096)
     store.save(customProfile, apiKey = "fake-key")
 

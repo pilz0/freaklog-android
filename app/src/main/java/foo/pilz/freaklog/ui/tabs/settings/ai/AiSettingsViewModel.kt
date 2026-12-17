@@ -68,6 +68,13 @@ constructor(
           true,
       )
 
+  val anodyneUsername: StateFlow<String> =
+      userPreferences.anodyneUsernameFlow.stateIn(
+          viewModelScope,
+          SharingStarted.WhileSubscribed(5000),
+          "",
+      )
+
   val isWebEnabled: StateFlow<Boolean> =
       webSettings.isEnabledFlow.stateIn(
           viewModelScope,

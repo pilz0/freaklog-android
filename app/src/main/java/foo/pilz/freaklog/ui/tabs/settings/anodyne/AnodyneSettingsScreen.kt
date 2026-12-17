@@ -54,15 +54,13 @@ fun AnodyneSettingsScreen(
     navigateToBrowse: () -> Unit,
     viewModel: AnodyneSettingsViewModel = hiltViewModel(),
 ) {
-  val isAutoLoad by viewModel.isAutoLoadEnabled.collectAsStateWithLifecycle()
   val configuredUrl by viewModel.configuredBaseUrl.collectAsStateWithLifecycle()
-  val draftUrl by viewModel.draftUrl.collectAsStateWithLifecycle()
-  val isValid by viewModel.isDraftValid.collectAsStateWithLifecycle()
-  val cacheSize by viewModel.cacheSizeBytes.collectAsStateWithLifecycle()
-
-  val context = LocalContext.current
+  val formattedSize =
+      Formatter.formatFileSize(
+          LocalContext.current,
+          viewModel.cacheSizeBytes.collectAsStateWithLifecycle().value,
+      )
   val uriHandler = LocalUriHandler.current
-  val formattedSize = Formatter.formatFileSize(context, cacheSize)
 
   Scaffold(
       topBar = {
@@ -76,49 +74,92 @@ fun AnodyneSettingsScreen(
         )
       },
   ) { padding ->
-    Column(
-        modifier =
-            Modifier.padding(padding)
-                .padding(horizontal = horizontalPadding)
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
-    ) {
-      AutoLoadCard(
-          isAutoLoad = isAutoLoad,
-          onAutoLoadChanged = viewModel::onAutoLoadChanged,
-      )
+    AnodyneSettingsContent(
+        padding = padding,
+        viewModel = viewModel,
+        configuredUrl = configuredUrl,
+        formattedSize = formattedSize,
+        navigateToBrowse = navigateToBrowse,
+        onOpenWebsite = { uriHandler.openUri(configuredUrl) },
+        onOpenUserPage = { username ->
+          uriHandler.openUri(AnodyneRepository.userPageUrl(configuredUrl, username))
+        },
+    )
+  }
+}
 
-      InstanceUrlCard(
-          draftUrl = draftUrl,
-          configuredUrl = configuredUrl,
-          isValid = isValid,
-          onDraftUrlChange = viewModel::onDraftUrlChange,
-          onSaveUrl = viewModel::applyDraftUrl,
-          onResetToDefault = viewModel::resetToDefaultUrl,
-      )
+@Suppress("LongParameterList")
+@Composable
+private fun AnodyneSettingsContent(
+    padding: androidx.compose.foundation.layout.PaddingValues,
+    viewModel: AnodyneSettingsViewModel,
+    configuredUrl: String,
+    formattedSize: String,
+    navigateToBrowse: () -> Unit,
+    onOpenWebsite: () -> Unit,
+    onOpenUserPage: (String) -> Unit,
+) {
+  val isAutoLoad by viewModel.isAutoLoadEnabled.collectAsStateWithLifecycle()
+  val draftUrl by viewModel.draftUrl.collectAsStateWithLifecycle()
+  val isValid by viewModel.isDraftValid.collectAsStateWithLifecycle()
+  val configuredUsername by viewModel.configuredUsername.collectAsStateWithLifecycle()
+  val draftUsername by viewModel.draftUsername.collectAsStateWithLifecycle()
+  val isUsernameValid by viewModel.isUsernameDraftValid.collectAsStateWithLifecycle()
+  val cacheSize by viewModel.cacheSizeBytes.collectAsStateWithLifecycle()
 
-      DownloadedDataCard(
-          formattedSize = formattedSize,
-          cacheSize = cacheSize,
-          onClearCache = viewModel::clearCache,
-      )
+  Column(
+      modifier =
+          Modifier.padding(padding)
+              .padding(horizontal = horizontalPadding)
+              .fillMaxSize()
+              .verticalScroll(rememberScrollState()),
+  ) {
+    AutoLoadCard(
+        isAutoLoad = isAutoLoad,
+        onAutoLoadChanged = viewModel::onAutoLoadChanged,
+    )
 
-      NavigationActionsCard(
-          navigateToBrowse = navigateToBrowse,
-          onOpenWebsite = { uriHandler.openUri(configuredUrl) },
-      )
+    InstanceUrlCard(
+        draftUrl = draftUrl,
+        configuredUrl = configuredUrl,
+        isValid = isValid,
+        onDraftUrlChange = viewModel::onDraftUrlChange,
+        onSaveUrl = viewModel::applyDraftUrl,
+        onResetToDefault = viewModel::resetToDefaultUrl,
+    )
 
-      Spacer(Modifier.height(8.dp))
-      Text(
-          text =
-              "AnodyneWiki is a meta-wiki that aggregates substance data from many sources. " +
-                  "Its content is in the public domain unless noted otherwise. " +
-                  "Dose tiers are statistically derived from logged doses (DBI-IGS) and are not recommendations.",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
-      )
-    }
+    UserPageCard(
+        draftUsername = draftUsername,
+        configuredUsername = configuredUsername,
+        configuredUrl = configuredUrl,
+        isValid = isUsernameValid,
+        onDraftUsernameChange = viewModel::onDraftUsernameChange,
+        onSaveUsername = viewModel::applyDraftUsername,
+        onClearUsername = viewModel::clearUsername,
+        onOpenUserPage = { onOpenUserPage(configuredUsername) },
+    )
+
+    DownloadedDataCard(
+        formattedSize = formattedSize,
+        cacheSize = cacheSize,
+        onClearCache = viewModel::clearCache,
+    )
+
+    NavigationActionsCard(
+        navigateToBrowse = navigateToBrowse,
+        onOpenWebsite = onOpenWebsite,
+    )
+
+    Spacer(Modifier.height(8.dp))
+    Text(
+        text =
+            "AnodyneWiki is a meta-wiki that aggregates substance data from many sources. " +
+                "Its content is in the public domain unless noted otherwise. " +
+                "Dose tiers are statistically derived from logged doses (DBI-IGS) and are not recommendations.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+    )
   }
 }
 
@@ -215,6 +256,67 @@ private fun InstanceUrlCard(
           TextButton(onClick = onResetToDefault) {
             Text("Use anodyne.wiki")
           }
+        }
+      }
+    }
+  }
+}
+
+@Suppress("LongParameterList")
+@Composable
+private fun UserPageCard(
+    draftUsername: String,
+    configuredUsername: String,
+    configuredUrl: String,
+    isValid: Boolean,
+    onDraftUsernameChange: (String) -> Unit,
+    onSaveUsername: () -> Unit,
+    onClearUsername: () -> Unit,
+    onOpenUserPage: () -> Unit,
+) {
+  val hasUnsavedChanges = draftUsername.trim() != configuredUsername
+  val previewUser = AnodyneRepository.normalizeUsername(draftUsername)
+  ElevatedCard(
+      modifier = Modifier.fillMaxWidth().padding(vertical = verticalPaddingCards),
+  ) {
+    Column(modifier = Modifier.padding(16.dp)) {
+      Text("Your user page", style = MaterialTheme.typography.titleMedium)
+      Spacer(Modifier.height(4.dp))
+      Text(
+          "Link your AnodyneWiki username so the AI assistant can read your public user page when you ask.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Spacer(Modifier.height(12.dp))
+
+      OutlinedTextField(
+          value = draftUsername,
+          onValueChange = onDraftUsernameChange,
+          label = { Text("Username") },
+          placeholder = { Text("e.g. 0xea") },
+          isError = !isValid,
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+          supportingText = {
+            when {
+              !isValid -> Text("Use your AnodyneWiki username without slashes or URL characters.")
+              previewUser != null -> Text(AnodyneRepository.userPageUrl(configuredUrl, previewUser))
+            }
+          },
+          modifier = Modifier.fillMaxWidth(),
+      )
+
+      Spacer(Modifier.height(8.dp))
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(
+            onClick = onSaveUsername,
+            enabled = isValid && hasUnsavedChanges,
+        ) {
+          Text("Save")
+        }
+        if (configuredUsername.isNotBlank()) {
+          TextButton(onClick = onClearUsername) { Text("Clear") }
+          TextButton(onClick = onOpenUserPage) { Text("Open page") }
         }
       }
     }

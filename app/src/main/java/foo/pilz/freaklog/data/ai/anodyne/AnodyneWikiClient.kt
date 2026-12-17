@@ -36,9 +36,30 @@ class AnodyneWikiClient @Inject constructor() {
     private const val MAX_TEXT_CHARS = 1500
     private const val MAX_STRUCTURED_CHARS = 6000
     private const val MAX_LIST_ITEMS = 10
+    private const val MAX_USER_SUBSTANCES = 500
+    private const val MAX_PROFILE_FIELDS = 20
     private const val INDEX_TTL_MS = 24L * 60 * 60 * 1000
     private const val MAX_CACHED_PAGES = 32
     private const val MAX_JSON_DEPTH = 64
+
+    private val USER_SUBSTANCE_LIST_FIELDS =
+        mapOf(
+            "Classes" to "classes",
+            "Forms" to "forms",
+            "Salts" to "salts",
+            "Sources" to "sources",
+            "Source" to "sources",
+            "Indication" to "indications",
+            "Indications" to "indications",
+            "Effects" to "effects",
+            "Adverse" to "adverse",
+            "After" to "after_effects",
+            "After Effects" to "after_effects",
+            "Tolerance" to "tolerance",
+            "Odor" to "odor",
+            "Notes" to "notes",
+            "Note" to "notes",
+        )
 
     /** Free-text fields that are kept, with the key they get in the tool result. */
     private val TEXT_FIELDS =
@@ -88,6 +109,10 @@ class AnodyneWikiClient @Inject constructor() {
   private var cachedIndex: Pair<String, List<AnodyneIndexEntry>>? = null
   private var cachedAt = 0L
 
+  private val userIndexLock = Mutex()
+  private var cachedUserIndex: Pair<String, List<String>>? = null
+  private var cachedUserIndexAt = 0L
+
   /** A cleaned page (or null for "no such page") as JSON text, so callers get their own copy. */
   private class CachedPage(val json: String?, val fetchedAt: Long)
 
@@ -110,6 +135,38 @@ class AnodyneWikiClient @Inject constructor() {
     val page =
         try {
           AiHttp.get(url, emptyMap()) { stream, _ -> parseSubstance(LimitedInputStream(stream)) }
+        } catch (e: AiException) {
+          if (e.httpCode == 404) null else throw e
+        }
+    synchronized(pages) { pages[key] = CachedPage(page?.toString(), now) }
+    return page
+  }
+
+  /**
+   * Resolves [requested] against the wiki's public user index, returning the canonical title or
+   * null when no matching user page exists.
+   */
+  suspend fun resolveUsername(baseUrl: String, requested: String): String? {
+    val q = requested.trim()
+    if (q.isEmpty()) return null
+    val users = userIndex(baseUrl)
+    return users.firstOrNull { it.equals(q, ignoreCase = true) }
+  }
+
+  /** Returns the cleaned user page JSON, or null when the wiki has no page for [username]. */
+  suspend fun userPage(baseUrl: String, username: String): JSONObject? {
+    val trimmed = username.trim()
+    if (trimmed.isEmpty()) return null
+    val key = "user\n$baseUrl\n${trimmed.lowercase()}"
+    val now = System.currentTimeMillis()
+    synchronized(pages) { pages[key]?.takeIf { now - it.fetchedAt < INDEX_TTL_MS } }
+        ?.let { cached ->
+          return cached.json?.let(::JSONObject)
+        }
+    val url = AiHttp.join(baseUrl, "user/" + encodePathSegment(trimmed))
+    val page =
+        try {
+          AiHttp.get(url, emptyMap()) { stream, _ -> parseUserPage(LimitedInputStream(stream)) }
         } catch (e: AiException) {
           if (e.httpCode == 404) null else throw e
         }
@@ -148,6 +205,30 @@ class AnodyneWikiClient @Inject constructor() {
     cachedIndex = baseUrl to entries
     cachedAt = now
     entries
+  }
+
+  private suspend fun userIndex(baseUrl: String): List<String> = userIndexLock.withLock {
+    val now = System.currentTimeMillis()
+    cachedUserIndex?.let { (url, entries) ->
+      if (url == baseUrl && now - cachedUserIndexAt < INDEX_TTL_MS) return@withLock entries
+    }
+    val json = AiHttp.getJson(AiHttp.join(baseUrl, "index/user"), emptyMap())
+    val entries = withContext(Dispatchers.Default) { parseUserIndex(json) }
+    cachedUserIndex = baseUrl to entries
+    cachedUserIndexAt = now
+    entries
+  }
+
+  internal fun parseUserIndex(json: JSONObject): List<String> {
+    val array =
+        json.optJSONArray("Entries")
+            ?: throw AiException("The wiki user index has an unexpected format.")
+    if (array.length() > 50_000) throw AiException("The wiki user index has too many entries.")
+    return (0 until array.length()).mapNotNull { i ->
+      val obj = array.optJSONObject(i) ?: return@mapNotNull null
+      if (obj.optBoolean("NoBuild", false)) return@mapNotNull null
+      obj.optString("Title").takeIf { it.isNotBlank() }
+    }
   }
 
   internal fun parseIndex(json: JSONObject): List<AnodyneIndexEntry> {
@@ -198,6 +279,178 @@ class AnodyneWikiClient @Inject constructor() {
       }
     }
     return if (notFound) null else out
+  }
+
+  /** Streams a user page JSON, keeping bio/profile strings and cleaned substance notes. */
+  internal fun parseUserPage(stream: InputStream): JSONObject? {
+    val out = JSONObject()
+    val profile = JSONObject()
+    val substances = JSONArray()
+    var notFound = false
+    JsonReader(InputStreamReader(stream, Charsets.UTF_8)).use { reader ->
+      reader.beginObject()
+      while (reader.hasNext()) {
+        val key = reader.nextName()
+        when (key) {
+          "NotFound" -> notFound = readText(reader) == "true"
+          "Title" -> out.put("username", clean(readText(reader)))
+          "NoBuild" -> reader.skipValue()
+          "TriedSubstances",
+          "Substances" -> readUserSubstances(reader, substances)
+          else -> readProfileField(reader, key, profile)
+        }
+      }
+      reader.endObject()
+    }
+    if (notFound) return null
+    if (profile.length() > 0) out.put("profile", profile)
+    out.put("substances", substances)
+    return out
+  }
+
+  private fun readProfileField(reader: JsonReader, key: String, profile: JSONObject) {
+    if (profile.length() >= MAX_PROFILE_FIELDS) {
+      reader.skipValue()
+      return
+    }
+    when (reader.peek()) {
+      JsonToken.STRING,
+      JsonToken.NUMBER,
+      JsonToken.BOOLEAN ->
+          clean(readText(reader))
+              .takeIf { it.isNotBlank() }
+              ?.let { profile.put(key, it.take(MAX_TEXT_CHARS)) }
+      JsonToken.BEGIN_ARRAY -> {
+        val cleaned =
+            readStrings(reader)
+                .map { clean(it).take(MAX_TEXT_CHARS) }
+                .filter { it.isNotBlank() }
+                .take(MAX_LIST_ITEMS)
+        if (cleaned.isNotEmpty()) profile.put(key, JSONArray(cleaned))
+      }
+      else -> reader.skipValue()
+    }
+  }
+
+  private fun readUserSubstances(reader: JsonReader, target: JSONArray) {
+    if (reader.peek() != JsonToken.BEGIN_ARRAY) {
+      reader.skipValue()
+      return
+    }
+    reader.beginArray()
+    while (reader.hasNext()) {
+      if (target.length() >= MAX_USER_SUBSTANCES || reader.peek() != JsonToken.BEGIN_OBJECT) {
+        reader.skipValue()
+        continue
+      }
+      readSingleUserSubstance(reader)?.let { target.put(it) }
+    }
+    reader.endArray()
+  }
+
+  private fun readSingleUserSubstance(reader: JsonReader): JSONObject? {
+    var name = ""
+    val routes = JSONArray()
+    val doseEffects = JSONArray()
+    val listBuckets = linkedMapOf<String, MutableList<String>>()
+    reader.beginObject()
+    while (reader.hasNext()) {
+      val key = reader.nextName()
+      when {
+        key == "Name" -> name = clean(readText(reader))
+        key == "Routes" || key == "Dosage" -> readUserRoutes(reader, routes)
+        key == "DEffects" -> readDoseEffects(reader, doseEffects)
+        key in USER_SUBSTANCE_LIST_FIELDS -> {
+          val outKey = USER_SUBSTANCE_LIST_FIELDS.getValue(key)
+          val bucket = listBuckets.getOrPut(outKey) { mutableListOf() }
+          readStrings(reader)
+              .map { clean(it).take(MAX_TEXT_CHARS) }
+              .filter { it.isNotBlank() }
+              .forEach { if (bucket.size < MAX_LIST_ITEMS) bucket.add(it) }
+        }
+        else -> reader.skipValue()
+      }
+    }
+    reader.endObject()
+    if (name.isBlank()) return null
+    val item = JSONObject().put("name", name)
+    if (routes.length() > 0) item.put("routes", routes)
+    if (doseEffects.length() > 0) item.put("dose_effects", doseEffects)
+    listBuckets.forEach { (k, values) -> if (values.isNotEmpty()) item.put(k, JSONArray(values)) }
+    return item
+  }
+
+  private fun readUserRoutes(reader: JsonReader, target: JSONArray) {
+    if (reader.peek() != JsonToken.BEGIN_ARRAY) {
+      reader.skipValue()
+      return
+    }
+    reader.beginArray()
+    while (reader.hasNext()) {
+      if (target.length() >= MAX_LIST_ITEMS || reader.peek() != JsonToken.BEGIN_OBJECT) {
+        reader.skipValue()
+        continue
+      }
+      readSingleRoute(reader)?.let { target.put(it) }
+    }
+    reader.endArray()
+  }
+
+  private fun readSingleRoute(reader: JsonReader): JSONObject? {
+    val route = JSONObject()
+    var name = ""
+    reader.beginObject()
+    while (reader.hasNext()) {
+      val key = reader.nextName()
+      val value = clean(readText(reader)).take(MAX_TEXT_CHARS)
+      if (value.isBlank()) continue
+      when (key) {
+        "Name" -> name = value
+        "Dosage",
+        "Dosages",
+        "Dose" -> route.put("dosage", value)
+        "Onset" -> route.put("onset", value)
+        "Comeup" -> route.put("comeup", value)
+        "Duration",
+        "Active" -> route.put("duration", value)
+      }
+    }
+    reader.endObject()
+    return if (name.isBlank()) null else route.put("name", name)
+  }
+
+  private fun readDoseEffects(reader: JsonReader, target: JSONArray) {
+    if (reader.peek() != JsonToken.BEGIN_ARRAY) {
+      reader.skipValue()
+      return
+    }
+    reader.beginArray()
+    while (reader.hasNext()) {
+      if (target.length() >= MAX_LIST_ITEMS || reader.peek() != JsonToken.BEGIN_OBJECT) {
+        reader.skipValue()
+        continue
+      }
+      var dosage = ""
+      val effects = mutableListOf<String>()
+      reader.beginObject()
+      while (reader.hasNext()) {
+        when (reader.nextName()) {
+          "Dosage" -> dosage = clean(readText(reader)).take(MAX_TEXT_CHARS)
+          "Effects" ->
+              readStrings(reader)
+                  .map { clean(it).take(MAX_TEXT_CHARS) }
+                  .filter { it.isNotBlank() }
+                  .take(MAX_LIST_ITEMS)
+                  .let(effects::addAll)
+          else -> reader.skipValue()
+        }
+      }
+      reader.endObject()
+      if (effects.isNotEmpty()) {
+        target.put(JSONObject().put("dosage", dosage).put("effects", JSONArray(effects)))
+      }
+    }
+    reader.endArray()
   }
 
   /**

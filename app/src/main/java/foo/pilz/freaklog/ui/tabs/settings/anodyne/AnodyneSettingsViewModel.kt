@@ -42,6 +42,19 @@ constructor(
   private val _isDraftValid = MutableStateFlow(true)
   val isDraftValid: StateFlow<Boolean> = _isDraftValid.asStateFlow()
 
+  val configuredUsername: StateFlow<String> =
+      userPreferences.anodyneUsernameFlow.stateIn(
+          viewModelScope,
+          SharingStarted.WhileSubscribed(5000),
+          "",
+      )
+
+  private val _draftUsername = MutableStateFlow("")
+  val draftUsername: StateFlow<String> = _draftUsername.asStateFlow()
+
+  private val _isUsernameDraftValid = MutableStateFlow(true)
+  val isUsernameDraftValid: StateFlow<Boolean> = _isUsernameDraftValid.asStateFlow()
+
   private val _cacheSizeBytes = MutableStateFlow(0L)
   val cacheSizeBytes: StateFlow<Long> = _cacheSizeBytes.asStateFlow()
 
@@ -49,6 +62,7 @@ constructor(
     viewModelScope.launch {
       val initialUrl = userPreferences.anodyneBaseUrlFlow.first()
       _draftUrl.value = if (initialUrl == AnodyneRepository.DEFAULT_INSTANCE_URL) "" else initialUrl
+      _draftUsername.value = userPreferences.anodyneUsernameFlow.first()
       refreshCacheSize()
     }
   }
@@ -86,6 +100,30 @@ constructor(
       anodyneRepository.clearCache()
       refreshCacheSize()
     }
+  }
+
+  fun onDraftUsernameChange(newUsername: String) {
+    _draftUsername.value = newUsername
+    _isUsernameDraftValid.value =
+        newUsername.isBlank() || AnodyneRepository.normalizeUsername(newUsername) != null
+  }
+
+  fun applyDraftUsername() {
+    val raw = _draftUsername.value
+    if (raw.isBlank()) {
+      clearUsername()
+      return
+    }
+    val normalized = AnodyneRepository.normalizeUsername(raw) ?: return
+    _draftUsername.value = normalized
+    _isUsernameDraftValid.value = true
+    viewModelScope.launch { userPreferences.saveAnodyneUsername(normalized) }
+  }
+
+  fun clearUsername() {
+    _draftUsername.value = ""
+    _isUsernameDraftValid.value = true
+    viewModelScope.launch { userPreferences.saveAnodyneUsername("") }
   }
 
   fun clearCache() {

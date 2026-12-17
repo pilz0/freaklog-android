@@ -33,6 +33,22 @@ class AnodyneRepositoryTest {
         "https://mirror.example.org/substance/3%2C4-MDMA%20base",
         AnodyneRepository.substancePageUrl("https://mirror.example.org", "3,4-MDMA base"),
     )
+    assertEquals(
+        "https://mirror.example.org/user/0xea",
+        AnodyneRepository.userPageUrl("https://mirror.example.org", "0xea"),
+    )
+  }
+
+  @Test
+  fun normalizeUsernameValidatesAndTrimsSafeValues() {
+    assertEquals("alice", AnodyneRepository.normalizeUsername("  alice "))
+    assertEquals("user_01", AnodyneRepository.normalizeUsername("user_01"))
+    assertNull(AnodyneRepository.normalizeUsername("  "))
+    assertNull(AnodyneRepository.normalizeUsername("../secret"))
+    assertNull(AnodyneRepository.normalizeUsername("foo/bar"))
+    assertNull(AnodyneRepository.normalizeUsername("alice?x=1"))
+    assertNull(AnodyneRepository.normalizeUsername("alice#frag"))
+    assertNull(AnodyneRepository.normalizeUsername("a".repeat(65)))
   }
 
   @Test

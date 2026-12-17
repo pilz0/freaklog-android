@@ -29,6 +29,7 @@ class AnodyneSettingsViewModelTest {
     Dispatchers.setMain(testDispatcher)
     every { prefs.anodyneBaseUrlFlow } returns flowOf("https://anodyne.wiki")
     every { prefs.anodyneAutoLoadEnabledFlow } returns flowOf(true)
+    every { prefs.anodyneUsernameFlow } returns flowOf("")
     every { repo.getCacheSizeBytes() } returns 1024L
   }
 
@@ -84,5 +85,27 @@ class AnodyneSettingsViewModelTest {
 
     coVerify(exactly = 1) { prefs.saveAnodyneBaseUrl("https://wiki.example.org") }
     verify(exactly = 1) { repo.clearCache() }
+  }
+
+  @Test
+  fun testUsernameDraftValidationAndSaveAndClear() {
+    val vm = AnodyneSettingsViewModel(prefs, repo)
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    vm.onDraftUsernameChange("foo/bar")
+    assertFalse(vm.isUsernameDraftValid.value)
+    vm.applyDraftUsername()
+    testDispatcher.scheduler.advanceUntilIdle()
+    coVerify(exactly = 0) { prefs.saveAnodyneUsername(any()) }
+
+    vm.onDraftUsernameChange(" 0xea ")
+    assertTrue(vm.isUsernameDraftValid.value)
+    vm.applyDraftUsername()
+    testDispatcher.scheduler.advanceUntilIdle()
+    coVerify(exactly = 1) { prefs.saveAnodyneUsername("0xea") }
+
+    vm.clearUsername()
+    testDispatcher.scheduler.advanceUntilIdle()
+    coVerify(exactly = 1) { prefs.saveAnodyneUsername("") }
   }
 }

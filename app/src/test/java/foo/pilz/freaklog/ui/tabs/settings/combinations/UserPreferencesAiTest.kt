@@ -77,4 +77,26 @@ class UserPreferencesAiTest {
       cancelAndIgnoreRemainingEvents()
     }
   }
+
+  @Test
+  fun `anodyne username is empty by default and can be saved and cleared`() = runTest {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val dataStore =
+        PreferenceDataStoreFactory.create(
+            scope = backgroundScope,
+            produceFile = {
+              File(context.cacheDir, "anodyne-user-prefs-${System.nanoTime()}.preferences_pb")
+            },
+        )
+    val preferences = UserPreferences(dataStore)
+
+    preferences.anodyneUsernameFlow.test {
+      assertThat(awaitItem()).isEqualTo("")
+      preferences.saveAnodyneUsername("  0xea  ")
+      assertThat(awaitItem()).isEqualTo("0xea")
+      preferences.saveAnodyneUsername("")
+      assertThat(awaitItem()).isEqualTo("")
+      cancelAndIgnoreRemainingEvents()
+    }
+  }
 }

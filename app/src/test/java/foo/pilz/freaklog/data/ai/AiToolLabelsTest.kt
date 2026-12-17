@@ -67,7 +67,10 @@ class AiToolLabelsTest {
             )
         )
         .isEqualTo("Search disabled")
+  }
 
+  @Test
+  fun describesProgressAndSummariesForAnodyneUserPageAndNewJournalTools() {
     assertThat(AiToolLabels.describe("list_favorite_experiences", emptyMap()))
         .isEqualTo("Listed favourite experiences")
     assertThat(AiToolLabels.describe("get_intake_limits", mapOf("substance" to "Caffeine")))
@@ -84,5 +87,23 @@ class AiToolLabelsTest {
         .isEqualTo("1 favourites")
     assertThat(AiToolLabels.summarise("get_intake_limits", JSONObject().put("count", 2)))
         .isEqualTo("2 intake limits")
+
+    assertThat(AiToolLabels.describe("lookup_anodyne_user_page", emptyMap()))
+        .isEqualTo("Read your AnodyneWiki page")
+    assertThat(
+            AiToolLabels.describe(
+                "lookup_anodyne_user_page",
+                mapOf("username" to "0xea", "substance" to "MDMA"),
+            )
+        )
+        .isEqualTo("Read anodyne.wiki/user/0xea (MDMA)")
+    assertThat(AiToolLabels.progress("lookup_anodyne_user_page")).isEqualTo("Asking anodyne.wiki…")
+    assertThat(
+            AiToolLabels.summarise(
+                "lookup_anodyne_user_page",
+                JSONObject().put("username", "0xea").put("total_substances", 14),
+            )
+        )
+        .isEqualTo("0xea (14 substances)")
   }
 }

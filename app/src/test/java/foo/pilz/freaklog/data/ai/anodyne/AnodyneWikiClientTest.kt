@@ -174,4 +174,62 @@ class AnodyneWikiClientTest {
       // Expected bounded-recursion rejection.
     }
   }
+
+  @Test
+  fun resolvesPublicUsernameFromCachedUserIndex() = runBlocking {
+    server.enqueue(
+        json(
+            """{"Entries":[
+              {"Title":"Alice"},
+              {"Title":"HiddenUser","NoBuild":true},
+              {"Title":"0xea"}
+            ]}"""
+        )
+    )
+    assertThat(client.resolveUsername(base(), "alice")).isEqualTo("Alice")
+    assertThat(client.resolveUsername(base(), "0XEA")).isEqualTo("0xea")
+    assertThat(client.resolveUsername(base(), "HiddenUser")).isNull()
+    assertThat(client.resolveUsername(base(), "unknown")).isNull()
+    assertThat(server.requestCount).isEqualTo(1)
+  }
+
+  @Test
+  fun parsesAndCachesUserPageAcrossTriedSubstancesAndSubstancesShapes() = runBlocking {
+    server.enqueue(
+        json(
+            """{
+              "Title": "0xea",
+              "Bio": "Harm reduction notes {wkp 'pharmacology'}",
+              "Medications": ["Escitalopram"],
+              "Substances": [
+                {
+                  "Name": "Salbutamol",
+                  "Routes": [{"Name": "Inhaled", "Dosage": "100µg", "Onset": "30s", "Active": "4h"}],
+                  "Salts": ["Sulfate"],
+                  "Effects": ["{sev 'light'} stimulation"],
+                  "DEffects": [{"Dosage": "+400µg", "Effects": ["tremor"]}],
+                  "Adverse": ["shaky hands"],
+                  "Note": "{sub 'estradiol'} noted"
+                }
+              ]
+            }"""
+        )
+    )
+    val page = client.userPage(base(), "0xea")!!
+    assertThat(server.takeRequest().path).isEqualTo("/api/user/0xea")
+    assertThat(page.getString("username")).isEqualTo("0xea")
+    assertThat(page.getJSONObject("profile").getString("Bio"))
+        .isEqualTo("Harm reduction notes pharmacology")
+    val subs = page.getJSONArray("substances")
+    assertThat(subs.length()).isEqualTo(1)
+    assertThat(subs.getJSONObject(0).getString("name")).isEqualTo("Salbutamol")
+    assertThat(subs.getJSONObject(0).getJSONArray("routes").getJSONObject(0).getString("duration"))
+        .isEqualTo("4h")
+    assertThat(subs.getJSONObject(0).getJSONArray("effects").getString(0))
+        .isEqualTo("light stimulation")
+
+    // Cached repeat lookup doesn't hit server again
+    assertThat(client.userPage(base(), "0XEA")!!.getString("username")).isEqualTo("0xea")
+    assertThat(server.requestCount).isEqualTo(1)
+  }
 }

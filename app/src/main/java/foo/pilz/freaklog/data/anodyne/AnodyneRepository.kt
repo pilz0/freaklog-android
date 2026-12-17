@@ -48,11 +48,26 @@ constructor(
 
   companion object {
     const val DEFAULT_INSTANCE_URL = "https://anodyne.wiki"
+    private const val MAX_USERNAME_LENGTH = 64
     private const val SUBSTANCE_TTL_MS = 7L * 24 * 60 * 60 * 1000
     private const val INDEX_TTL_MS = 24L * 60 * 60 * 1000
     private const val USER_NOTES_TTL_MS = 24L * 60 * 60 * 1000
     private const val USER_NOTES_FETCH_CONCURRENCY = 4
     private val UNSAFE_CACHE_KEY_REGEX = Regex("[^a-z0-9]")
+
+    fun normalizeUsername(raw: String): String? {
+      val trimmed = raw.trim()
+      if (trimmed.isEmpty() || trimmed.length > MAX_USERNAME_LENGTH) return null
+      if (trimmed == "." || trimmed == ".." || trimmed.contains("..")) return null
+      val hasForbidden = trimmed.any { ch ->
+        ch.isISOControl() || ch == '/' || ch == '\\' || ch == '?' || ch == '#'
+      }
+      return if (hasForbidden) null else trimmed
+    }
+
+    /** Link to the user page of [username] on the instance at [baseUrl]. */
+    fun userPageUrl(baseUrl: String, username: String): String =
+        "$baseUrl/user/" + URLEncoder.encode(username.trim(), "UTF-8").replace("+", "%20")
 
     fun normalizeUrl(raw: String): String? {
       var text = raw.trim()

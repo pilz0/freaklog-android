@@ -91,6 +91,7 @@ class UserPreferences @Inject constructor(private val dataStore: DataStore<Prefe
 
     val ANODYNE_BASE_URL = stringPreferencesKey("anodyne_base_url")
     val ANODYNE_AUTO_LOAD_ENABLED = booleanPreferencesKey("anodyne_auto_load_enabled")
+    val ANODYNE_USERNAME = stringPreferencesKey("anodyne_username")
 
     val WEBHOOK_USE_FREAKQUERY = booleanPreferencesKey("webhook_use_freakquery")
     val WEBHOOK_FREAKQUERY_SEPARATOR = stringPreferencesKey("webhook_freakquery_separator")
@@ -530,6 +531,22 @@ class UserPreferences @Inject constructor(private val dataStore: DataStore<Prefe
   suspend fun saveAnodyneAutoLoadEnabled(value: Boolean) {
     dataStore.edit { preferences ->
       preferences[PreferencesKeys.ANODYNE_AUTO_LOAD_ENABLED] = value
+    }
+  }
+
+  val anodyneUsernameFlow: Flow<String> =
+      dataStore.data
+          .map { preferences -> preferences[PreferencesKeys.ANODYNE_USERNAME].orEmpty() }
+          .distinctUntilChanged()
+
+  suspend fun saveAnodyneUsername(value: String) {
+    val normalized = AnodyneRepository.normalizeUsername(value)
+    dataStore.edit { preferences ->
+      if (normalized == null) {
+        preferences.remove(PreferencesKeys.ANODYNE_USERNAME)
+      } else {
+        preferences[PreferencesKeys.ANODYNE_USERNAME] = normalized
+      }
     }
   }
 

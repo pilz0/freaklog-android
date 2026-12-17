@@ -59,6 +59,7 @@ class AiSettingsViewModelTest {
 
     every { userPreferences.aiAssistantEnabledFlow } returns flowOf(true)
     every { userPreferences.aiAnodyneEnabledFlow } returns flowOf(false)
+    every { userPreferences.anodyneUsernameFlow } returns flowOf("0xea")
     every { userPreferences.aiVitalsEnabledFlow } returns flowOf(true)
     every { userPreferences.aiCustomInstructionsFlow } returns flowOf("Be concise")
     coEvery { userPreferences.saveAiAssistantEnabled(any()) } returns Unit
@@ -115,6 +116,7 @@ class AiSettingsViewModelTest {
           assertEquals("https://search.example", vm.searxngUrl.first { it.isNotEmpty() })
           assertTrue(vm.hasBraveApiKey.first { it })
           assertTrue(vm.isVitalsEnabled.first { it })
+          assertEquals("0xea", vm.anodyneUsername.first { it.isNotEmpty() })
           assertEquals("Be concise", vm.customInstructions.first { it.isNotEmpty() })
           assertEquals(1, vm.savedChatCount.first { it > 0 })
 

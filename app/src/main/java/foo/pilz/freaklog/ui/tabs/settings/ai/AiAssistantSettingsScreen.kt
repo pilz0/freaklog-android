@@ -118,6 +118,7 @@ fun AiAssistantSettingsScreen(
       )
       AnodyneSection(
           enabled = viewModel.isAnodyneEnabled.collectAsStateWithLifecycle().value,
+          linkedUsername = viewModel.anodyneUsername.collectAsStateWithLifecycle().value,
           onEnabledChange = viewModel::setAnodyneEnabled,
           navigateToAnodyneSettings = navigateToAnodyneSettings,
       )
@@ -277,6 +278,7 @@ private fun EnableRow(isEnabled: Boolean, onChange: (Boolean) -> Unit) {
 @Composable
 private fun AnodyneSection(
     enabled: Boolean,
+    linkedUsername: String,
     onEnabledChange: (Boolean) -> Unit,
     navigateToAnodyneSettings: () -> Unit,
 ) {
@@ -288,13 +290,22 @@ private fun AnodyneSection(
   ToolToggleRow(
       title = "Look substances up on AnodyneWiki",
       description =
-          "Lets the assistant read dose tiers, interactions and warnings from AnodyneWiki when the " +
-              "bundled data isn't enough. Only the substance name is sent there.",
+          "Lets the assistant read dose tiers, interactions, warnings, and user pages from " +
+              "AnodyneWiki when the bundled data isn't enough.",
       enabled = enabled,
       onEnabledChange = onEnabledChange,
   )
   if (enabled) {
-    TextButton(onClick = navigateToAnodyneSettings) { Text("Choose the AnodyneWiki instance") }
+    Text(
+        text =
+            if (linkedUsername.isNotBlank()) "Linked user page: $linkedUsername"
+            else "No AnodyneWiki user page linked.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    TextButton(onClick = navigateToAnodyneSettings) {
+      Text("AnodyneWiki instance & user page")
+    }
   }
 }
 
