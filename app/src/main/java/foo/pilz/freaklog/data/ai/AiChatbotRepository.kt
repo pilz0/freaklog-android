@@ -6,7 +6,9 @@ import foo.pilz.freaklog.data.ai.profiles.AiProfileStore
 import foo.pilz.freaklog.data.ai.profiles.aiClientFor
 import foo.pilz.freaklog.data.ai.provider.AiConversation
 import foo.pilz.freaklog.data.ai.provider.AiEndpoint
+import foo.pilz.freaklog.data.ai.provider.AiMessage
 import foo.pilz.freaklog.data.room.experiences.ExperienceDao
+import foo.pilz.freaklog.data.room.experiences.entities.TimedNote
 import foo.pilz.freaklog.data.room.experiences.relations.ExperienceWithIngestionsCompanionsAndRatings
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import java.time.ZoneId
@@ -55,7 +57,15 @@ constructor(
     private val NOW_FORMATTER = DateTimeFormatter.ofPattern("EEEE yyyy-MM-dd HH:mm", Locale.US)
   }
 
-  suspend fun createChatSession(experienceId: Int?): AiChatSessionResult {
+  private data class ExperienceContext(
+      val details: ExperienceWithIngestionsCompanionsAndRatings,
+      val timedNotes: List<TimedNote>,
+  )
+
+  suspend fun createChatSession(
+      experienceId: Int?,
+      initialHistory: List<AiMessage> = emptyList(),
+  ): AiChatSessionResult {
     val enabled = userPreferences.aiAssistantEnabledFlow.firstOrNull() ?: false
     if (!enabled) {
       Log.d(TAG, "AI assistant is disabled – skipping session creation")
@@ -78,6 +88,8 @@ constructor(
 
     return try {
       val context = loadContext(experienceId)
+      val customInstructions =
+          userPreferences.aiCustomInstructionsFlow.firstOrNull().orEmpty().trim()
       val activeSpecs = tools.specs()
       val hasWeb = activeSpecs.any { it.name == "web_search" }
       val hasVitals = activeSpecs.any { it.name == "get_vitals" }
@@ -85,12 +97,21 @@ constructor(
           AiConversation(
               client = aiClientFor(profile.standard, AiEndpoint(profile.baseUrl, apiKey)),
               model = profile.model,
-              system = buildSystemInstructionText(context, hasWeb = hasWeb, hasVitals = hasVitals),
+              system =
+                  buildSystemInstructionText(
+                      current = context,
+                      customInstructions = customInstructions,
+                      hasWeb = hasWeb,
+                      hasVitals = hasVitals,
+                  ),
               tools = activeSpecs,
               maxOutputTokens = profile.maxOutputTokens,
               executeTool = { call -> tools.execute(call.name, call.args) },
+              temperature = profile.temperature,
+              initialHistory = initialHistory,
           )
-      val label = context?.experience?.title?.let { "This experience: $it" } ?: "Whole journal"
+      val label =
+          context?.details?.experience?.title?.let { "This experience: $it" } ?: "Whole journal"
       AiChatSessionResult.Ready(conversation, profile, label)
     } catch (ce: CancellationException) {
       throw ce
@@ -100,8 +121,11 @@ constructor(
     }
   }
 
-  private suspend fun loadContext(experienceId: Int?) = experienceId?.let {
-    experienceDao.getExperienceWithIngestionsCompanionsAndRatings(it)
+  private suspend fun loadContext(experienceId: Int?): ExperienceContext? {
+    val id = experienceId ?: return null
+    val details = experienceDao.getExperienceWithIngestionsCompanionsAndRatings(id) ?: return null
+    val timedNotes = experienceDao.getTimedNotes(id).sortedBy { it.time }
+    return ExperienceContext(details, timedNotes)
   }
 
   // -----------------------------------------------------------------------------------------
@@ -109,7 +133,8 @@ constructor(
   // -----------------------------------------------------------------------------------------
 
   private fun buildSystemInstructionText(
-      current: ExperienceWithIngestionsCompanionsAndRatings?,
+      current: ExperienceContext?,
+      customInstructions: String = "",
       hasWeb: Boolean = false,
       hasVitals: Boolean = false,
   ): String {
@@ -128,7 +153,9 @@ constructor(
             "For substance facts (doses, durations, interactions, tolerance) use get_substance_info, " +
             "check_interactions and get_tolerance instead of answering from memory, and say where the " +
             "facts came from (the app's bundled PsychonautWiki data or anodyne.wiki). Before talking " +
-            "about redosing or combining substances, call get_active_ingestions to see what is still active.\n\n"
+            "about redosing or combining substances, call get_active_ingestions to see what is still active " +
+            "and get_intake_limits if the user has personal dose/count limits configured. Use " +
+            "list_favorite_experiences when asked about favourite sessions.\n\n"
     )
     if (hasWeb) {
       sb.append(
@@ -148,40 +175,68 @@ constructor(
     }
     val now = ZonedDateTime.now(ZoneId.systemDefault())
     sb.append("Current local time: ${NOW_FORMATTER.format(now)} (${now.zone.id}).\n\n")
-    if (current == null) {
+    appendSessionContext(sb, current)
+    if (customInstructions.isNotBlank()) {
+      sb.append("## User preferences and personal context\n")
       sb.append(
-          "The user opened you from the journal overview, not from a specific experience. " +
-              "Use the tools to find the sessions they mean.\n\n"
+          "The user saved the following personal context and style preferences (follow them unless they conflict with safety):\n"
       )
-    } else {
-      sb.append("## Current session\n")
-      sb.append("- Title: ${current.experience.title}\n")
-      sb.append("- Date: ${AI_DATE_FORMATTER.format(current.experience.sortDate)}\n")
-      sb.append("- Experience id (for tools): ${current.experience.id}\n")
-      if (current.ingestionsWithCompanions.isEmpty()) {
-        sb.append("- No ingestions logged in this session yet.\n")
-      } else {
-        sb.append("- Ingestions:\n")
-        current.ingestionsWithCompanions
-            .sortedBy { it.ingestion.time }
-            .forEach { ic ->
-              val ing = ic.ingestion
-              val dose = ing.dose?.let { "$it ${ing.units.orEmpty()}".trim() } ?: "unknown dose"
-              sb.append(
-                  "    - ${AI_DATE_FORMATTER.format(ing.time)} • ${ing.substanceName}" +
-                      " • $dose • ${ing.administrationRoute.name}\n"
-              )
-            }
-      }
-      if (current.experience.text.isNotBlank()) {
-        sb.append("- Notes excerpt: ${current.experience.text.take(400)}\n")
-      }
-      sb.append('\n')
+      sb.append(customInstructions).append("\n\n")
     }
     sb.append(
         "When the user asks about anything beyond what is summarised above (older experiences, " +
             "totals, search by name, etc.) you MUST use a tool to look it up rather than refusing or hallucinating.\n"
     )
     return sb.toString()
+  }
+
+  private fun appendSessionContext(sb: StringBuilder, context: ExperienceContext?) {
+    if (context == null) {
+      sb.append(
+          "The user opened you from the journal overview, not from a specific experience. " +
+              "Use the tools to find the sessions they mean.\n\n"
+      )
+      return
+    }
+    val current = context.details
+    sb.append("## Current session\n")
+    sb.append("- Title: ${current.experience.title}\n")
+    sb.append("- Date: ${AI_DATE_FORMATTER.format(current.experience.sortDate)}\n")
+    sb.append("- Experience id (for tools): ${current.experience.id}\n")
+    current.experience.location
+        ?.name
+        ?.takeIf { it.isNotBlank() }
+        ?.let {
+          sb.append("- Location: $it\n")
+        }
+    if (current.ingestionsWithCompanions.isEmpty()) {
+      sb.append("- No ingestions logged in this session yet.\n")
+    } else {
+      sb.append("- Ingestions:\n")
+      current.ingestionsWithCompanions
+          .sortedBy { it.ingestion.time }
+          .forEach { ic ->
+            val ing = ic.ingestion
+            val dose = ing.dose?.let { "$it ${ing.units.orEmpty()}".trim() } ?: "unknown dose"
+            sb.append(
+                "    - ${AI_DATE_FORMATTER.format(ing.time)} • ${ing.substanceName}" +
+                    " • $dose • ${ing.administrationRoute.name}\n"
+            )
+          }
+    }
+    if (current.ratings.isNotEmpty()) {
+      val ratingSummary = current.ratings.joinToString(", ") { it.option.name }
+      sb.append("- Ratings: $ratingSummary\n")
+    }
+    if (context.timedNotes.isNotEmpty()) {
+      sb.append("- Timed notes:\n")
+      context.timedNotes.takeLast(10).forEach { tn ->
+        sb.append("    - ${AI_DATE_FORMATTER.format(tn.time)}: ${tn.note.take(160)}\n")
+      }
+    }
+    if (current.experience.text.isNotBlank()) {
+      sb.append("- Notes excerpt: ${current.experience.text.take(400)}\n")
+    }
+    sb.append('\n')
   }
 }

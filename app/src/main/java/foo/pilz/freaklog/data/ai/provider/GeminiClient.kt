@@ -37,7 +37,13 @@ class GeminiClient(private val endpoint: AiEndpoint) : AiChatClient {
       AiJson.objects(candidate.optJSONObject("content")?.optJSONArray("parts")).forEach { part ->
         parts.put(part)
         val text = part.optString("text")
-        if (text.isNotEmpty() && !part.optBoolean("thought")) emit(AiStreamEvent.TextDelta(text))
+        if (text.isNotEmpty()) {
+          if (part.optBoolean("thought")) {
+            emit(AiStreamEvent.ThinkingDelta(text))
+          } else {
+            emit(AiStreamEvent.TextDelta(text))
+          }
+        }
       }
     }
     if (finishReason == "SAFETY" || finishReason == "PROHIBITED_CONTENT") {
@@ -80,6 +86,12 @@ class GeminiClient(private val endpoint: AiEndpoint) : AiChatClient {
           }
           put("tools", JSONArray().put(JSONObject().put("functionDeclarations", decls)))
         }
+        val generationConfig =
+            JSONObject().apply {
+              if (request.maxOutputTokens > 0) put("maxOutputTokens", request.maxOutputTokens)
+              request.temperature?.let { put("temperature", it) }
+            }
+        if (generationConfig.length() > 0) put("generationConfig", generationConfig)
       }
 
   private fun toContent(message: AiMessage): JSONObject =
@@ -125,6 +137,7 @@ class GeminiClient(private val endpoint: AiEndpoint) : AiChatClient {
       }
 
   private fun parseAssistant(parts: JSONArray): AiMessage.Assistant {
+    val thinking = StringBuilder()
     val text = StringBuilder()
     val calls = mutableListOf<AiToolCall>()
     AiJson.objects(parts).forEach { part ->
@@ -137,11 +150,17 @@ class GeminiClient(private val endpoint: AiEndpoint) : AiChatClient {
                     name = fc.optString("name"),
                     args = AiJson.toMap(fc.optJSONObject("args") ?: JSONObject()),
                 )
-        !part.optBoolean("thought") -> text.append(part.optString("text"))
+        part.optBoolean("thought") -> thinking.append(part.optString("text"))
+        else -> text.append(part.optString("text"))
       }
     }
     val native = JSONObject().put("role", "model").put("parts", parts)
-    return AiMessage.Assistant(text.toString(), calls, NativeContent(standard, native))
+    return AiMessage.Assistant(
+        text = text.toString(),
+        toolCalls = calls,
+        native = NativeContent(standard, native),
+        thinking = thinking.toString(),
+    )
   }
 
   private fun apiError(error: JSONObject): AiException {

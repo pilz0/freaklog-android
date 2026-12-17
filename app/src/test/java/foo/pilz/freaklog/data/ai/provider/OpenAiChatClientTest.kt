@@ -204,4 +204,38 @@ class OpenAiChatClientTest {
     assertThat(call.name).isEqualTo("search")
     assertThat(completed.stopReason).isEqualTo("tool_calls")
   }
+
+  @Test
+  fun streamsReasoningContentAndSendsTokenLimitAndTemperature() = runBlocking {
+    server.enqueue(
+        sse(
+            """{"choices":[{"delta":{"reasoning_content":"step 1 "}}]}""",
+            """{"choices":[{"delta":{"reasoning":"step 2","content":"Final"},"finish_reason":"stop"}]}""",
+        ),
+    )
+    val req =
+        AiChatRequest(
+            "deepseek-reasoner",
+            "sys",
+            listOf(AiMessage.User("hi")),
+            emptyList(),
+            maxOutputTokens = 2048,
+            temperature = 0.6,
+        )
+    val events = client().stream(req).toList()
+    assertThat(events.filterIsInstance<AiStreamEvent.ThinkingDelta>().map { it.text })
+        .containsExactly("step 1 ", "step 2")
+    val done = events.last() as AiStreamEvent.Completed
+    assertThat(done.message.thinking).isEqualTo("step 1 step 2")
+    assertThat(done.message.text).isEqualTo("Final")
+
+    val body = JSONObject(server.takeRequest().body.readUtf8())
+    assertThat(body.getInt("max_tokens")).isEqualTo(2048)
+    assertThat(body.getDouble("temperature")).isEqualTo(0.6)
+
+    val official = OpenAiChatClient(AiEndpoint("https://api.openai.com/v1", "k"))
+    val oBody = official.buildBody(req.copy(model = "o3-mini"))
+    assertThat(oBody.getInt("max_completion_tokens")).isEqualTo(2048)
+    assertThat(oBody.has("max_tokens")).isFalse()
+  }
 }

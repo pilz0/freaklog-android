@@ -18,10 +18,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -33,10 +35,15 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -45,6 +52,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,6 +68,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -87,7 +96,12 @@ import dev.jeziellago.compose.markdowntext.MarkdownText
 import foo.pilz.freaklog.data.ai.AiChatUiState
 import foo.pilz.freaklog.data.ai.AiChatViewModel
 import foo.pilz.freaklog.data.ai.ChatItem
+import foo.pilz.freaklog.data.ai.SavedChatSummary
 import foo.pilz.freaklog.data.ai.profiles.AiProfile
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -103,6 +117,8 @@ fun AiChatBottomSheet(
   }
 
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+  var showHistoryDialog by remember { mutableStateOf(false) }
+  var editingMessage by remember { mutableStateOf<ChatItem.Message?>(null) }
 
   ModalBottomSheet(
       onDismissRequest = onDismiss,
@@ -113,57 +129,133 @@ fun AiChatBottomSheet(
           ),
       modifier = Modifier.fillMaxHeight(0.95f),
   ) {
-    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-      Header(
-          uiState = uiState,
-          onClearChat = { viewModel.clearChat() },
-          onSwitchProfile = { viewModel.switchProfile(it) },
-          onOpenSettings = onOpenSettings,
-      )
+    AiChatSheetContent(
+        uiState = uiState,
+        onShowHistory = { showHistoryDialog = true },
+        onClearChat = { viewModel.clearChat() },
+        onSwitchProfile = { viewModel.switchProfile(it) },
+        onOpenSettings = onOpenSettings,
+        onSendMessage = { viewModel.sendMessage(it) },
+        onStop = { viewModel.stop() },
+        onRetry = { viewModel.retryLastTurn() },
+        onEditMessage = { editingMessage = it },
+    )
+  }
 
-      val setupMessage = uiState.setupMessage
-      when {
-        setupMessage != null -> SetupNeededState(setupMessage, onOpenSettings)
-        uiState.isAssistantDisabled -> AssistantDisabledState(onOpenSettings)
-        uiState.isContextLoading -> {
-          LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp))
+  AiChatDialogs(
+      uiState = uiState,
+      showHistoryDialog = showHistoryDialog,
+      editingMessage = editingMessage,
+      onDismissHistory = { showHistoryDialog = false },
+      onSelectSession = { id ->
+        showHistoryDialog = false
+        viewModel.loadSession(id)
+      },
+      onDeleteSession = { viewModel.deleteSession(it) },
+      onClearAllHistory = {
+        showHistoryDialog = false
+        viewModel.clearAllHistory()
+      },
+      onDismissEdit = { editingMessage = null },
+      onConfirmEdit = { msgId, newText ->
+        editingMessage = null
+        viewModel.editAndResend(msgId, newText)
+      },
+  )
+}
+
+@Suppress("LongParameterList")
+@Composable
+private fun AiChatSheetContent(
+    uiState: AiChatUiState,
+    onShowHistory: () -> Unit,
+    onClearChat: () -> Unit,
+    onSwitchProfile: (String) -> Unit,
+    onOpenSettings: () -> Unit,
+    onSendMessage: (String) -> Unit,
+    onStop: () -> Unit,
+    onRetry: () -> Unit,
+    onEditMessage: (ChatItem.Message) -> Unit,
+) {
+  Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    Header(
+        uiState = uiState,
+        onShowHistory = onShowHistory,
+        onClearChat = onClearChat,
+        onSwitchProfile = onSwitchProfile,
+        onOpenSettings = onOpenSettings,
+    )
+    val setupMessage = uiState.setupMessage
+    when {
+      setupMessage != null -> SetupNeededState(setupMessage, onOpenSettings)
+      uiState.isAssistantDisabled -> AssistantDisabledState(onOpenSettings)
+      uiState.isContextLoading -> {
+        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp))
+      }
+      else -> {
+        Transcript(
+            items = uiState.items,
+            canRetry = uiState.canRetry && !uiState.isAssistantBusy,
+            canEdit = !uiState.isAssistantBusy,
+            onRetry = onRetry,
+            onEditMessage = onEditMessage,
+            modifier = Modifier.weight(1f),
+        )
+        if (uiState.items.none { it is ChatItem.Message && it.isUser }) {
+          SuggestionRow(
+              prompts = uiState.suggestionPrompts,
+              enabled = !uiState.isAssistantBusy,
+              onPick = onSendMessage,
+          )
         }
-        else -> {
-          Transcript(
-              items = uiState.items,
-              canRetry = uiState.canRetry && !uiState.isAssistantBusy,
-              onRetry = { viewModel.retryLastTurn() },
-              modifier = Modifier.weight(1f),
-          )
-
-          if (uiState.items.none { it is ChatItem.Message && it.isUser }) {
-            SuggestionRow(
-                prompts = uiState.suggestionPrompts,
-                enabled = !uiState.isAssistantBusy,
-                onPick = { viewModel.sendMessage(it) },
-            )
-          }
-
-          InputBar(
-              isBusy = uiState.isAssistantBusy,
-              onSend = { viewModel.sendMessage(it) },
-              onStop = { viewModel.stop() },
-          )
-          Text(
-              text = "AI answers can be wrong. Not medical advice.",
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp),
-          )
-        }
+        InputBar(isBusy = uiState.isAssistantBusy, onSend = onSendMessage, onStop = onStop)
+        Text(
+            text = "AI answers can be wrong. Not medical advice.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp),
+        )
       }
     }
+  }
+}
+
+@Suppress("LongParameterList")
+@Composable
+private fun AiChatDialogs(
+    uiState: AiChatUiState,
+    showHistoryDialog: Boolean,
+    editingMessage: ChatItem.Message?,
+    onDismissHistory: () -> Unit,
+    onSelectSession: (String) -> Unit,
+    onDeleteSession: (String) -> Unit,
+    onClearAllHistory: () -> Unit,
+    onDismissEdit: () -> Unit,
+    onConfirmEdit: (String, String) -> Unit,
+) {
+  if (showHistoryDialog) {
+    ChatHistoryDialog(
+        sessions = uiState.savedSessions,
+        currentSessionId = uiState.currentSessionId,
+        onSelect = onSelectSession,
+        onDelete = onDeleteSession,
+        onClearAll = onClearAllHistory,
+        onDismiss = onDismissHistory,
+    )
+  }
+  editingMessage?.let { msg ->
+    EditMessageDialog(
+        initialText = msg.text,
+        onConfirm = { newText -> onConfirmEdit(msg.id, newText) },
+        onDismiss = onDismissEdit,
+    )
   }
 }
 
 @Composable
 private fun Header(
     uiState: AiChatUiState,
+    onShowHistory: () -> Unit,
     onClearChat: () -> Unit,
     onSwitchProfile: (String) -> Unit,
     onOpenSettings: () -> Unit,
@@ -200,6 +292,11 @@ private fun Header(
         )
       }
     }
+    if (uiState.setupMessage == null && !uiState.isAssistantDisabled) {
+      IconButton(onClick = onShowHistory, enabled = !uiState.isAssistantBusy) {
+        Icon(Icons.Filled.History, contentDescription = "Chat history")
+      }
+    }
     TextButton(onClick = onClearChat, enabled = uiState.setupMessage == null) {
       Icon(
           Icons.Filled.Refresh,
@@ -214,7 +311,9 @@ private fun Header(
     AlertDialog(
         onDismissRequest = { pendingSwitch = null },
         title = { Text("Switch to ${profile.name}?") },
-        text = { Text("This starts a new chat. The current conversation will be cleared.") },
+        text = {
+          Text("This starts a new chat. Your current conversation stays saved in history.")
+        },
         confirmButton = {
           TextButton(
               onClick = {
@@ -353,13 +452,38 @@ private fun SetupNeededState(message: String, onOpenSettings: () -> Unit) {
 private fun Transcript(
     items: List<ChatItem>,
     canRetry: Boolean,
+    canEdit: Boolean,
     onRetry: () -> Unit,
+    onEditMessage: (ChatItem.Message) -> Unit,
     modifier: Modifier = Modifier,
 ) {
   val listState = rememberLazyListState()
-  val lastText = (items.lastOrNull() as? ChatItem.Message)?.text?.length ?: 0
-  LaunchedEffect(items.size, lastText) {
-    if (items.isNotEmpty()) {
+  val scope = rememberCoroutineScope()
+  val isAtBottom by remember {
+    derivedStateOf {
+      val info = listState.layoutInfo
+      val lastVisible = info.visibleItemsInfo.lastOrNull() ?: return@derivedStateOf true
+      lastVisible.index >= (info.totalItemsCount - 1).coerceAtLeast(0) &&
+          (lastVisible.offset + lastVisible.size) <= (info.viewportEndOffset + 80)
+    }
+  }
+  var autoScrollEnabled by remember { mutableStateOf(true) }
+  LaunchedEffect(listState.isScrollInProgress) {
+    if (listState.isScrollInProgress) {
+      autoScrollEnabled = isAtBottom
+    }
+  }
+  val lastItem = items.lastOrNull()
+  val lastMsgId = (lastItem as? ChatItem.Message)?.id
+  val lastText = (lastItem as? ChatItem.Message)?.text?.length ?: 0
+  val lastThinking = (lastItem as? ChatItem.Message)?.thinking?.length ?: 0
+  LaunchedEffect(lastMsgId) {
+    if (lastItem is ChatItem.Message && (lastItem.isUser || lastItem.isLoading)) {
+      autoScrollEnabled = true
+    }
+  }
+  LaunchedEffect(items.size, lastText, lastThinking, autoScrollEnabled) {
+    if (autoScrollEnabled && items.isNotEmpty()) {
       listState.animateScrollToItem(items.lastIndex)
     }
   }
@@ -371,21 +495,35 @@ private fun Transcript(
           .lastOrNull { it is ChatItem.Message && !it.isUser }
           ?.takeIf { lastUserIndex >= 0 && items.indexOf(it) > lastUserIndex }
           ?.id
-  LazyColumn(
-      modifier = modifier.fillMaxWidth(),
-      state = listState,
-      contentPadding = PaddingValues(vertical = 8.dp),
-  ) {
-    itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
-      when (item) {
-        is ChatItem.Message ->
-            MessageBubble(
-                message = item,
-                // The welcome text before the first question gets no actions.
-                showActions = firstUserIndex in 0 until index,
-                onRetry = if (canRetry && item.id == lastReplyId) onRetry else null,
-            )
-        is ChatItem.ToolEvent -> ToolEventChip(item)
+  Box(modifier = modifier.fillMaxWidth()) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        state = listState,
+        contentPadding = PaddingValues(vertical = 8.dp),
+    ) {
+      itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
+        when (item) {
+          is ChatItem.Message ->
+              MessageBubble(
+                  message = item,
+                  // The welcome text before the first question gets no actions.
+                  showActions = item.isUser || firstUserIndex in 0 until index,
+                  onRetry = if (canRetry && item.id == lastReplyId) onRetry else null,
+                  onEdit = if (canEdit && item.isUser) ({ onEditMessage(item) }) else null,
+              )
+          is ChatItem.ToolEvent -> ToolEventChip(item)
+        }
+      }
+    }
+    if (!isAtBottom && items.isNotEmpty()) {
+      FilledTonalIconButton(
+          onClick = {
+            autoScrollEnabled = true
+            scope.launch { listState.animateScrollToItem(items.lastIndex) }
+          },
+          modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).size(36.dp),
+      ) {
+        Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Scroll to bottom")
       }
     }
   }
@@ -429,7 +567,12 @@ internal fun markdownBubblePalette(
 }
 
 @Composable
-private fun MessageBubble(message: ChatItem.Message, showActions: Boolean, onRetry: (() -> Unit)?) {
+private fun MessageBubble(
+    message: ChatItem.Message,
+    showActions: Boolean,
+    onRetry: (() -> Unit)?,
+    onEdit: (() -> Unit)?,
+) {
   val context = LocalContext.current
   val images = remember(context) { assistantImageLoader(context) }
   val palette =
@@ -450,48 +593,105 @@ private fun MessageBubble(message: ChatItem.Message, showActions: Boolean, onRet
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth(0.88f),
     ) {
-      Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-        if (message.isLoading && message.text.isBlank()) {
-          TypingIndicator(color = palette.contentColor)
-        } else if (message.isStopped && message.text.isBlank()) {
-          Text(
-              "Stopped before an answer arrived.",
-              style = MaterialTheme.typography.bodyMedium,
-              color = palette.contentColor.copy(alpha = 0.7f),
+      Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+        if (!message.isUser && message.thinking.isNotBlank()) {
+          ThinkingSection(
+              thinking = message.thinking,
+              isThinking = message.isThinking,
           )
-        } else {
-          key(palette.codeBackgroundColor, palette.codeTextColor, palette.linkColor) {
-            MarkdownText(
-                markdown = sanitizeMarkdownTables(message.text),
-                imageLoader = images,
-                linkColor = palette.linkColor,
-                syntaxHighlightColor = palette.codeBackgroundColor,
-                syntaxHighlightTextColor = palette.codeTextColor,
-                style = MaterialTheme.typography.bodyMedium.copy(color = palette.contentColor),
-            )
+          if (message.text.isNotBlank() || message.isThinking) {
+            Spacer(Modifier.size(8.dp))
           }
+        }
+        when {
+          message.isLoading && message.text.isBlank() && message.thinking.isBlank() ->
+              TypingIndicator(color = palette.contentColor)
+          message.isThinking && message.text.isBlank() ->
+              TypingIndicator(color = palette.contentColor)
+          message.isStopped && message.text.isBlank() ->
+              Text(
+                  "Stopped before an answer arrived.",
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = palette.contentColor.copy(alpha = 0.7f),
+              )
+          message.text.isNotBlank() ->
+              key(palette.codeBackgroundColor, palette.codeTextColor, palette.linkColor) {
+                MarkdownText(
+                    markdown = sanitizeMarkdownTables(message.text),
+                    imageLoader = images,
+                    linkColor = palette.linkColor,
+                    syntaxHighlightColor = palette.codeBackgroundColor,
+                    syntaxHighlightTextColor = palette.codeTextColor,
+                    style = MaterialTheme.typography.bodyMedium.copy(color = palette.contentColor),
+                )
+              }
         }
       }
     }
     val showCopy =
         showActions &&
-            !message.isUser &&
             !message.isError &&
             !message.isLoading &&
             !message.isStreaming &&
+            !message.isThinking &&
             message.text.isNotBlank()
-    if (showCopy || onRetry != null) {
+    if (showCopy || onRetry != null || onEdit != null) {
       MessageActions(
           text = message.text.takeIf { showCopy },
           isStopped = message.isStopped && message.text.isNotBlank(),
           onRetry = onRetry,
+          onEdit = onEdit,
       )
     }
   }
 }
 
 @Composable
-private fun MessageActions(text: String?, isStopped: Boolean, onRetry: (() -> Unit)?) {
+private fun ThinkingSection(thinking: String, isThinking: Boolean) {
+  var expanded by remember { mutableStateOf(false) }
+  Surface(
+      color = MaterialTheme.colorScheme.surfaceContainerLow,
+      contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+      shape = RoundedCornerShape(10.dp),
+      modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
+  ) {
+    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+      Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.fillMaxWidth(),
+      ) {
+        Text(
+            text = if (isThinking) "Reasoning…" else "Reasoning",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            imageVector =
+                if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+            contentDescription = if (expanded) "Hide reasoning" else "Show reasoning",
+            modifier = Modifier.size(18.dp),
+        )
+      }
+      if (expanded) {
+        Text(
+            text = thinking,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun MessageActions(
+    text: String?,
+    isStopped: Boolean,
+    onRetry: (() -> Unit)?,
+    onEdit: (() -> Unit)?,
+) {
   val clipboard = LocalClipboard.current
   val coroutineScope = rememberCoroutineScope()
   Row(verticalAlignment = Alignment.CenterVertically) {
@@ -514,7 +714,17 @@ private fun MessageActions(text: String?, isStopped: Boolean, onRetry: (() -> Un
       ) {
         Icon(
             Icons.Outlined.ContentCopy,
-            contentDescription = "Copy answer",
+            contentDescription = "Copy message",
+            modifier = Modifier.size(16.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+    if (onEdit != null) {
+      IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
+        Icon(
+            Icons.Outlined.Edit,
+            contentDescription = "Edit and resend",
             modifier = Modifier.size(16.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -525,6 +735,127 @@ private fun MessageActions(text: String?, isStopped: Boolean, onRetry: (() -> Un
         Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(4.dp))
         Text("Retry", style = MaterialTheme.typography.labelMedium)
+      }
+    }
+  }
+}
+
+@Composable
+private fun EditMessageDialog(
+    initialText: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+  var draft by remember(initialText) { mutableStateOf(initialText) }
+  AlertDialog(
+      onDismissRequest = onDismiss,
+      title = { Text("Edit message") },
+      text = {
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it },
+            minLines = 2,
+            maxLines = 6,
+            modifier = Modifier.fillMaxWidth(),
+        )
+      },
+      confirmButton = {
+        TextButton(onClick = { onConfirm(draft) }, enabled = draft.isNotBlank()) {
+          Text("Send")
+        }
+      },
+      dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+  )
+}
+
+private fun formatHistoryTimestamp(epochMs: Long): String =
+    DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.getDefault())
+        .withZone(ZoneId.systemDefault())
+        .format(Instant.ofEpochMilli(epochMs))
+
+@Composable
+private fun ChatHistoryDialog(
+    sessions: List<SavedChatSummary>,
+    currentSessionId: String?,
+    onSelect: (String) -> Unit,
+    onDelete: (String) -> Unit,
+    onClearAll: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+  AlertDialog(
+      onDismissRequest = onDismiss,
+      title = { Text("Saved chats") },
+      text = {
+        if (sessions.isEmpty()) {
+          Text(
+              "No saved chats yet. Your conversations appear here automatically.",
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        } else {
+          LazyColumn(
+              modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            items(sessions, key = { it.id }) { session ->
+              ChatHistoryRow(
+                  session = session,
+                  isCurrent = session.id == currentSessionId,
+                  onSelect = { onSelect(session.id) },
+                  onDelete = { onDelete(session.id) },
+              )
+            }
+          }
+        }
+      },
+      confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+      dismissButton = {
+        if (sessions.isNotEmpty()) {
+          TextButton(onClick = onClearAll) { Text("Clear all") }
+        }
+      },
+  )
+}
+
+@Composable
+private fun ChatHistoryRow(
+    session: SavedChatSummary,
+    isCurrent: Boolean,
+    onSelect: () -> Unit,
+    onDelete: () -> Unit,
+) {
+  Surface(
+      color =
+          if (isCurrent) MaterialTheme.colorScheme.secondaryContainer
+          else MaterialTheme.colorScheme.surfaceContainerHigh,
+      shape = RoundedCornerShape(10.dp),
+      modifier = Modifier.fillMaxWidth().clickable(onClick = onSelect),
+  ) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+            text = session.title,
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = "${session.contextLabel} · ${formatHistoryTimestamp(session.updatedAtEpochMs)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+      }
+      IconButton(onClick = onDelete) {
+        Icon(
+            Icons.Outlined.Delete,
+            contentDescription = "Delete chat",
+            modifier = Modifier.size(18.dp),
+        )
       }
     }
   }

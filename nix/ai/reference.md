@@ -31,6 +31,7 @@ app/src/main/java/foo/pilz/freaklog/
 │   │   ├── AiToolLabels.kt          # Human-readable tool chips
 │   │   ├── ToolParam.kt             # JSON Schema helpers for tool declarations
 │   │   ├── anodyne/                 # AnodyneWiki API client + lookup tools
+│   │   ├── history/                 # Encrypted saved chat sessions (`AiChatHistoryStore`)
 │   │   ├── profiles/                # Provider profiles, presets, Keystore key encryption
 │   │   └── provider/                # AiConversation, SSE, OpenAI/Anthropic/Gemini clients
 │   ├── export/                 # JSON export/import serializers

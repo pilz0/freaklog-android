@@ -169,24 +169,50 @@ private fun EditorForm(
         onRemoveSaved = viewModel::removeSavedKey,
     )
     ModelField(state = state, viewModel = viewModel)
-    if (draft.standard == AiApiStandard.ANTHROPIC_MESSAGES) {
-      OutlinedTextField(
-          value = draft.maxOutputTokens,
-          onValueChange = { value ->
-            viewModel.edit { it.copy(maxOutputTokens = value.filter(Char::isDigit).take(6)) }
-          },
-          label = { Text("Max output tokens") },
-          supportingText = {
-            Text("Upper limit for one answer. The Anthropic standard requires it.")
-          },
-          singleLine = true,
-          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-          modifier = Modifier.fillMaxWidth(),
-      )
-    }
+    ModelParametersFields(state = state, viewModel = viewModel)
     TestConnectionRow(state = state, onTest = viewModel::testConnection)
     Spacer(Modifier.size(24.dp))
   }
+}
+
+@Composable
+private fun ModelParametersFields(
+    state: AiProfileEditorState,
+    viewModel: AiProfileEditorViewModel,
+) {
+  val draft = state.draft
+  OutlinedTextField(
+      value = draft.maxOutputTokens,
+      onValueChange = { value ->
+        viewModel.edit { it.copy(maxOutputTokens = value.filter(Char::isDigit).take(6)) }
+      },
+      label = { Text("Max output tokens") },
+      supportingText = {
+        Text("Upper limit for one answer (256–128000). Raise this if replies get cut off.")
+      },
+      singleLine = true,
+      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+      modifier = Modifier.fillMaxWidth(),
+  )
+  OutlinedTextField(
+      value = draft.temperature,
+      onValueChange = { value ->
+        val filtered = value.filter { it.isDigit() || it == '.' || it == ',' }.take(5)
+        viewModel.edit { it.copy(temperature = filtered) }
+      },
+      label = { Text("Temperature (optional)") },
+      placeholder = { Text("Provider default") },
+      isError = state.temperatureError != null,
+      supportingText = {
+        Text(
+            state.temperatureError
+                ?: "0 = focused, 1+ = varied. Leave blank for provider default or reasoning models."
+        )
+      },
+      singleLine = true,
+      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+      modifier = Modifier.fillMaxWidth(),
+  )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

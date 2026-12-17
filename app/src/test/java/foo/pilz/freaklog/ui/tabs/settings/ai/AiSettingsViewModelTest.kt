@@ -1,6 +1,8 @@
 package foo.pilz.freaklog.ui.tabs.settings.ai
 
 import androidx.lifecycle.viewModelScope
+import foo.pilz.freaklog.data.ai.history.AiChatHistoryStore
+import foo.pilz.freaklog.data.ai.history.SavedAiChatSession
 import foo.pilz.freaklog.data.ai.profiles.AiProfile
 import foo.pilz.freaklog.data.ai.profiles.AiProfileStore
 import foo.pilz.freaklog.data.ai.profiles.AiProviderPreset
@@ -35,6 +37,7 @@ class AiSettingsViewModelTest {
   private val profileStore = mockk<AiProfileStore>()
   private val userPreferences = mockk<UserPreferences>()
   private val webSettings = mockk<AiWebSettingsStore>()
+  private val historyStore = mockk<AiChatHistoryStore>()
 
   @Before
   fun setUp() {
@@ -57,9 +60,26 @@ class AiSettingsViewModelTest {
     every { userPreferences.aiAssistantEnabledFlow } returns flowOf(true)
     every { userPreferences.aiAnodyneEnabledFlow } returns flowOf(false)
     every { userPreferences.aiVitalsEnabledFlow } returns flowOf(true)
+    every { userPreferences.aiCustomInstructionsFlow } returns flowOf("Be concise")
     coEvery { userPreferences.saveAiAssistantEnabled(any()) } returns Unit
     coEvery { userPreferences.saveAiAnodyneEnabled(any()) } returns Unit
     coEvery { userPreferences.saveAiVitalsEnabled(any()) } returns Unit
+    coEvery { userPreferences.saveAiCustomInstructions(any()) } returns Unit
+
+    every { historyStore.sessionsFlow } returns
+        flowOf(
+            listOf(
+                SavedAiChatSession(
+                    id = "s1",
+                    title = "Chat",
+                    updatedAtEpochMs = 1L,
+                    items = emptyList(),
+                    history = emptyList(),
+                )
+            )
+        )
+    coEvery { historyStore.list() } returns emptyList()
+    coEvery { historyStore.clearAll() } returns Unit
 
     every { webSettings.isEnabledFlow } returns flowOf(true)
     every { webSettings.searchEngineFlow } returns flowOf(AiWebSearchEngine.BRAVE)
@@ -79,10 +99,11 @@ class AiSettingsViewModelTest {
   @Test
   fun `migrates legacy settings exposes state and persists all updates`() =
       runTest(testDispatcher) {
-        val vm = AiSettingsViewModel(profileStore, userPreferences, webSettings)
+        val vm = AiSettingsViewModel(profileStore, userPreferences, webSettings, historyStore)
         try {
           advanceUntilIdle()
           coVerify(exactly = 1) { profileStore.migrateLegacySettings() }
+          coVerify(exactly = 1) { historyStore.list() }
 
           assertTrue(vm.isEnabled.first { it })
           assertEquals("p1", vm.activeProfileId.first { it != null })
@@ -94,6 +115,8 @@ class AiSettingsViewModelTest {
           assertEquals("https://search.example", vm.searxngUrl.first { it.isNotEmpty() })
           assertTrue(vm.hasBraveApiKey.first { it })
           assertTrue(vm.isVitalsEnabled.first { it })
+          assertEquals("Be concise", vm.customInstructions.first { it.isNotEmpty() })
+          assertEquals(1, vm.savedChatCount.first { it > 0 })
 
           vm.setEnabled(false)
           vm.setAnodyneEnabled(true)
@@ -103,12 +126,16 @@ class AiSettingsViewModelTest {
           vm.saveBraveApiKey("secret-key")
           vm.removeBraveApiKey()
           vm.setVitalsEnabled(false)
+          vm.saveCustomInstructions("Updated")
+          vm.clearChatHistory()
           vm.setActive("p2")
           advanceUntilIdle()
 
           coVerify(exactly = 1) { userPreferences.saveAiAssistantEnabled(false) }
           coVerify(exactly = 1) { userPreferences.saveAiAnodyneEnabled(true) }
           coVerify(exactly = 1) { userPreferences.saveAiVitalsEnabled(false) }
+          coVerify(exactly = 1) { userPreferences.saveAiCustomInstructions("Updated") }
+          coVerify(exactly = 1) { historyStore.clearAll() }
           coVerify(exactly = 1) { webSettings.setEnabled(false) }
           coVerify(exactly = 1) { webSettings.setSearchEngine(AiWebSearchEngine.SEARXNG) }
           coVerify(exactly = 1) { webSettings.setSearxngUrl("https://searx.local") }

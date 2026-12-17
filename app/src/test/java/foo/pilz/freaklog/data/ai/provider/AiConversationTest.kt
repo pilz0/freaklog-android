@@ -269,4 +269,71 @@ class AiConversationTest {
     assertThat(ran).isEqualTo(false)
     assertThat(chat.messages).isEmpty()
   }
+
+  @Test
+  fun parallelToolCallsRunConcurrentlyAndKeepResultOrder() = runTest {
+    val firstCall = AiToolCall("c1", "slow", emptyMap())
+    val secondCall = AiToolCall("c2", "fast", emptyMap())
+    val client = ScriptedClient(toolCall(firstCall, secondCall), text("Combined"))
+    val firstGate = CompletableDeferred<Unit>()
+    val secondStarted = CompletableDeferred<Unit>()
+    val chat =
+        conversation(client) { call ->
+          if (call.id == "c1") {
+            secondStarted.await()
+            firstGate.complete(Unit)
+          } else {
+            secondStarted.complete(Unit)
+            firstGate.await()
+          }
+          JSONObject().put("status", "success").put("tool", call.name)
+        }
+
+    val events = chat.send("run both").toList()
+    assertThat(events.take(2).map { it::class.simpleName })
+        .containsExactly("ToolStarted", "ToolStarted")
+    val secondReqMessages = client.requests[1].messages
+    val results = secondReqMessages[2] as AiMessage.ToolResults
+    assertThat(results.results.map { it.callId }).containsExactly("c1", "c2")
+    assertThat(events.last()).isEqualTo(AiTurnEvent.Completed("Combined"))
+  }
+
+  @Test
+  fun thinkingDeltasAreForwardedWithoutPollutingAnswerText() = runTest {
+    val client =
+        ScriptedClient(
+            listOf(
+                AiStreamEvent.ThinkingDelta("pondering"),
+                AiStreamEvent.TextDelta("Answer"),
+                AiStreamEvent.Completed(
+                    AiMessage.Assistant("Answer", thinking = "pondering"),
+                    "stop",
+                ),
+            )
+        )
+    val chat =
+        AiConversation(client, "m", "sys", emptyList(), 1000, { JSONObject() }, temperature = 0.3)
+    val events = chat.send("why").toList()
+    assertThat(events)
+        .containsExactly(
+            AiTurnEvent.ThinkingDelta("pondering"),
+            AiTurnEvent.TextDelta("Answer"),
+            AiTurnEvent.Completed("Answer"),
+        )
+    assertThat(client.requests.single().temperature).isEqualTo(0.3)
+  }
+
+  @Test
+  fun rollbackToUserMessageRemovesThatTurnAndFollowingHistory() = runTest {
+    val client = ScriptedClient(text("first reply"), text("second reply"), text("third reply"))
+    val chat = conversation(client)
+    chat.send("q1").toList()
+    chat.send("q2").toList()
+    chat.send("q3").toList()
+
+    assertThat(chat.rollbackToUserMessage(1)).isEqualTo("q2")
+    assertThat(chat.messages)
+        .containsExactly(AiMessage.User("q1"), AiMessage.Assistant("first reply"))
+    assertThat(chat.rollbackToUserMessage(5)).isNull()
+  }
 }

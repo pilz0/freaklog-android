@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -64,6 +65,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import foo.pilz.freaklog.data.ai.profiles.AiProfile
 import foo.pilz.freaklog.data.ai.web.AiWebSearchEngine
 import foo.pilz.freaklog.data.ai.web.WebUrlValidator
+import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import foo.pilz.freaklog.ui.tabs.settings.health.coreHealthConnectPermissions
 import foo.pilz.freaklog.ui.tabs.settings.health.readGrantedVitalLabels
 import foo.pilz.freaklog.ui.theme.horizontalPadding
@@ -134,6 +136,14 @@ fun AiAssistantSettingsScreen(
           enabled = viewModel.isVitalsEnabled.collectAsStateWithLifecycle().value,
           onEnabledChange = viewModel::setVitalsEnabled,
           navigateToHealthSettings = navigateToHealthSettings,
+      )
+      PersonalizationSection(
+          savedInstructions = viewModel.customInstructions.collectAsStateWithLifecycle().value,
+          onSaveInstructions = viewModel::saveCustomInstructions,
+      )
+      ChatHistorySection(
+          savedChatCount = viewModel.savedChatCount.collectAsStateWithLifecycle().value,
+          onClearHistory = viewModel::clearChatHistory,
       )
       Spacer(Modifier.size(24.dp))
     }
@@ -531,6 +541,95 @@ private fun VitalsToolsSection(
     )
   }
   TextButton(onClick = navigateToHealthSettings) { Text("Health & vitals settings") }
+}
+
+@Composable
+private fun PersonalizationSection(
+    savedInstructions: String,
+    onSaveInstructions: (String) -> Unit,
+) {
+  var draft by remember { mutableStateOf(savedInstructions) }
+  var hasEdited by remember { mutableStateOf(false) }
+  LaunchedEffect(savedInstructions) {
+    if (!hasEdited) draft = savedInstructions
+  }
+  val hasUnsavedChanges = draft.trim() != savedInstructions.trim()
+  Text(
+      "Personalization",
+      style = MaterialTheme.typography.titleMedium,
+      modifier = Modifier.padding(top = 12.dp),
+  )
+  Text(
+      text =
+          "Optional context and instructions included in every conversation (for example, " +
+              "medications, sensitivities, weight, or preferred response style).",
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+  )
+  OutlinedTextField(
+      value = draft,
+      onValueChange = { value ->
+        hasEdited = true
+        draft = value.take(UserPreferences.MAX_AI_CUSTOM_INSTRUCTIONS_CHARS)
+      },
+      label = { Text("Custom instructions") },
+      placeholder = { Text("e.g. Keep answers concise; I take an SSRI") },
+      minLines = 3,
+      maxLines = 6,
+      supportingText = {
+        Text("${draft.length} / ${UserPreferences.MAX_AI_CUSTOM_INSTRUCTIONS_CHARS}")
+      },
+      modifier = Modifier.fillMaxWidth(),
+  )
+  OutlinedButton(
+      onClick = {
+        onSaveInstructions(draft)
+        hasEdited = false
+      },
+      enabled = hasUnsavedChanges,
+  ) {
+    Text("Save")
+  }
+}
+
+@Composable
+private fun ChatHistorySection(
+    savedChatCount: Int,
+    onClearHistory: () -> Unit,
+) {
+  if (savedChatCount <= 0) return
+  var confirmClear by remember { mutableStateOf(false) }
+  Text(
+      "Chat history",
+      style = MaterialTheme.typography.titleMedium,
+      modifier = Modifier.padding(top = 12.dp),
+  )
+  Text(
+      text =
+          "$savedChatCount saved conversation${if (savedChatCount == 1) "" else "s"} stored " +
+              "encrypted on this device.",
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+  )
+  OutlinedButton(onClick = { confirmClear = true }) { Text("Clear saved chats") }
+  if (confirmClear) {
+    AlertDialog(
+        onDismissRequest = { confirmClear = false },
+        title = { Text("Clear saved chats?") },
+        text = { Text("All saved AI assistant conversations will be deleted from this device.") },
+        confirmButton = {
+          TextButton(
+              onClick = {
+                confirmClear = false
+                onClearHistory()
+              }
+          ) {
+            Text("Clear")
+          }
+        },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+    )
+  }
 }
 
 private fun hostOf(url: String): String =

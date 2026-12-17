@@ -34,11 +34,22 @@ data class AiProfileDraft(
     val baseUrl: String = preset.baseUrl,
     val model: String = preset.suggestedModel,
     val maxOutputTokens: String = AiProfile.DEFAULT_MAX_OUTPUT_TOKENS.toString(),
+    val temperature: String = "",
     /** Newly typed key. Blank means "keep the saved key" unless [removeSavedKey] is set. */
     val apiKey: String = "",
     val hasSavedKey: Boolean = false,
     val removeSavedKey: Boolean = false,
 )
+
+/**
+ * Parses optional temperature (`0.0..2.0`, accepting `,` or `.`); returns null if blank or invalid.
+ */
+internal fun parseTemperature(raw: String): Double? {
+  val normalized = raw.trim().replace(',', '.')
+  if (normalized.isEmpty()) return null
+  val parsed = normalized.toDoubleOrNull() ?: return null
+  return parsed.takeIf { it.isFinite() && it in 0.0..2.0 }
+}
 
 sealed interface ConnectionTest {
   data object Idle : ConnectionTest
@@ -59,6 +70,14 @@ data class AiProfileEditorState(
     val modelsError: String? = null,
     val test: ConnectionTest = ConnectionTest.Idle,
 ) {
+  val temperatureError: String?
+    get() =
+        if (draft.temperature.isNotBlank() && parseTemperature(draft.temperature) == null) {
+          "Enter a number between 0.0 and 2.0, or leave blank for provider default."
+        } else {
+          null
+        }
+
   val missingKey: Boolean
     get() =
         draft.preset.requiresApiKey &&
@@ -70,7 +89,8 @@ data class AiProfileEditorState(
         draft.name.isNotBlank() &&
             draft.baseUrl.isNotBlank() &&
             !isInsecureRemoteUrl(draft.baseUrl) &&
-            draft.model.isNotBlank()
+            draft.model.isNotBlank() &&
+            temperatureError == null
 }
 
 @HiltViewModel
@@ -105,6 +125,7 @@ constructor(
                       baseUrl = existing.baseUrl,
                       model = existing.model,
                       maxOutputTokens = existing.maxOutputTokens.toString(),
+                      temperature = existing.temperature?.toString().orEmpty(),
                       hasSavedKey = hasKey,
                   ),
           )
@@ -218,6 +239,7 @@ constructor(
               maxOutputTokens =
                   draft.maxOutputTokens.toIntOrNull()?.coerceIn(MIN_TOKENS, MAX_TOKENS)
                       ?: AiProfile.DEFAULT_MAX_OUTPUT_TOKENS,
+              temperature = parseTemperature(draft.temperature),
           )
       val key =
           when {

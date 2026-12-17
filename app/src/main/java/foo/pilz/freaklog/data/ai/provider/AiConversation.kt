@@ -1,11 +1,17 @@
 package foo.pilz.freaklog.data.ai.provider
 
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** What happens during one user turn, in order. */
 sealed interface AiTurnEvent {
+  data class ThinkingDelta(val text: String) : AiTurnEvent
+
   data class TextDelta(val text: String) : AiTurnEvent
 
   /** [key] is unique within the turn and pairs a start with its finish. */
@@ -38,6 +44,8 @@ class AiConversation(
     private val maxOutputTokens: Int,
     private val executeTool: suspend (AiToolCall) -> JSONObject,
     private val maxToolRounds: Int = DEFAULT_MAX_TOOL_ROUNDS,
+    private val temperature: Double? = null,
+    initialHistory: List<AiMessage> = emptyList(),
 ) {
   companion object {
     const val DEFAULT_MAX_TOOL_ROUNDS = 8
@@ -49,7 +57,7 @@ class AiConversation(
     private val TRUNCATED_STOP_REASONS = setOf("length", "max_tokens", "MAX_TOKENS")
   }
 
-  private val history = mutableListOf<AiMessage>()
+  private val history = initialHistory.toMutableList()
 
   val messages: List<AiMessage>
     get() = history.toList()
@@ -57,7 +65,7 @@ class AiConversation(
   /**
    * False once the last turn's user message was removed again, so there is nothing to roll back.
    */
-  private var lastTurnInHistory = false
+  private var lastTurnInHistory = initialHistory.any { it is AiMessage.User }
 
   fun send(text: String): Flow<AiTurnEvent> = flow {
     val checkpoint = history.size
@@ -73,6 +81,7 @@ class AiConversation(
         var stopReason: String? = null
         client.stream(request()).collect { event ->
           when (event) {
+            is AiStreamEvent.ThinkingDelta -> emit(AiTurnEvent.ThinkingDelta(event.text))
             is AiStreamEvent.TextDelta -> {
               partial.append(event.text)
               emit(AiTurnEvent.TextDelta(event.text))
@@ -119,14 +128,7 @@ class AiConversation(
               "The assistant asked for too many tools at once. Try a more specific question."
           )
         }
-        val results =
-            assistant.toolCalls.mapIndexed { index, call ->
-              val key = "$round-$index"
-              emit(AiTurnEvent.ToolStarted(key, call))
-              val result = executeTool(call)
-              emit(AiTurnEvent.ToolFinished(key, call, result))
-              AiToolResult(call.id, call.name, result)
-            }
+        val results = executeToolRound(round, assistant.toolCalls)
         history += AiMessage.ToolResults(results)
         partial.setLength(0)
       }
@@ -136,6 +138,39 @@ class AiConversation(
     } finally {
       if (!finished) repair(checkpoint, partial.toString())
     }
+  }
+
+  private suspend fun FlowCollector<AiTurnEvent>.executeToolRound(
+      round: Int,
+      calls: List<AiToolCall>,
+  ): List<AiToolResult> {
+    if (calls.size == 1) {
+      val call = calls[0]
+      val key = "$round-0"
+      emit(AiTurnEvent.ToolStarted(key, call))
+      val result = executeTool(call)
+      emit(AiTurnEvent.ToolFinished(key, call, result))
+      return listOf(AiToolResult(call.id, call.name, result))
+    }
+    val ordered = arrayOfNulls<AiToolResult>(calls.size)
+    coroutineScope {
+      val completed = Channel<Triple<Int, String, JSONObject>>(calls.size)
+      calls.forEachIndexed { index, call ->
+        val key = "$round-$index"
+        emit(AiTurnEvent.ToolStarted(key, call))
+        launch {
+          val result = executeTool(call)
+          completed.send(Triple(index, key, result))
+        }
+      }
+      repeat(calls.size) {
+        val (index, key, result) = completed.receive()
+        val call = calls[index]
+        emit(AiTurnEvent.ToolFinished(key, call, result))
+        ordered[index] = AiToolResult(call.id, call.name, result)
+      }
+    }
+    return ordered.filterNotNull()
   }
 
   /**
@@ -154,7 +189,29 @@ class AiConversation(
     return text
   }
 
-  private fun request() = AiChatRequest(model, system, history.toList(), tools, maxOutputTokens)
+  /**
+   * Removes the [userOccurrenceIndex]-th user message (0-based) and everything after it, returning
+   * its text so the user can edit and resend from that point.
+   */
+  fun rollbackToUserMessage(userOccurrenceIndex: Int): String? {
+    if (userOccurrenceIndex < 0) return null
+    var seen = 0
+    val historyIndex = history.indexOfFirst { message ->
+      if (message is AiMessage.User) {
+        if (seen == userOccurrenceIndex) return@indexOfFirst true
+        seen++
+      }
+      false
+    }
+    if (historyIndex < 0) return null
+    val text = (history[historyIndex] as AiMessage.User).text
+    while (history.size > historyIndex) history.removeAt(history.lastIndex)
+    lastTurnInHistory = history.any { it is AiMessage.User }
+    return text
+  }
+
+  private fun request() =
+      AiChatRequest(model, system, history.toList(), tools, maxOutputTokens, temperature)
 
   private fun repair(checkpoint: Int, partialText: String) {
     var text = partialText

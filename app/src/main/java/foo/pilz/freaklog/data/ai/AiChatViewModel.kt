@@ -5,11 +5,17 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import foo.pilz.freaklog.data.ai.history.AiChatHistoryStore
+import foo.pilz.freaklog.data.ai.history.SavedAiChatSession
+import foo.pilz.freaklog.data.ai.history.toAiMessage
+import foo.pilz.freaklog.data.ai.history.toChatItem
+import foo.pilz.freaklog.data.ai.history.toSaved
 import foo.pilz.freaklog.data.ai.profiles.AiProfile
 import foo.pilz.freaklog.data.ai.profiles.AiProfileStore
 import foo.pilz.freaklog.data.ai.provider.AiConversation
 import foo.pilz.freaklog.data.ai.provider.AiException
 import foo.pilz.freaklog.data.ai.provider.AiTurnEvent
+import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -26,7 +32,7 @@ sealed interface ChatItem {
   val id: String
 
   data class Message(
-      override val id: String = java.util.UUID.randomUUID().toString(),
+      override val id: String = UUID.randomUUID().toString(),
       val text: String,
       val isUser: Boolean,
       /** Waiting for the first token. */
@@ -36,11 +42,13 @@ sealed interface ChatItem {
       val isError: Boolean = false,
       /** The user pressed Stop before the reply finished. */
       val isStopped: Boolean = false,
+      val thinking: String = "",
+      val isThinking: Boolean = false,
   ) : ChatItem
 
   /** Inline status chip describing a tool the assistant just executed. */
   data class ToolEvent(
-      override val id: String = java.util.UUID.randomUUID().toString(),
+      override val id: String = UUID.randomUUID().toString(),
       val toolName: String,
       val args: Map<String, Any?>,
       /** What the tool does, in words, e.g. "Searched the journal for “mdma”". */
@@ -55,6 +63,14 @@ sealed interface ChatItem {
     }
   }
 }
+
+data class SavedChatSummary(
+    val id: String,
+    val title: String,
+    val contextLabel: String,
+    val updatedAtEpochMs: Long,
+    val experienceId: Int?,
+)
 
 data class AiChatUiState(
     val items: List<ChatItem> = emptyList(),
@@ -72,6 +88,8 @@ data class AiChatUiState(
     /** The last turn can be sent again (it finished, failed or was stopped). */
     val canRetry: Boolean = false,
     val suggestionPrompts: List<String> = DEFAULT_SUGGESTIONS,
+    val savedSessions: List<SavedChatSummary> = emptyList(),
+    val currentSessionId: String? = null,
 ) {
   companion object {
     val DEFAULT_SUGGESTIONS =
@@ -100,6 +118,7 @@ class AiChatViewModel
 constructor(
     private val repository: AiChatbotRepository,
     private val profileStore: AiProfileStore,
+    private val historyStore: AiChatHistoryStore,
     private val auth: foo.pilz.freaklog.ui.tabs.settings.lock.BiometricAuthManager,
 ) : ViewModel() {
 
@@ -108,6 +127,11 @@ constructor(
 
     /** Minimum time between transcript updates while text streams in. */
     private const val STREAM_UPDATE_INTERVAL_MS = 50L
+
+    private const val WELCOME_TEXT =
+        "Hi! I'm your in-app journal assistant. I can search your past " +
+            "experiences, summarise patterns, and answer harm-reduction questions. " +
+            "Try a suggestion below or ask me anything."
   }
 
   private val _uiState = MutableStateFlow(AiChatUiState())
@@ -115,6 +139,7 @@ constructor(
 
   private var experienceId: Int? = null
   private var initialized = false
+  private var currentSessionId: String? = null
   private var conversation: AiConversation? = null
   private var activeJob: Job? = null
   private var contextJob: Job? = null
@@ -135,6 +160,7 @@ constructor(
           sessionToken++
           conversation = null
           initialized = false
+          currentSessionId = null
           // Profiles are settings, not chat content; the profile flow won't re-emit them.
           _uiState.update {
             AiChatUiState(profiles = it.profiles, activeProfileId = it.activeProfileId)
@@ -148,13 +174,56 @@ constructor(
         _uiState.update { it.copy(profiles = profiles, activeProfileId = active) }
       }
     }
+    viewModelScope.launch {
+      combine(historyStore.sessionsFlow, auth.shouldLock) { sessions, locked ->
+            if (locked) {
+              emptyList()
+            } else {
+              sessions.map { s ->
+                SavedChatSummary(
+                    id = s.id,
+                    title = s.title,
+                    contextLabel = s.contextLabel,
+                    updatedAtEpochMs = s.updatedAtEpochMs,
+                    experienceId = s.experienceId,
+                )
+              }
+            }
+          }
+          .collect { summaries -> _uiState.update { it.copy(savedSessions = summaries) } }
+    }
   }
 
   fun initialize(expId: Int?) {
+    if (auth.shouldLock.value) return
     if (initialized && experienceId == expId && conversation != null) return
     initialized = true
     experienceId = expId
-    startNewChat()
+    contextJob?.cancel()
+    sessionToken++
+    val token = sessionToken
+    conversation = null
+    contextJob = viewModelScope.launch {
+      _uiState.update {
+        it.copy(
+            items = emptyList(),
+            isContextLoading = true,
+            isAssistantBusy = false,
+            statusMessage = null,
+            canRetry = false,
+        )
+      }
+      val saved = historyStore.latestForExperience(expId)
+      if (token != sessionToken || auth.shouldLock.value) return@launch
+      if (saved != null && saved.items.any { it.isUser }) {
+        restoreSessionLocked(saved, token)
+      } else {
+        currentSessionId = UUID.randomUUID().toString()
+        val result = repository.createChatSession(expId)
+        if (token != sessionToken || auth.shouldLock.value) return@launch
+        applySessionResult(result, restoredItems = null)
+      }
+    }
   }
 
   fun clearChat() {
@@ -171,12 +240,44 @@ constructor(
     }
   }
 
+  fun loadSession(sessionId: String) {
+    if (auth.shouldLock.value || _uiState.value.isAssistantBusy) return
+    contextJob?.cancel()
+    sessionToken++
+    val token = sessionToken
+    conversation = null
+    contextJob = viewModelScope.launch {
+      val saved = historyStore.getSession(sessionId) ?: return@launch
+      if (token != sessionToken || auth.shouldLock.value) return@launch
+      restoreSessionLocked(saved, token)
+    }
+  }
+
+  fun deleteSession(sessionId: String) {
+    if (auth.shouldLock.value || _uiState.value.isAssistantBusy) return
+    viewModelScope.launch {
+      historyStore.delete(sessionId)
+      if (sessionId == currentSessionId) {
+        startNewChat()
+      }
+    }
+  }
+
+  fun clearAllHistory() {
+    if (auth.shouldLock.value || _uiState.value.isAssistantBusy) return
+    viewModelScope.launch {
+      historyStore.clearAll()
+      startNewChat()
+    }
+  }
+
   private fun startNewChat() {
     if (auth.shouldLock.value) return
     contextJob?.cancel()
     sessionToken++
     val token = sessionToken
     conversation = null
+    currentSessionId = UUID.randomUUID().toString()
     contextJob = viewModelScope.launch {
       _uiState.update {
         it.copy(
@@ -185,15 +286,41 @@ constructor(
             isAssistantBusy = false,
             statusMessage = null,
             canRetry = false,
+            currentSessionId = currentSessionId,
         )
       }
       val result = repository.createChatSession(experienceId)
       if (token != sessionToken || auth.shouldLock.value) return@launch
-      applySessionResult(result)
+      applySessionResult(result, restoredItems = null)
     }
   }
 
-  private fun applySessionResult(result: AiChatSessionResult) {
+  private suspend fun restoreSessionLocked(saved: SavedAiChatSession, token: Int) {
+    experienceId = saved.experienceId
+    currentSessionId = saved.id
+    _uiState.update {
+      it.copy(
+          items = emptyList(),
+          isContextLoading = true,
+          isAssistantBusy = false,
+          statusMessage = null,
+          canRetry = false,
+          currentSessionId = saved.id,
+      )
+    }
+    val result =
+        repository.createChatSession(
+            experienceId = saved.experienceId,
+            initialHistory = saved.history.map { it.toAiMessage() },
+        )
+    if (token != sessionToken || auth.shouldLock.value) return
+    applySessionResult(result, restoredItems = saved.items.map { it.toChatItem() })
+  }
+
+  private fun applySessionResult(
+      result: AiChatSessionResult,
+      restoredItems: List<ChatItem>?,
+  ) {
     when (result) {
       is AiChatSessionResult.Disabled ->
           _uiState.update {
@@ -232,6 +359,13 @@ constructor(
           }
       is AiChatSessionResult.Ready -> {
         conversation = result.conversation
+        val initialItems =
+            if (!restoredItems.isNullOrEmpty()) {
+              restoredItems
+            } else {
+              listOf(ChatItem.Message(text = WELCOME_TEXT, isUser = false))
+            }
+        val hasUserTurns = initialItems.any { it is ChatItem.Message && it.isUser }
         _uiState.update {
           it.copy(
               isContextLoading = false,
@@ -239,22 +373,15 @@ constructor(
               isAssistantDisabled = false,
               modelName = result.profile.model,
               contextLabel = result.contextLabel,
+              canRetry = hasUserTurns,
+              currentSessionId = currentSessionId,
               suggestionPrompts =
                   if (experienceId == null) {
                     AiChatUiState.JOURNAL_SUGGESTIONS
                   } else {
                     AiChatUiState.DEFAULT_SUGGESTIONS
                   },
-              items =
-                  listOf(
-                      ChatItem.Message(
-                          text =
-                              "Hi! I'm your in-app journal assistant. I can search your past " +
-                                  "experiences, summarise patterns, and answer harm-reduction questions. " +
-                                  "Try a suggestion below or ask me anything.",
-                          isUser = false,
-                      )
-                  ),
+              items = initialItems,
           )
         }
       }
@@ -308,8 +435,14 @@ constructor(
         val items =
             state.items.mapNotNull { item ->
               when {
-                item is ChatItem.Message && (item.isLoading || item.isStreaming) ->
-                    item.copy(isLoading = false, isStreaming = false, isStopped = true)
+                item is ChatItem.Message &&
+                    (item.isLoading || item.isStreaming || item.isThinking) ->
+                    item.copy(
+                        isLoading = false,
+                        isStreaming = false,
+                        isThinking = false,
+                        isStopped = true,
+                    )
                 item is ChatItem.ToolEvent && item.status == ChatItem.ToolEvent.Status.Running ->
                     item.copy(status = ChatItem.ToolEvent.Status.Error, resultSummary = "stopped")
                 else -> item
@@ -317,6 +450,7 @@ constructor(
             }
         state.copy(items = items, isAssistantBusy = false, statusMessage = null, canRetry = true)
       }
+      persistCurrentSession()
     }
   }
 
@@ -337,11 +471,48 @@ constructor(
     sendMessage(text)
   }
 
+  /** Edits a past user prompt and resends from that turn onward. */
+  fun editAndResend(messageId: String, newText: String) {
+    val trimmed = newText.trim()
+    if (auth.shouldLock.value || trimmed.isBlank() || _uiState.value.isAssistantBusy) return
+    val items = _uiState.value.items
+    val msgIndex = items.indexOfFirst { it is ChatItem.Message && it.id == messageId && it.isUser }
+    if (msgIndex < 0) return
+    val userOccurrenceIndex = items.take(msgIndex).count { it is ChatItem.Message && it.isUser }
+    conversation?.rollbackToUserMessage(userOccurrenceIndex)
+    _uiState.update { state -> state.copy(items = items.take(msgIndex)) }
+    sendMessage(trimmed)
+  }
+
+  internal fun persistCurrentSession() {
+    if (auth.shouldLock.value) return
+    val chat = conversation ?: return
+    val state = _uiState.value
+    val firstUser =
+        state.items.firstOrNull { it is ChatItem.Message && it.isUser } as? ChatItem.Message
+            ?: return
+    val sessionId = currentSessionId ?: UUID.randomUUID().toString().also { currentSessionId = it }
+    val title = firstUser.text.trim().replace('\n', ' ').take(48).ifBlank { "Chat" }
+    val session =
+        SavedAiChatSession(
+            id = sessionId,
+            title = title,
+            experienceId = experienceId,
+            contextLabel = state.contextLabel ?: "Whole journal",
+            profileId = state.activeProfileId,
+            updatedAtEpochMs = System.currentTimeMillis(),
+            items = state.items.map { it.toSaved() },
+            history = chat.messages.map { it.toSaved() },
+        )
+    viewModelScope.launch { historyStore.upsert(session) }
+  }
+
   /**
    * Turns the [AiTurnEvent]s of one turn into transcript items. Text that arrives before a tool
    * call stays in its own bubble; the answer after the tools streams into a new one.
    */
   private inner class TurnRenderer(private var bubbleId: String, private val token: Int) {
+    private val thinking = StringBuilder()
     private val text = StringBuilder()
     private var lastFlush = 0L
     private val toolItemIds = mutableMapOf<String, String>()
@@ -349,103 +520,133 @@ constructor(
     fun handle(event: AiTurnEvent) {
       if (token != sessionToken) return
       when (event) {
+        is AiTurnEvent.ThinkingDelta -> {
+          thinking.append(event.text)
+          val now = SystemClock.elapsedRealtime()
+          if (now - lastFlush >= STREAM_UPDATE_INTERVAL_MS) {
+            lastFlush = now
+            flush(streaming = false, thinkingActive = true)
+            _uiState.update { it.copy(statusMessage = "Reasoning…") }
+          }
+        }
         is AiTurnEvent.TextDelta -> {
           text.append(event.text)
           val now = SystemClock.elapsedRealtime()
           if (now - lastFlush >= STREAM_UPDATE_INTERVAL_MS) {
             lastFlush = now
-            flush(streaming = true)
+            flush(streaming = true, thinkingActive = false)
             _uiState.update { it.copy(statusMessage = "Writing…") }
           }
         }
-        is AiTurnEvent.ToolStarted -> {
-          val chip =
-              ChatItem.ToolEvent(
-                  toolName = event.call.name,
-                  args = event.call.args,
-                  label = AiToolLabels.describe(event.call.name, event.call.args),
-              )
-          toolItemIds[event.key] = chip.id
-          if (text.isBlank()) {
-            insertBefore(bubbleId, chip)
-          } else {
-            // Keep the text written before the tool call and open a fresh bubble.
-            flush(streaming = false)
-            val next = ChatItem.Message(text = "", isUser = false, isLoading = true)
-            _uiState.update { it.copy(items = it.items + chip + next) }
-            bubbleId = next.id
-            text.setLength(0)
-          }
-          _uiState.update { it.copy(statusMessage = AiToolLabels.progress(event.call.name)) }
-        }
-        is AiTurnEvent.ToolFinished -> {
-          val isError = event.result.optString("status") == "error"
-          val status =
-              if (isError) ChatItem.ToolEvent.Status.Error else ChatItem.ToolEvent.Status.Success
-          toolItemIds[event.key]?.let { id ->
-            updateToolEvent(id) {
-              it.copy(
-                  status = status,
-                  resultSummary = AiToolLabels.summarise(event.call.name, event.result),
-              )
-            }
-          }
-          _uiState.update { it.copy(statusMessage = "Thinking…") }
-        }
-        is AiTurnEvent.Completed -> {
-          if (text.isBlank() && event.text.isNotBlank()) text.append(event.text)
-          if (text.isBlank()) {
-            // Only this turn counts: from its user message on.
-            val items = _uiState.value.items
-            val hadEarlierText =
-                items.drop(items.indexOfLast { it is ChatItem.Message && it.isUser } + 1).any {
-                  it is ChatItem.Message && !it.isUser && it.text.isNotBlank() && it.id != bubbleId
-                }
-            if (hadEarlierText) {
-              _uiState.update { s -> s.copy(items = s.items.filterNot { it.id == bubbleId }) }
-            } else {
-              text.append("The assistant returned an empty response.")
-              flush(streaming = false)
-            }
-          } else {
-            flush(streaming = false)
-          }
-          if (event.truncated) {
-            val notice =
-                ChatItem.Message(
-                    text =
-                        "The answer was cut off at the output limit. Raise Max tokens for " +
-                            "this profile in Settings → AI assistant.",
-                    isUser = false,
-                    isError = true,
-                )
-            _uiState.update { it.copy(items = it.items + notice) }
-          }
-          _uiState.update {
-            it.copy(isAssistantBusy = false, statusMessage = null, canRetry = true)
-          }
+        is AiTurnEvent.ToolStarted -> handleToolStarted(event)
+        is AiTurnEvent.ToolFinished -> handleToolFinished(event)
+        is AiTurnEvent.Completed -> handleCompleted(event)
+      }
+    }
+
+    private fun handleToolStarted(event: AiTurnEvent.ToolStarted) {
+      val chip =
+          ChatItem.ToolEvent(
+              toolName = event.call.name,
+              args = event.call.args,
+              label = AiToolLabels.describe(event.call.name, event.call.args),
+          )
+      toolItemIds[event.key] = chip.id
+      if (text.isBlank() && thinking.isBlank()) {
+        insertBefore(bubbleId, chip)
+      } else {
+        flush(streaming = false, thinkingActive = false)
+        val next = ChatItem.Message(text = "", isUser = false, isLoading = true)
+        _uiState.update { it.copy(items = it.items + chip + next) }
+        bubbleId = next.id
+        text.setLength(0)
+        thinking.setLength(0)
+      }
+      _uiState.update { it.copy(statusMessage = AiToolLabels.progress(event.call.name)) }
+    }
+
+    private fun handleToolFinished(event: AiTurnEvent.ToolFinished) {
+      val isError = event.result.optString("status") == "error"
+      val status =
+          if (isError) ChatItem.ToolEvent.Status.Error else ChatItem.ToolEvent.Status.Success
+      toolItemIds[event.key]?.let { id ->
+        updateToolEvent(id) {
+          it.copy(
+              status = status,
+              resultSummary = AiToolLabels.summarise(event.call.name, event.result),
+          )
         }
       }
+      _uiState.update { it.copy(statusMessage = "Thinking…") }
+    }
+
+    private fun handleCompleted(event: AiTurnEvent.Completed) {
+      if (text.isBlank() && event.text.isNotBlank()) text.append(event.text)
+      if (text.isBlank() && thinking.isBlank()) {
+        val items = _uiState.value.items
+        val hadEarlierText =
+            items.drop(items.indexOfLast { it is ChatItem.Message && it.isUser } + 1).any {
+              it is ChatItem.Message && !it.isUser && it.text.isNotBlank() && it.id != bubbleId
+            }
+        if (hadEarlierText) {
+          _uiState.update { s -> s.copy(items = s.items.filterNot { it.id == bubbleId }) }
+        } else {
+          text.append("The assistant returned an empty response.")
+          flush(streaming = false, thinkingActive = false)
+        }
+      } else {
+        flush(streaming = false, thinkingActive = false)
+      }
+      if (event.truncated) {
+        val notice =
+            ChatItem.Message(
+                text =
+                    "The answer was cut off at the output limit. Raise Max tokens for " +
+                        "this profile in Settings → AI assistant.",
+                isUser = false,
+                isError = true,
+            )
+        _uiState.update { it.copy(items = it.items + notice) }
+      }
+      _uiState.update {
+        it.copy(isAssistantBusy = false, statusMessage = null, canRetry = true)
+      }
+      persistCurrentSession()
     }
 
     fun fail(message: String, discardText: Boolean) {
       if (token != sessionToken) return
       if (text.isBlank() || discardText) {
         replaceMessage(bubbleId) {
-          it.copy(text = "Error: $message", isLoading = false, isStreaming = false, isError = true)
+          it.copy(
+              text = "Error: $message",
+              thinking = if (discardText) "" else thinking.toString(),
+              isLoading = false,
+              isStreaming = false,
+              isThinking = false,
+              isError = true,
+          )
         }
       } else {
-        flush(streaming = false)
+        flush(streaming = false, thinkingActive = false)
         val error = ChatItem.Message(text = "Error: $message", isUser = false, isError = true)
         _uiState.update { it.copy(items = it.items + error) }
       }
       _uiState.update { it.copy(isAssistantBusy = false, statusMessage = null, canRetry = true) }
+      persistCurrentSession()
     }
 
-    private fun flush(streaming: Boolean) {
-      val current = text.toString()
+    private fun flush(streaming: Boolean, thinkingActive: Boolean) {
+      val currentText = text.toString()
+      val currentThinking = thinking.toString()
       replaceMessage(bubbleId) {
-        it.copy(text = current, isLoading = false, isStreaming = streaming)
+        it.copy(
+            text = currentText,
+            thinking = currentThinking,
+            isLoading = false,
+            isStreaming = streaming,
+            isThinking = thinkingActive,
+        )
       }
     }
   }

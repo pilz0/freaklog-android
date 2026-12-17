@@ -18,6 +18,9 @@ internal class ToolParam(
     fun integer(name: String, description: String, required: Boolean = false) =
         ToolParam(name, JSONObject().put("type", "integer"), description, required)
 
+    fun boolean(name: String, description: String, required: Boolean = false) =
+        ToolParam(name, JSONObject().put("type", "boolean"), description, required)
+
     fun stringArray(name: String, description: String, required: Boolean = false) =
         ToolParam(
             name,

@@ -1,0 +1,132 @@
+package foo.pilz.freaklog.data.ai.history
+
+import assertk.assertThat
+import assertk.assertions.hasSize
+import assertk.assertions.isEmpty
+import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
+import assertk.assertions.isNotNull
+import assertk.assertions.isNull
+import foo.pilz.freaklog.data.ai.ChatItem
+import foo.pilz.freaklog.data.ai.profiles.AiKeyCipher
+import foo.pilz.freaklog.data.ai.provider.AiApiStandard
+import foo.pilz.freaklog.data.ai.provider.AiMessage
+import foo.pilz.freaklog.data.ai.provider.AiToolCall
+import foo.pilz.freaklog.data.ai.provider.NativeContent
+import java.io.File
+import java.util.Base64
+import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class AiChatHistoryStoreTest {
+  @get:Rule val tmp = TemporaryFolder()
+
+  private object ReversibleObfuscatingCipher : AiKeyCipher {
+    private const val PREFIX = "ENC:"
+
+    override fun encrypt(plain: String): String =
+        PREFIX + Base64.getEncoder().encodeToString(plain.toByteArray(Charsets.UTF_8))
+
+    override fun decrypt(sealed: String): String? {
+      if (!sealed.startsWith(PREFIX)) return null
+      return runCatching {
+            String(Base64.getDecoder().decode(sealed.removePrefix(PREFIX)), Charsets.UTF_8)
+          }
+          .getOrNull()
+    }
+  }
+
+  private fun newStore(file: File = File(tmp.root, "history.enc")): AiChatHistoryStore =
+      AiChatHistoryStore(file, ReversibleObfuscatingCipher)
+
+  @Test
+  fun `upsert persists encrypted payload and restores NativeContent and ToolEvents`() = runTest {
+    val file = File(tmp.root, "history.enc")
+    val store = newStore(file)
+    val nativeJson = JSONObject().put("role", "model").put("thoughtSignature", "SIG_XYZ")
+    val assistant =
+        AiMessage.Assistant(
+            text = "Done",
+            toolCalls =
+                listOf(AiToolCall("c1", "get_experience_details", mapOf("experience_id" to 5))),
+            native = NativeContent(AiApiStandard.GEMINI, nativeJson),
+            thinking = "checked dose",
+        )
+    val session =
+        SavedAiChatSession(
+            id = "s1",
+            title = "How was experience 5?",
+            experienceId = 5,
+            contextLabel = "This experience: Test",
+            updatedAtEpochMs = 5000L,
+            items =
+                listOf(
+                    ChatItem.Message(text = "How was experience 5?", isUser = true).toSaved(),
+                    ChatItem.ToolEvent(
+                            toolName = "get_experience_details",
+                            args = mapOf("experience_id" to 5),
+                            label = "Opened experience #5",
+                            status = ChatItem.ToolEvent.Status.Success,
+                            resultSummary = "Test",
+                        )
+                        .toSaved(),
+                    ChatItem.Message(text = "Done", thinking = "checked dose", isUser = false)
+                        .toSaved(),
+                ),
+            history =
+                listOf(AiMessage.User("How was experience 5?").toSaved(), assistant.toSaved()),
+        )
+
+    store.upsert(session)
+    assertThat(file.readText().contains("How was experience 5?")).isFalse()
+
+    // Reopen from disk in a fresh store instance.
+    val reloaded = newStore(file)
+    val loaded = reloaded.latestForExperience(5)
+    assertThat(loaded).isNotNull()
+    val restoredAssistant = loaded!!.history[1].toAiMessage() as AiMessage.Assistant
+    assertThat(restoredAssistant.thinking).isEqualTo("checked dose")
+    assertThat(restoredAssistant.native?.standard).isEqualTo(AiApiStandard.GEMINI)
+    assertThat(restoredAssistant.native?.json?.getString("thoughtSignature")).isEqualTo("SIG_XYZ")
+    val restoredTool = loaded.items[1].toChatItem() as ChatItem.ToolEvent
+    assertThat(restoredTool.args["experience_id"]).isEqualTo(5)
+  }
+
+  @Test
+  fun `caps stored sessions at MAX_SESSIONS sorted newest first and handles delete and clearAll`() =
+      runTest {
+        val store = newStore()
+        repeat(AiChatHistoryStore.MAX_SESSIONS + 5) { idx ->
+          store.upsert(
+              SavedAiChatSession(
+                  id = "s-$idx",
+                  title = "Chat $idx",
+                  updatedAtEpochMs = idx.toLong(),
+                  items = emptyList(),
+                  history = emptyList(),
+              )
+          )
+        }
+        val list = store.list()
+        assertThat(list).hasSize(AiChatHistoryStore.MAX_SESSIONS)
+        assertThat(list.first().id).isEqualTo("s-${AiChatHistoryStore.MAX_SESSIONS + 4}")
+
+        store.delete(list.first().id)
+        assertThat(store.list()).hasSize(AiChatHistoryStore.MAX_SESSIONS - 1)
+
+        store.clearAll()
+        assertThat(store.list()).isEmpty()
+        assertThat(store.latestForExperience(null)).isNull()
+      }
+
+  @Test
+  fun `undecryptable or corrupt file fails closed as empty list`() = runTest {
+    val file = File(tmp.root, "corrupt.enc")
+    file.writeText("not-valid-ciphertext")
+    val store = newStore(file)
+    assertThat(store.list()).isEmpty()
+  }
+}

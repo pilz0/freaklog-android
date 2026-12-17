@@ -42,7 +42,7 @@ class AnthropicMessagesClient(private val endpoint: AiEndpoint) : AiChatClient {
                 )
                 .collect { event ->
                   message.handle(AiHttp.parseJsonObject(event.data), event.event).forEach {
-                    emit(AiStreamEvent.TextDelta(it))
+                    emit(it)
                   }
                 }
             if (message.stopReason == "refusal") {
@@ -76,47 +76,26 @@ class AnthropicMessagesClient(private val endpoint: AiEndpoint) : AiChatClient {
     var stopDetails: JSONObject? = null
     private var wholeMessageEmitted = false
     private var totalTextEmitted = 0
+    private var totalThinkingEmitted = 0
 
-    /** Applies one event and returns the text it adds to the visible answer. */
-    fun handle(data: JSONObject, eventName: String?): List<String> {
+    /** Applies one event and returns the stream events it adds. */
+    fun handle(data: JSONObject, eventName: String?): List<AiStreamEvent> {
       val index = data.optInt("index")
       return when (data.optString("type", eventName.orEmpty())) {
         "error" -> throw errorFrom(data.optJSONObject("error"))
         // A server that ignored `stream: true` returns the whole message at once.
-        "message" -> {
-          if (wholeMessageEmitted) return emptyList()
-          wholeMessageEmitted = true
-          AiJson.objects(data.optJSONArray("content")).forEachIndexed { i, block ->
-            blocks[i] = block
-          }
-          stopReason = data.optString("stop_reason").ifBlank { null }
-          stopDetails = data.optJSONObject("stop_details")
-          val textList =
-              blocks.values.filter { it.optString("type") == "text" }.map { it.optString("text") }
-          val allowed = mutableListOf<String>()
-          for (t in textList) {
-            if (totalTextEmitted + t.length > MAX_TOTAL_TEXT_CHARS) {
-              val remaining = (MAX_TOTAL_TEXT_CHARS - totalTextEmitted).coerceAtLeast(0)
-              if (remaining > 0) allowed.add(t.take(remaining))
-              totalTextEmitted = MAX_TOTAL_TEXT_CHARS
-              break
-            }
-            totalTextEmitted += t.length
-            allowed.add(t)
-          }
-          allowed
-        }
+        "message" -> handleWholeMessage(data)
         "content_block_start" -> {
           val block = JSONObject(data.getJSONObject("content_block").toString())
           blocks[index] = block
           if (block.has("text")) text[index] = StringBuilder(block.optString("text"))
           if (block.has("thinking")) thinking[index] = StringBuilder(block.optString("thinking"))
           if (block.optString("type") == "tool_use") toolInput[index] = StringBuilder()
-          listOfNotNull(
-              block.optString("text").takeIf {
-                block.optString("type") == "text" && it.isNotEmpty()
-              }
-          )
+          when (block.optString("type")) {
+            "text" -> listOfNotNull(boundedTextEvent(block.optString("text")))
+            "thinking" -> listOfNotNull(boundedThinkingEvent(block.optString("thinking")))
+            else -> emptyList()
+          }
         }
         "content_block_delta" -> applyDelta(index, data.optJSONObject("delta"))
         "content_block_stop" -> {
@@ -137,6 +116,36 @@ class AnthropicMessagesClient(private val endpoint: AiEndpoint) : AiChatClient {
       }
     }
 
+    private fun handleWholeMessage(data: JSONObject): List<AiStreamEvent> {
+      if (wholeMessageEmitted) return emptyList()
+      wholeMessageEmitted = true
+      AiJson.objects(data.optJSONArray("content")).forEachIndexed { i, block -> blocks[i] = block }
+      stopReason = data.optString("stop_reason").ifBlank { null }
+      stopDetails = data.optJSONObject("stop_details")
+      val out = mutableListOf<AiStreamEvent>()
+      blocks.values.forEach { block ->
+        when (block.optString("type")) {
+          "thinking" -> boundedThinkingEvent(block.optString("thinking"))?.let(out::add)
+          "text" -> boundedTextEvent(block.optString("text"))?.let(out::add)
+        }
+      }
+      return out
+    }
+
+    private fun boundedTextEvent(chunk: String): AiStreamEvent.TextDelta? {
+      if (chunk.isEmpty() || totalTextEmitted >= MAX_TOTAL_TEXT_CHARS) return null
+      val toEmit = chunk.take((MAX_TOTAL_TEXT_CHARS - totalTextEmitted).coerceAtLeast(0))
+      totalTextEmitted += toEmit.length
+      return toEmit.takeIf { it.isNotEmpty() }?.let { AiStreamEvent.TextDelta(it) }
+    }
+
+    private fun boundedThinkingEvent(chunk: String): AiStreamEvent.ThinkingDelta? {
+      if (chunk.isEmpty() || totalThinkingEmitted >= MAX_TOTAL_TEXT_CHARS) return null
+      val toEmit = chunk.take((MAX_TOTAL_TEXT_CHARS - totalThinkingEmitted).coerceAtLeast(0))
+      totalThinkingEmitted += toEmit.length
+      return toEmit.takeIf { it.isNotEmpty() }?.let { AiStreamEvent.ThinkingDelta(it) }
+    }
+
     private fun finishBlock(index: Int) {
       text.remove(index)?.let { blocks[index]?.put("text", it.toString()) }
       thinking.remove(index)?.let { blocks[index]?.put("thinking", it.toString()) }
@@ -147,29 +156,20 @@ class AnthropicMessagesClient(private val endpoint: AiEndpoint) : AiChatClient {
 
     fun finish() = blocks.keys.forEach(::finishBlock)
 
-    private fun applyDelta(index: Int, delta: JSONObject?): List<String> {
+    private fun applyDelta(index: Int, delta: JSONObject?): List<AiStreamEvent> {
       val block = blocks[index] ?: return emptyList()
       when (delta?.optString("type")) {
         "text_delta" -> {
-          val text = delta.optString("text")
-          this.text.getOrPut(index) { StringBuilder(block.optString("text")) }.append(text)
-          if (totalTextEmitted >= MAX_TOTAL_TEXT_CHARS) return emptyList()
-          val toEmit =
-              if (totalTextEmitted + text.length > MAX_TOTAL_TEXT_CHARS) {
-                text.take(MAX_TOTAL_TEXT_CHARS - totalTextEmitted)
-              } else {
-                text
-              }
-          totalTextEmitted += toEmit.length
-          return listOfNotNull(toEmit.takeIf { it.isNotEmpty() })
+          val piece = delta.optString("text")
+          text.getOrPut(index) { StringBuilder(block.optString("text")) }.append(piece)
+          return listOfNotNull(boundedTextEvent(piece))
         }
         "input_json_delta" -> toolInput[index]?.append(delta.optString("partial_json"))
-        "thinking_delta" ->
-            thinking
-                .getOrPut(index) {
-                  StringBuilder(block.optString("thinking"))
-                }
-                .append(delta.optString("thinking"))
+        "thinking_delta" -> {
+          val piece = delta.optString("thinking")
+          thinking.getOrPut(index) { StringBuilder(block.optString("thinking")) }.append(piece)
+          return listOfNotNull(boundedThinkingEvent(piece))
+        }
         "signature_delta" -> block.put("signature", delta.optString("signature"))
       }
       return emptyList()
@@ -208,6 +208,7 @@ class AnthropicMessagesClient(private val endpoint: AiEndpoint) : AiChatClient {
       JSONObject().apply {
         put("model", request.model)
         put("max_tokens", request.maxOutputTokens)
+        request.temperature?.let { put("temperature", it) }
         put("stream", true)
         put("system", request.system)
         put("messages", JSONArray().apply { request.messages.forEach { put(toMessage(it)) } })
@@ -290,6 +291,12 @@ class AnthropicMessagesClient(private val endpoint: AiEndpoint) : AiChatClient {
     }
     val text =
         kept.filter { it.optString("type") == "text" }.joinToString("") { it.optString("text") }
+    val thinkingText =
+        kept
+            .filter { it.optString("type") == "thinking" }
+            .joinToString("") {
+              it.optString("thinking")
+            }
     val calls =
         kept
             .filter { it.optString("type") == "tool_use" }
@@ -301,7 +308,7 @@ class AnthropicMessagesClient(private val endpoint: AiEndpoint) : AiChatClient {
               )
             }
     val native = NativeContent(standard, JSONObject().put("content", JSONArray(kept)))
-    return AiMessage.Assistant(text, calls, native)
+    return AiMessage.Assistant(text, calls, native, thinkingText)
   }
 
   internal fun errorFrom(error: JSONObject?): AiException {

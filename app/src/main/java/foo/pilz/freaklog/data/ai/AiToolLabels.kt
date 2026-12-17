@@ -16,6 +16,7 @@ object AiToolLabels {
   private fun describeJournalTool(name: String, arg: (String) -> String?): String? =
       when (name) {
         "list_recent_experiences" -> "Listed recent experiences"
+        "list_favorite_experiences" -> "Listed favourite experiences"
         "search_experiences" -> "Searched the journal for “${arg("query").orEmpty()}”"
         "search_experiences_by_substance" ->
             "Looked for experiences with ${arg("substance").orEmpty()}"
@@ -28,6 +29,8 @@ object AiToolLabels {
                 .joinToString(" ")
         "get_substance_usage_stats" ->
             "Counted use per substance (${arg("days_back") ?: "90"} days)"
+        "get_intake_limits" ->
+            arg("substance")?.let { "Checked intake limits for $it" } ?: "Checked intake limits"
         else -> null
       }
 
@@ -60,6 +63,7 @@ object AiToolLabels {
         "web_search" -> "Searching the web…"
         "fetch_webpage" -> "Reading webpage…"
         "get_vitals" -> "Reading your vitals…"
+        "get_intake_limits" -> "Checking intake limits…"
         "get_substance_info",
         "check_interactions" -> "Checking substance data…"
         else -> "Looking through your journal…"
@@ -69,36 +73,56 @@ object AiToolLabels {
     if (result.optString("status") == "error") {
       return result.optString("message", "tool failed")
     }
-    return when (name) {
-      "list_recent_experiences" ->
-          "${result.optJSONArray("experiences")?.length() ?: 0} experiences"
-      "search_experiences",
-      "search_experiences_by_substance" ->
-          "${result.optJSONArray("matches")?.length() ?: 0} matches"
-      "get_experience_details" -> result.optString("title", "experience loaded")
-      "get_recent_ingestions" -> "${result.optInt("count")} ingestions"
-      "get_substance_usage_stats" ->
-          "${result.optJSONArray("substances")?.length() ?: 0} substances, " +
-              "${result.optInt("total_ingestions")} ingestions"
-      "get_substance_info",
-      "lookup_anodyne_wiki" -> result.optString("name", "found")
-      "check_interactions" -> summariseInteractions(result)
-      "get_tolerance" -> result.optString("label", "estimated")
-      "get_active_ingestions" -> {
-        val list = result.optJSONArray("ingestions")
-        val active =
-            (0 until (list?.length() ?: 0)).count {
-              list?.optJSONObject(it)?.optString("status") == "probably still active"
-            }
-        "$active probably still active"
-      }
-      "search_anodyne_wiki" -> "${result.optJSONArray("matches")?.length() ?: 0} matches"
-      "web_search" -> "${result.optJSONArray("results")?.length() ?: 0} results"
-      "fetch_webpage" -> result.optString("title").ifBlank { "page loaded" }.take(60)
-      "get_vitals" -> summariseVitals(result)
-      else -> "done"
-    }
+    return summariseJournalTool(name, result)
+        ?: summariseSubstanceOrExternalTool(name, result)
+        ?: "done"
   }
+
+  private fun summariseJournalTool(name: String, result: JSONObject): String? =
+      when (name) {
+        "list_recent_experiences" ->
+            "${result.optJSONArray("experiences")?.length() ?: 0} experiences"
+        "list_favorite_experiences" ->
+            "${result.optJSONArray("experiences")?.length() ?: 0} favourites"
+        "search_experiences",
+        "search_experiences_by_substance" ->
+            "${result.optJSONArray("matches")?.length() ?: 0} matches"
+        "get_experience_details" -> result.optString("title", "experience loaded")
+        "get_recent_ingestions" -> "${result.optInt("count")} ingestions"
+        "get_substance_usage_stats" ->
+            "${result.optJSONArray("substances")?.length() ?: 0} substances, " +
+                "${result.optInt("total_ingestions")} ingestions"
+        "get_intake_limits" -> summariseIntakeLimits(result.optInt("count"))
+        else -> null
+      }
+
+  private fun summariseIntakeLimits(count: Int): String =
+      when (count) {
+        0 -> "no intake limits"
+        1 -> "1 intake limit"
+        else -> "$count intake limits"
+      }
+
+  private fun summariseSubstanceOrExternalTool(name: String, result: JSONObject): String? =
+      when (name) {
+        "get_substance_info",
+        "lookup_anodyne_wiki" -> result.optString("name", "found")
+        "check_interactions" -> summariseInteractions(result)
+        "get_tolerance" -> result.optString("label", "estimated")
+        "get_active_ingestions" -> {
+          val list = result.optJSONArray("ingestions")
+          val active =
+              (0 until (list?.length() ?: 0)).count {
+                list?.optJSONObject(it)?.optString("status") == "probably still active"
+              }
+          "$active probably still active"
+        }
+        "search_anodyne_wiki" -> "${result.optJSONArray("matches")?.length() ?: 0} matches"
+        "web_search" -> "${result.optJSONArray("results")?.length() ?: 0} results"
+        "fetch_webpage" -> result.optString("title").ifBlank { "page loaded" }.take(60)
+        "get_vitals" -> summariseVitals(result)
+        else -> null
+      }
 
   private fun summariseInteractions(result: JSONObject): String {
     val unrecognized = result.optJSONArray("unrecognized_substances")

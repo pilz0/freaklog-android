@@ -22,6 +22,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import foo.pilz.freaklog.data.ai.history.AiChatHistoryStore
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.scheduled.NotificationScheduler
 import foo.pilz.freaklog.ui.tabs.settings.appicon.AppIcon
@@ -46,6 +47,7 @@ constructor(
     private val biometricAuthManager: BiometricAuthManager,
     private val notificationScheduler: NotificationScheduler,
     private val appIconManager: AppIconManager,
+    private val aiChatHistoryStore: AiChatHistoryStore,
 ) : ViewModel() {
 
   val currentAppIconFlow: StateFlow<AppIcon> = appIconManager.currentIcon
@@ -243,6 +245,7 @@ constructor(
       if (biometricAuthManager.shouldLock.value) return@launch
       experienceRepository.getAllReminders().forEach { notificationScheduler.cancelReminder(it.id) }
       experienceRepository.deleteEverything()
+      aiChatHistoryStore.clearAll()
     }
   }
 }

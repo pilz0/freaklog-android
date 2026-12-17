@@ -3,6 +3,7 @@ package foo.pilz.freaklog.ui.tabs.settings.ai
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import foo.pilz.freaklog.data.ai.history.AiChatHistoryStore
 import foo.pilz.freaklog.data.ai.profiles.AiProfile
 import foo.pilz.freaklog.data.ai.profiles.AiProfileStore
 import foo.pilz.freaklog.data.ai.web.AiWebSearchEngine
@@ -11,6 +12,7 @@ import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -21,10 +23,14 @@ constructor(
     private val profileStore: AiProfileStore,
     private val userPreferences: UserPreferences,
     private val webSettings: AiWebSettingsStore,
+    private val historyStore: AiChatHistoryStore,
 ) : ViewModel() {
 
   init {
-    viewModelScope.launch { profileStore.migrateLegacySettings() }
+    viewModelScope.launch {
+      profileStore.migrateLegacySettings()
+      historyStore.list()
+    }
   }
 
   val isEnabled: StateFlow<Boolean> =
@@ -97,6 +103,22 @@ constructor(
           false,
       )
 
+  val customInstructions: StateFlow<String> =
+      userPreferences.aiCustomInstructionsFlow.stateIn(
+          viewModelScope,
+          SharingStarted.WhileSubscribed(5000),
+          "",
+      )
+
+  val savedChatCount: StateFlow<Int> =
+      historyStore.sessionsFlow
+          .map { it.size }
+          .stateIn(
+              viewModelScope,
+              SharingStarted.WhileSubscribed(5000),
+              0,
+          )
+
   fun setEnabled(value: Boolean) = viewModelScope.launch {
     userPreferences.saveAiAssistantEnabled(value)
   }
@@ -120,6 +142,12 @@ constructor(
   fun setVitalsEnabled(value: Boolean) = viewModelScope.launch {
     userPreferences.saveAiVitalsEnabled(value)
   }
+
+  fun saveCustomInstructions(value: String) = viewModelScope.launch {
+    userPreferences.saveAiCustomInstructions(value)
+  }
+
+  fun clearChatHistory() = viewModelScope.launch { historyStore.clearAll() }
 
   fun setActive(id: String) = viewModelScope.launch { profileStore.setActive(id) }
 }

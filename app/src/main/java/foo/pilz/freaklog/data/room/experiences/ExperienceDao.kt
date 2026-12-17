@@ -221,6 +221,12 @@ interface ExperienceDao {
       limit: Int
   ): List<ExperienceWithIngestionsTimedNotesAndRatings>
 
+  @Transaction
+  @Query("SELECT * FROM experience WHERE isFavorite = 1 ORDER BY sortDate DESC LIMIT :limit")
+  suspend fun getFavoriteExperiencesWithIngestionsTimedNotesAndRatingsSorted(
+      limit: Int
+  ): List<ExperienceWithIngestionsTimedNotesAndRatings>
+
   @Query("SELECT * FROM ingestion WHERE time > :fromInstant ORDER BY time DESC LIMIT :limit")
   suspend fun getIngestionsSince(fromInstant: Instant, limit: Int): List<Ingestion>
 

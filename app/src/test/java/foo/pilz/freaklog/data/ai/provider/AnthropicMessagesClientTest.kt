@@ -235,4 +235,37 @@ class AnthropicMessagesClientTest {
     org.junit.Assert.assertTrue(native.toString().contains("h".repeat(2000)))
     org.junit.Assert.assertTrue(native.toString().contains("SIG"))
   }
+
+  @Test
+  fun emitsThinkingDeltasAndForwardsTemperature() = runBlocking {
+    server.enqueue(
+        sse(
+            start(0, """{"type":"thinking","thinking":""}"""),
+            delta(0, """{"type":"thinking_delta","thinking":"ponder "}"""),
+            delta(0, """{"type":"signature_delta","signature":"SIG"}"""),
+            stop(0),
+            start(1, """{"type":"text","text":""}"""),
+            delta(1, """{"type":"text_delta","text":"Answer"}"""),
+            stop(1),
+            stopReason("end_turn"),
+        ),
+    )
+    val req =
+        AiChatRequest(
+            "claude-test",
+            "sys",
+            listOf(AiMessage.User("hi")),
+            emptyList(),
+            1024,
+            temperature = 0.5,
+        )
+    val events = client.stream(req).toList()
+    assertThat(events.filterIsInstance<AiStreamEvent.ThinkingDelta>().map { it.text })
+        .containsExactly("ponder ")
+    val done = events.last() as AiStreamEvent.Completed
+    assertThat(done.message.thinking).isEqualTo("ponder ")
+    assertThat(done.message.text).isEqualTo("Answer")
+    val body = JSONObject(server.takeRequest().body.readUtf8())
+    assertThat(body.getDouble("temperature")).isEqualTo(0.5)
+  }
 }

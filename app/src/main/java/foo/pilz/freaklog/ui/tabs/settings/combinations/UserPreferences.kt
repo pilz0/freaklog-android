@@ -87,6 +87,7 @@ class UserPreferences @Inject constructor(private val dataStore: DataStore<Prefe
     val AI_ANODYNE_ENABLED = booleanPreferencesKey("ai_anodyne_enabled")
     val AI_ANODYNE_BASE_URL = stringPreferencesKey("ai_anodyne_base_url")
     val AI_VITALS_ENABLED = booleanPreferencesKey("ai_vitals_enabled")
+    val AI_CUSTOM_INSTRUCTIONS = stringPreferencesKey("ai_custom_instructions")
 
     val ANODYNE_BASE_URL = stringPreferencesKey("anodyne_base_url")
     val ANODYNE_AUTO_LOAD_ENABLED = booleanPreferencesKey("anodyne_auto_load_enabled")
@@ -469,6 +470,26 @@ class UserPreferences @Inject constructor(private val dataStore: DataStore<Prefe
 
   suspend fun saveAiVitalsEnabled(value: Boolean) {
     dataStore.edit { preferences -> preferences[PreferencesKeys.AI_VITALS_ENABLED] = value }
+  }
+
+  val aiCustomInstructionsFlow: Flow<String> =
+      dataStore.data
+          .map { preferences -> preferences[PreferencesKeys.AI_CUSTOM_INSTRUCTIONS].orEmpty() }
+          .distinctUntilChanged()
+
+  suspend fun saveAiCustomInstructions(value: String) {
+    val trimmed = value.trim().take(MAX_AI_CUSTOM_INSTRUCTIONS_CHARS)
+    dataStore.edit { preferences ->
+      if (trimmed.isEmpty()) {
+        preferences.remove(PreferencesKeys.AI_CUSTOM_INSTRUCTIONS)
+      } else {
+        preferences[PreferencesKeys.AI_CUSTOM_INSTRUCTIONS] = trimmed
+      }
+    }
+  }
+
+  companion object {
+    const val MAX_AI_CUSTOM_INSTRUCTIONS_CHARS = 2000
   }
 
   /**

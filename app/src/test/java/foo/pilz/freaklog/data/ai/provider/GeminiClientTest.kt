@@ -165,4 +165,33 @@ class GeminiClientTest {
       Locale.setDefault(previous)
     }
   }
+
+  @Test
+  fun emitsThinkingDeltasAndSendsGenerationConfig() = runBlocking {
+    server.enqueue(
+        sse(
+            """{"candidates":[{"content":{"role":"model","parts":[{"text":"hmm ","thought":true},{"text":"Reply"}]}}]}""",
+        ),
+    )
+    val req =
+        AiChatRequest(
+            "gemini-test",
+            "sys",
+            listOf(AiMessage.User("hi")),
+            emptyList(),
+            maxOutputTokens = 4096,
+            temperature = 0.25,
+        )
+    val events = client.stream(req).toList()
+    assertThat(events.filterIsInstance<AiStreamEvent.ThinkingDelta>().map { it.text })
+        .containsExactly("hmm ")
+    val done = events.last() as AiStreamEvent.Completed
+    assertThat(done.message.thinking).isEqualTo("hmm ")
+    assertThat(done.message.text).isEqualTo("Reply")
+
+    val body = JSONObject(server.takeRequest().body.readUtf8())
+    val genConfig = body.getJSONObject("generationConfig")
+    assertThat(genConfig.getInt("maxOutputTokens")).isEqualTo(4096)
+    assertThat(genConfig.getDouble("temperature")).isEqualTo(0.25)
+  }
 }

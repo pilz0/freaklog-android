@@ -6,9 +6,19 @@ import foo.pilz.freaklog.data.ai.provider.AiToolSpec
 import foo.pilz.freaklog.data.ai.vitals.AiVitalsTools
 import foo.pilz.freaklog.data.ai.web.AiWebTools
 import foo.pilz.freaklog.data.room.experiences.ExperienceDao
+import foo.pilz.freaklog.data.room.experiences.relations.ExperienceWithIngestionsTimedNotesAndRatings
+import foo.pilz.freaklog.data.room.experiences.relations.IngestionWithCompanionAndCustomUnit
+import foo.pilz.freaklog.ui.tabs.settings.intakelimits.LimitIngestion
+import foo.pilz.freaklog.ui.tabs.settings.intakelimits.boundedWindowSeconds
+import foo.pilz.freaklog.ui.tabs.settings.intakelimits.evaluateIntakeLimit
+import foo.pilz.freaklog.ui.tabs.settings.intakelimits.instantFullReset
+import foo.pilz.freaklog.ui.tabs.settings.intakelimits.instantUnderLimit
+import foo.pilz.freaklog.ui.tabs.settings.intakelimits.instantUnderWarning
+import foo.pilz.freaklog.ui.tabs.settings.intakelimits.summaryDescription
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
@@ -61,6 +71,16 @@ constructor(
               ),
           ),
           toolSpec(
+              name = "list_favorite_experiences",
+              description =
+                  "List the user's favourite journal experiences sorted newest first " +
+                      "(title, date, substances, id, notes excerpt).",
+              ToolParam.integer(
+                  "limit",
+                  "Maximum number of favourite experiences to return (default 10, max 50).",
+              ),
+          ),
+          toolSpec(
               name = "search_experiences",
               description =
                   "Full-text search the user's experience titles and notes for the given query. " +
@@ -87,10 +107,12 @@ constructor(
           toolSpec(
               name = "get_experience_details",
               description =
-                  "Fetch the full details of one past experience: notes, every ingestion, and Shulgin ratings. " +
-                      "Call this after `search_experiences` or `list_recent_experiences` when more detail is needed. " +
-                      "The `notes` field is capped (default 2000 chars); the response sets `notes_truncated` and " +
-                      "`notes_total_chars` so you can decide whether to ask for a larger excerpt.",
+                  "Fetch the full details of one past experience: notes, timed notes, location, " +
+                      "every ingestion (with formulation, salt form, stomach fullness, site, and custom unit metadata), " +
+                      "and Shulgin ratings. Call this after `search_experiences`, `list_recent_experiences`, " +
+                      "or `list_favorite_experiences` when more detail is needed. The `notes` field is capped " +
+                      "(default 2000 chars); the response sets `notes_truncated` and `notes_total_chars` so you can " +
+                      "decide whether to ask for a larger excerpt.",
               ToolParam.integer(
                   "experience_id",
                   "The experience id returned by another tool.",
@@ -123,6 +145,20 @@ constructor(
                   "Window in days for the aggregation (default 90, max 1825).",
               ),
           ),
+          toolSpec(
+              name = "get_intake_limits",
+              description =
+                  "Inspect the user's configured personal intake limits, current rolling-window usage " +
+                      "(dose or count), warning thresholds, and when usage drops back below the limit.",
+              ToolParam.string(
+                  "substance",
+                  "Optional substance name filter (case-insensitive substring match).",
+              ),
+              ToolParam.boolean(
+                  "include_disabled",
+                  "Whether to include paused/disabled limits (default false).",
+              ),
+          ),
       )
 
   suspend fun execute(name: String, args: Map<String, Any?>): JSONObject {
@@ -131,6 +167,8 @@ constructor(
         try {
           when (name) {
             "list_recent_experiences" -> listRecentExperiences(limit = intArg(args["limit"], 10))
+            "list_favorite_experiences" ->
+                listFavoriteExperiences(limit = intArg(args["limit"], 10))
             "search_experiences" ->
                 searchExperiences(
                     query = args["query"] as? String ?: "",
@@ -153,6 +191,11 @@ constructor(
                 )
             "get_substance_usage_stats" ->
                 getSubstanceUsageStats(daysBack = intArg(args["days_back"], 90))
+            "get_intake_limits" ->
+                getIntakeLimits(
+                    substanceFilter = args["substance"] as? String,
+                    includeDisabled = boolArg(args["include_disabled"]),
+                )
             else ->
                 substanceTools.execute(name, args)
                     ?: anodyneTools.execute(name, args)
@@ -172,23 +215,43 @@ constructor(
   private suspend fun listRecentExperiences(limit: Int): JSONObject {
     val safeLimit = limit.coerceIn(1, 50)
     val rows = experienceDao.getRecentExperiencesWithIngestionsTimedNotesAndRatingsSorted(safeLimit)
-    val arr = JSONArray()
-    rows.forEach { row ->
-      arr.put(
-          JSONObject()
-              .put("experience_id", row.experience.id)
-              .put("title", row.experience.title)
-              .put("date", AI_DATE_FORMATTER.format(row.experience.sortDate))
-              .put("is_favorite", row.experience.isFavorite)
-              .put("ingestion_count", row.ingestions.size)
-              .put(
-                  "substances",
-                  JSONArray(row.ingestions.map { it.substanceName }.distinct()),
-              )
-      )
-    }
-    return JSONObject().put("status", "success").put("experiences", arr)
+    return JSONObject()
+        .put("status", "success")
+        .put("experiences", formatExperienceSummaryArray(rows, includeNotesExcerpt = false))
   }
+
+  private suspend fun listFavoriteExperiences(limit: Int): JSONObject {
+    val safeLimit = limit.coerceIn(1, 50)
+    val rows =
+        experienceDao.getFavoriteExperiencesWithIngestionsTimedNotesAndRatingsSorted(safeLimit)
+    return JSONObject()
+        .put("status", "success")
+        .put("experiences", formatExperienceSummaryArray(rows, includeNotesExcerpt = true))
+  }
+
+  private fun formatExperienceSummaryArray(
+      rows: List<ExperienceWithIngestionsTimedNotesAndRatings>,
+      includeNotesExcerpt: Boolean,
+  ): JSONArray =
+      JSONArray().apply {
+        rows.forEach { row ->
+          val item =
+              JSONObject()
+                  .put("experience_id", row.experience.id)
+                  .put("title", row.experience.title)
+                  .put("date", AI_DATE_FORMATTER.format(row.experience.sortDate))
+                  .put("is_favorite", row.experience.isFavorite)
+                  .put("ingestion_count", row.ingestions.size)
+                  .put(
+                      "substances",
+                      JSONArray(row.ingestions.map { it.substanceName }.distinct()),
+                  )
+          if (includeNotesExcerpt && row.experience.text.isNotBlank()) {
+            item.put("notes_excerpt", row.experience.text.take(240))
+          }
+          put(item)
+        }
+      }
 
   private suspend fun searchExperiences(query: String, limit: Int): JSONObject {
     if (query.isBlank()) return errorResult("Parameter 'query' is required.")
@@ -228,21 +291,12 @@ constructor(
     val exp =
         experienceDao.getExperienceWithIngestionsCompanionsAndRatings(experienceId)
             ?: return errorResult("No experience found with id $experienceId.")
+    val timedNoteRows = experienceDao.getTimedNotes(experienceId).sortedBy { it.time }
     val ingestions = JSONArray()
     exp.ingestionsWithCompanions
         .sortedBy { it.ingestion.time }
         .forEach { ic ->
-          val ing = ic.ingestion
-          ingestions.put(
-              JSONObject()
-                  .put("time", AI_DATE_FORMATTER.format(ing.time))
-                  .put("substance", ing.substanceName)
-                  .put("dose", ing.dose?.takeIf { it.isFinite() } ?: JSONObject.NULL)
-                  .put("units", ing.units ?: JSONObject.NULL)
-                  .put("route", ing.administrationRoute.name)
-                  .put("is_estimate", ing.isDoseAnEstimate)
-                  .put("notes", (ing.notes ?: "").take(500))
-          )
+          ingestions.put(formatIngestionJson(ic))
         }
     val ratings = JSONArray()
     exp.ratings.forEach { rating ->
@@ -252,21 +306,66 @@ constructor(
               .put("rating", rating.option.name)
       )
     }
+    val timedNotes = JSONArray()
+    timedNoteRows.forEach { note ->
+      timedNotes.put(
+          JSONObject()
+              .put("time", AI_DATE_FORMATTER.format(note.time))
+              .put("note", note.note.take(500))
+              .put("is_part_of_timeline", note.isPartOfTimeline)
+      )
+    }
     val notesCap = maxNotesChars.coerceIn(0, ABSOLUTE_MAX_NOTES_CHARS)
     val originalNotes = exp.experience.text
     val notes = originalNotes.take(notesCap)
-    val notesTruncated = originalNotes.length > notes.length
-    return JSONObject()
-        .put("status", "success")
-        .put("experience_id", exp.experience.id)
-        .put("title", exp.experience.title)
-        .put("date", AI_DATE_FORMATTER.format(exp.experience.sortDate))
-        .put("is_favorite", exp.experience.isFavorite)
-        .put("notes", notes)
-        .put("notes_truncated", notesTruncated)
-        .put("notes_total_chars", originalNotes.length)
-        .put("ingestions", ingestions)
-        .put("ratings", ratings)
+    val result =
+        JSONObject()
+            .put("status", "success")
+            .put("experience_id", exp.experience.id)
+            .put("title", exp.experience.title)
+            .put("date", AI_DATE_FORMATTER.format(exp.experience.sortDate))
+            .put("is_favorite", exp.experience.isFavorite)
+            .put("notes", notes)
+            .put("notes_truncated", originalNotes.length > notes.length)
+            .put("notes_total_chars", originalNotes.length)
+            .put("ingestions", ingestions)
+            .put("timed_notes", timedNotes)
+            .put("ratings", ratings)
+    exp.experience.location?.let { loc ->
+      result.put(
+          "location",
+          JSONObject()
+              .put("name", loc.name)
+              .put("latitude", loc.latitude ?: JSONObject.NULL)
+              .put("longitude", loc.longitude ?: JSONObject.NULL),
+      )
+    }
+    return result
+  }
+
+  private fun formatIngestionJson(ic: IngestionWithCompanionAndCustomUnit): JSONObject {
+    val ing = ic.ingestion
+    val obj =
+        JSONObject()
+            .put("time", AI_DATE_FORMATTER.format(ing.time))
+            .put("substance", ing.substanceName)
+            .put("dose", ing.dose?.takeIf { it.isFinite() } ?: JSONObject.NULL)
+            .put("units", ing.units ?: JSONObject.NULL)
+            .put("route", ing.administrationRoute.name)
+            .put("is_estimate", ing.isDoseAnEstimate)
+            .put("notes", (ing.notes ?: "").take(500))
+    ing.endTime?.let { obj.put("end_time", AI_DATE_FORMATTER.format(it)) }
+    ing.stomachFullness?.let { obj.put("stomach_fullness", it.name) }
+    ing.consumerName?.takeIf { it.isNotBlank() }?.let { obj.put("consumer", it) }
+    ing.administrationSite?.takeIf { it.isNotBlank() }?.let { obj.put("administration_site", it) }
+    ing.formulationName?.takeIf { it.isNotBlank() }?.let { obj.put("formulation", it) }
+    ing.saltForm?.takeIf { it.isNotBlank() }?.let { obj.put("salt_form", it) }
+    ic.customUnit?.let { cu ->
+      obj.put("custom_unit", "${cu.name} (${cu.unit})")
+      ic.pureDose?.takeIf { it.isFinite() }?.let { obj.put("pure_dose", it) }
+      obj.put("pure_unit", cu.originalUnit)
+    }
+    return obj
   }
 
   private suspend fun getRecentIngestions(daysBack: Int, substanceFilter: String?): JSONObject {
@@ -329,6 +428,80 @@ constructor(
         .put("total_ingestions", all.size)
         .put("substances", arr)
   }
+
+  private suspend fun getIntakeLimits(
+      substanceFilter: String?,
+      includeDisabled: Boolean,
+  ): JSONObject {
+    val filter = substanceFilter?.trim().orEmpty()
+    val allLimits =
+        experienceDao.getIntakeLimits().filter { limit ->
+          (includeDisabled || limit.isEnabled) &&
+              (filter.isEmpty() || limit.substanceName.contains(filter, ignoreCase = true))
+        }
+    val now = Instant.now()
+    val pastBySubstance =
+        allLimits
+            .groupBy { it.substanceName }
+            .mapValues { (substance, limitsForSub) ->
+              val since = now.minusSeconds(limitsForSub.maxOf { it.boundedWindowSeconds })
+              experienceDao.getIngestionsWithCustomUnitsForSubstanceSince(substance, since).map {
+                LimitIngestion(it.pureDose, it.originalUnit, it.ingestion.time)
+              }
+            }
+    val limitsJson = JSONArray()
+    allLimits.forEach { limit ->
+      val status =
+          evaluateIntakeLimit(
+              limit = limit,
+              now = now,
+              pastIngestions = pastBySubstance[limit.substanceName].orEmpty(),
+              pending = null,
+          )
+      limitsJson.put(
+          JSONObject()
+              .put("id", limit.id)
+              .put("substance", limit.substanceName)
+              .put("limit_type", limit.limitType.name)
+              .put("enabled", limit.isEnabled)
+              .put("summary", limit.summaryDescription())
+              .put("current_value", status.currentValue)
+              .put("max_value", status.maxValue)
+              .put("unit", status.unitLabel)
+              .put("current_percent", status.currentPercent.roundToInt())
+              .put("warning_percent", limit.warningPercent)
+              .put("crosses_warning", status.crossesWarning)
+              .put("exceeds_limit", status.exceedsLimit)
+              .put("ignored_ingestion_count", status.ignoredIngestionCount)
+              .put(
+                  "under_limit_at",
+                  status.instantUnderLimit()?.let { AI_DATE_FORMATTER.format(it) }
+                      ?: JSONObject.NULL,
+              )
+              .put(
+                  "under_warning_at",
+                  status.instantUnderWarning()?.let { AI_DATE_FORMATTER.format(it) }
+                      ?: JSONObject.NULL,
+              )
+              .put(
+                  "full_reset_at",
+                  status.instantFullReset()?.let { AI_DATE_FORMATTER.format(it) }
+                      ?: JSONObject.NULL,
+              )
+      )
+    }
+    return JSONObject()
+        .put("status", "success")
+        .put("count", limitsJson.length())
+        .put("limits", limitsJson)
+  }
+
+  private fun boolArg(value: Any?): Boolean =
+      when (value) {
+        is Boolean -> value
+        is String -> value.trim().equals("true", ignoreCase = true)
+        else -> false
+      }
 
   private fun errorResult(message: String): JSONObject = toolError(message)
 }

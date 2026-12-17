@@ -1,6 +1,7 @@
 package foo.pilz.freaklog.ui.tabs.settings
 
 import androidx.lifecycle.viewModelScope
+import foo.pilz.freaklog.data.ai.history.AiChatHistoryStore
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.data.room.reminders.entities.Reminder
 import foo.pilz.freaklog.scheduled.NotificationScheduler
@@ -41,6 +42,7 @@ class SettingsViewModelTest {
   private val biometricAuthManager = mockk<BiometricAuthManager>()
   private val notificationScheduler = mockk<NotificationScheduler>()
   private val appIconManager = mockk<AppIconManager>()
+  private val aiChatHistoryStore = mockk<AiChatHistoryStore>()
   private val shouldLockFlow = MutableStateFlow(false)
 
   @Before
@@ -87,6 +89,7 @@ class SettingsViewModelTest {
     every { appIconManager.selectIcon(any()) } returns true
     coEvery { experienceRepo.getAllReminders() } returns emptyList()
     coEvery { experienceRepo.deleteEverything() } returns Unit
+    coEvery { aiChatHistoryStore.clearAll() } returns Unit
   }
 
   @After
@@ -104,6 +107,7 @@ class SettingsViewModelTest {
                 biometricAuthManager,
                 notificationScheduler,
                 appIconManager,
+                aiChatHistoryStore,
             )
         try {
           assertEquals(true, vm.isTimelineNotificationAutoStartFlow.first { it })
@@ -151,18 +155,21 @@ class SettingsViewModelTest {
                 biometricAuthManager,
                 notificationScheduler,
                 appIconManager,
+                aiChatHistoryStore,
             )
         try {
           shouldLockFlow.value = true
           vm.deleteEverything()
           advanceUntilIdle()
           coVerify(exactly = 0) { experienceRepo.deleteEverything() }
+          coVerify(exactly = 0) { aiChatHistoryStore.clearAll() }
 
           shouldLockFlow.value = false
           vm.deleteEverything()
           advanceUntilIdle()
           verify(exactly = 1) { notificationScheduler.cancelReminder(14) }
           coVerify(exactly = 1) { experienceRepo.deleteEverything() }
+          coVerify(exactly = 1) { aiChatHistoryStore.clearAll() }
         } finally {
           vm.viewModelScope.cancel()
         }

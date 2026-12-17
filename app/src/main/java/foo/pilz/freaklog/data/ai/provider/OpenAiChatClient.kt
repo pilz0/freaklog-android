@@ -1,5 +1,7 @@
 package foo.pilz.freaklog.data.ai.provider
 
+import java.net.URI
+import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -22,6 +24,7 @@ class OpenAiChatClient(private val endpoint: AiEndpoint) : AiChatClient {
   }
 
   override fun stream(request: AiChatRequest): Flow<AiStreamEvent> = flow {
+    val thinking = StringBuilder()
     val text = StringBuilder()
     val calls = sortedMapOf<Int, PendingCall>()
     var finishReason: String? = null
@@ -40,6 +43,13 @@ class OpenAiChatClient(private val endpoint: AiEndpoint) : AiChatClient {
           // `delta` while streaming; `message` when the server ignored `stream: true`.
           val delta =
               choice.optJSONObject("delta") ?: choice.optJSONObject("message") ?: JSONObject()
+          val reasoning =
+              (delta.opt("reasoning_content") as? String)?.takeIf { it.isNotEmpty() }
+                  ?: (delta.opt("reasoning") as? String)?.takeIf { it.isNotEmpty() }
+          if (reasoning != null) {
+            thinking.append(reasoning)
+            emit(AiStreamEvent.ThinkingDelta(reasoning))
+          }
           val content = delta.opt("content")
           if (content is String && content.isNotEmpty()) {
             text.append(content)
@@ -72,7 +82,12 @@ class OpenAiChatClient(private val endpoint: AiEndpoint) : AiChatClient {
     if (finishReason == "content_filter" && text.isEmpty() && toolCalls.isEmpty()) {
       throw AiException("The provider's content filter blocked the response.")
     }
-    emit(AiStreamEvent.Completed(AiMessage.Assistant(text.toString(), toolCalls), finishReason))
+    emit(
+        AiStreamEvent.Completed(
+            AiMessage.Assistant(text.toString(), toolCalls, thinking = thinking.toString()),
+            finishReason,
+        )
+    )
   }
 
   override suspend fun listModels(): List<String> {
@@ -95,6 +110,12 @@ class OpenAiChatClient(private val endpoint: AiEndpoint) : AiChatClient {
       JSONObject().apply {
         put("model", request.model)
         put("stream", true)
+        if (request.maxOutputTokens > 0) {
+          val key =
+              if (isOfficialReasoningModel(request.model)) "max_completion_tokens" else "max_tokens"
+          put(key, request.maxOutputTokens)
+        }
+        request.temperature?.let { put("temperature", it) }
         val messages =
             JSONArray().put(JSONObject().put("role", "system").put("content", request.system))
         request.messages.forEach { message -> toMessages(message).forEach { messages.put(it) } }
@@ -120,6 +141,13 @@ class OpenAiChatClient(private val endpoint: AiEndpoint) : AiChatClient {
           )
         }
       }
+
+  private fun isOfficialReasoningModel(model: String): Boolean {
+    val host = runCatching { URI(endpoint.baseUrl.trim()).host }.getOrNull() ?: return false
+    if (!host.equals("api.openai.com", ignoreCase = true)) return false
+    val m = model.trim().lowercase(Locale.ROOT)
+    return m.startsWith("o1") || m.startsWith("o3") || m.startsWith("o4") || m.startsWith("gpt-5")
+  }
 
   private fun toMessages(message: AiMessage): List<JSONObject> =
       when (message) {

@@ -135,4 +135,17 @@ class AiChatbotRepositoryPreferenceTest {
       prop(AiChatSessionResult.Ready::profile).prop(AiProfile::model).isEqualTo("llama3.2")
     }
   }
+
+  @Test
+  fun `custom instructions and temperature from profile are wired into chat session`() = runTest {
+    val (preferences, store, repository) = setUp()
+    preferences.saveAiAssistantEnabled(true)
+    preferences.saveAiCustomInstructions("Prefer bullet points. User weighs 70kg.")
+    val customProfile = gemini().copy(temperature = 0.4, maxOutputTokens = 4096)
+    store.save(customProfile, apiKey = "fake-key")
+
+    val ready = repository.createChatSession(experienceId = null) as AiChatSessionResult.Ready
+    assertThat(ready.profile.temperature).isEqualTo(0.4)
+    assertThat(ready.profile.maxOutputTokens).isEqualTo(4096)
+  }
 }

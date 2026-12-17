@@ -3,6 +3,10 @@ package foo.pilz.freaklog.data.ai
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isTrue
+import foo.pilz.freaklog.data.ai.history.AiChatHistoryStore
+import foo.pilz.freaklog.data.ai.history.SavedAiChatSession
+import foo.pilz.freaklog.data.ai.history.SavedAiMessage
+import foo.pilz.freaklog.data.ai.history.SavedChatItem
 import foo.pilz.freaklog.data.ai.profiles.AiProfile
 import foo.pilz.freaklog.data.ai.profiles.AiProfileStore
 import foo.pilz.freaklog.data.ai.profiles.AiProviderPreset
@@ -35,11 +39,13 @@ class AiChatViewModelTest {
   private val testDispatcher = StandardTestDispatcher()
   private val repository = mockk<AiChatbotRepository>()
   private val profileStore = mockk<AiProfileStore>()
+  private val historyStore = mockk<AiChatHistoryStore>()
   private val auth = mockk<BiometricAuthManager>()
 
   private val shouldLockFlow = MutableStateFlow(false)
   private val profilesFlow = MutableStateFlow<List<AiProfile>>(emptyList())
   private val activeProfileIdFlow = MutableStateFlow<String?>("p1")
+  private val sessionsFlow = MutableStateFlow<List<SavedAiChatSession>>(emptyList())
 
   private val testProfile =
       AiProfile(
@@ -57,6 +63,12 @@ class AiChatViewModelTest {
     every { auth.shouldLock } returns shouldLockFlow
     every { profileStore.profilesFlow } returns profilesFlow
     every { profileStore.activeProfileIdFlow } returns activeProfileIdFlow
+    every { historyStore.sessionsFlow } returns sessionsFlow
+    coEvery { historyStore.latestForExperience(any()) } returns null
+    coEvery { historyStore.upsert(any()) } returns Unit
+    coEvery { historyStore.getSession(any()) } returns null
+    coEvery { historyStore.delete(any()) } returns Unit
+    coEvery { historyStore.clearAll() } returns Unit
     profilesFlow.value = listOf(testProfile)
   }
 
@@ -66,10 +78,10 @@ class AiChatViewModelTest {
   }
 
   private fun createViewModel(conversation: AiConversation): AiChatViewModel {
-    coEvery { repository.createChatSession(any()) } returns
+    coEvery { repository.createChatSession(any(), any()) } returns
         AiChatSessionResult.Ready(conversation, testProfile, "Context")
 
-    val vm = AiChatViewModel(repository, profileStore, auth)
+    val vm = AiChatViewModel(repository, profileStore, historyStore, auth)
     testDispatcher.scheduler.advanceUntilIdle()
     vm.initialize(null)
     testDispatcher.scheduler.advanceUntilIdle()
@@ -99,6 +111,7 @@ class AiChatViewModelTest {
   fun `retryLastTurn resends failed user message when turn failed before any text`() =
       runTest(testDispatcher) {
         val conversation = mockk<AiConversation>()
+        every { conversation.messages } returns emptyList()
         // First turn fails before any text
         every { conversation.send("Hello") } returns flow { throw AiException("Network error") }
         // Rollback returns null because the turn had already rolled back on failure
@@ -126,6 +139,7 @@ class AiChatViewModelTest {
   fun `empty assistant response shows empty response notice for current turn`() =
       runTest(testDispatcher) {
         val conversation = mockk<AiConversation>()
+        every { conversation.messages } returns emptyList()
         // First turn succeeds with text
         every { conversation.send("Turn 1") } returns
             flowOf(AiTurnEvent.TextDelta("Answer 1"), AiTurnEvent.Completed("Answer 1"))
@@ -146,6 +160,7 @@ class AiChatViewModelTest {
   fun `turn with earlier text before tool call does not show empty response notice`() =
       runTest(testDispatcher) {
         val conversation = mockk<AiConversation>()
+        every { conversation.messages } returns emptyList()
         val call = AiToolCall("call1", "tool", emptyMap())
         every { conversation.send("Use tool") } returns
             flowOf(
@@ -162,5 +177,76 @@ class AiChatViewModelTest {
         assertThat(messages.any { it.text == "Checking..." }).isTrue()
         assertThat(messages.none { it.text == "The assistant returned an empty response." })
             .isTrue()
+      }
+
+  @Test
+  fun `thinking delta updates thinking state and persists on completion`() =
+      runTest(testDispatcher) {
+        val conversation = mockk<AiConversation>(relaxed = true)
+        every { conversation.send("Think") } returns
+            flowOf(
+                AiTurnEvent.ThinkingDelta("step 1"),
+                AiTurnEvent.TextDelta("Final answer"),
+                AiTurnEvent.Completed("Final answer"),
+            )
+        val vm = createViewModel(conversation)
+        vm.sendMessage("Think")
+        advanceUntilIdle()
+
+        val last = vm.uiState.value.items.last() as ChatItem.Message
+        assertThat(last.thinking).isEqualTo("step 1")
+        assertThat(last.text).isEqualTo("Final answer")
+        assertThat(last.isThinking).isEqualTo(false)
+        io.mockk.coVerify(atLeast = 1) { historyStore.upsert(any()) }
+      }
+
+  @Test
+  fun `initialize restores saved session for experience and editAndResend rolls back`() =
+      runTest(testDispatcher) {
+        val saved =
+            SavedAiChatSession(
+                id = "sess-1",
+                title = "Old prompt",
+                experienceId = 9,
+                contextLabel = "This experience: Trip",
+                updatedAtEpochMs = 100L,
+                items =
+                    listOf(
+                        SavedChatItem(
+                            type = "message",
+                            id = "u1",
+                            text = "Old prompt",
+                            isUser = true,
+                        ),
+                        SavedChatItem(
+                            type = "message",
+                            id = "a1",
+                            text = "Old answer",
+                            isUser = false,
+                        ),
+                    ),
+                history = listOf(SavedAiMessage.User("Old prompt")),
+            )
+        coEvery { historyStore.latestForExperience(9) } returns saved
+        val conversation = mockk<AiConversation>(relaxed = true)
+        every { conversation.rollbackToUserMessage(0) } returns "Old prompt"
+        every { conversation.send("New prompt") } returns
+            flowOf(AiTurnEvent.TextDelta("New answer"), AiTurnEvent.Completed("New answer"))
+        coEvery { repository.createChatSession(9, any()) } returns
+            AiChatSessionResult.Ready(conversation, testProfile, "This experience: Trip")
+
+        val vm = AiChatViewModel(repository, profileStore, historyStore, auth)
+        testDispatcher.scheduler.advanceUntilIdle()
+        vm.initialize(9)
+        advanceUntilIdle()
+
+        assertThat(vm.uiState.value.currentSessionId).isEqualTo("sess-1")
+        assertThat(vm.uiState.value.items.size).isEqualTo(2)
+
+        vm.editAndResend("u1", "New prompt")
+        advanceUntilIdle()
+
+        val msgs = vm.uiState.value.items.filterIsInstance<ChatItem.Message>()
+        assertThat(msgs.map { it.text }).isEqualTo(listOf("New prompt", "New answer"))
       }
 }

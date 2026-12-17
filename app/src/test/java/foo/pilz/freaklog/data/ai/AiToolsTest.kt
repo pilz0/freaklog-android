@@ -8,7 +8,15 @@ import foo.pilz.freaklog.data.ai.provider.AiToolSpec
 import foo.pilz.freaklog.data.ai.vitals.AiVitalsTools
 import foo.pilz.freaklog.data.ai.web.AiWebTools
 import foo.pilz.freaklog.data.room.experiences.ExperienceDao
+import foo.pilz.freaklog.data.room.experiences.entities.AdaptiveColor
+import foo.pilz.freaklog.data.room.experiences.entities.CustomUnit
+import foo.pilz.freaklog.data.room.experiences.entities.IntakeLimit
+import foo.pilz.freaklog.data.room.experiences.entities.IntakeLimitType
+import foo.pilz.freaklog.data.room.experiences.entities.Location
+import foo.pilz.freaklog.data.room.experiences.entities.StomachFullness
+import foo.pilz.freaklog.data.room.experiences.entities.TimedNote
 import foo.pilz.freaklog.data.room.experiences.relations.ExperienceWithIngestionsTimedNotesAndRatings
+import foo.pilz.freaklog.data.room.experiences.relations.IngestionWithCompanionAndCustomUnit
 import foo.pilz.freaklog.data.substances.AdministrationRoute
 import foo.pilz.freaklog.testing.EntityBuilders
 import foo.pilz.freaklog.ui.tabs.settings.lock.BiometricAuthManager
@@ -232,6 +240,7 @@ class AiToolsTest {
     coEvery {
       experienceDao.getExperienceWithIngestionsCompanionsAndRatings(42)
     } returns details
+    coEvery { experienceDao.getTimedNotes(42) } returns emptyList()
 
     val result =
         aiTools.execute(
@@ -287,5 +296,178 @@ class AiToolsTest {
     assertThat(aiTools.execute("get_vitals", emptyMap()).getString("status")).isEqualTo("error")
     coVerify(exactly = 1) { webTools.execute("web_search", any()) }
     coVerify(exactly = 1) { vitalsTools.execute("get_vitals", any()) }
+  }
+
+  @Test
+  fun executeListFavoriteExperiencesReturnsFavoritesWithNotesExcerpt() = runTest {
+    val fav =
+        EntityBuilders.experience(
+            id = 7,
+            title = "Forest Walk",
+            sortDate = Instant.ofEpochMilli(1700000000000L),
+            isFavorite = true,
+            text = "Peaceful afternoon",
+        )
+    val row =
+        ExperienceWithIngestionsTimedNotesAndRatings(
+            experience = fav,
+            ingestions =
+                listOf(EntityBuilders.ingestion(substanceName = "Psilocin", experienceId = 7)),
+            timedNotes = emptyList(),
+            ratings = emptyList(),
+        )
+    coEvery {
+      experienceDao.getFavoriteExperiencesWithIngestionsTimedNotesAndRatingsSorted(10)
+    } returns listOf(row)
+
+    val result = aiTools.execute("list_favorite_experiences", emptyMap())
+    assertThat(result.getString("status")).isEqualTo("success")
+    val experiences = result.getJSONArray("experiences")
+    assertThat(experiences.length()).isEqualTo(1)
+    assertThat(experiences.getJSONObject(0).getString("title")).isEqualTo("Forest Walk")
+    assertThat(experiences.getJSONObject(0).getBoolean("is_favorite")).isEqualTo(true)
+    assertThat(experiences.getJSONObject(0).getString("notes_excerpt"))
+        .isEqualTo("Peaceful afternoon")
+  }
+
+  @Test
+  fun executeGetExperienceDetailsIncludesTimedNotesLocationAndRicherIngestionFields() = runTest {
+    val now = Instant.ofEpochMilli(1700000000000L)
+    val exp =
+        EntityBuilders.experience(
+            id = 55,
+            title = "Rich Session",
+            location = Location("Home", longitude = 13.4, latitude = 52.5),
+        )
+    val ing =
+        EntityBuilders.ingestion(
+                id = 1,
+                experienceId = 55,
+                substanceName = "2C-B",
+                time = now,
+                dose = 2.0,
+                units = "pills",
+                stomachFullness = StomachFullness.EMPTY,
+                customUnitId = 3,
+                administrationSite = "left",
+            )
+            .apply {
+              saltForm = "HCl"
+              formulationName = "Pressed tablet"
+            }
+    val customUnit =
+        CustomUnit(
+            id = 3,
+            substanceName = "2C-B",
+            name = "Blue Rocket",
+            administrationRoute = AdministrationRoute.ORAL,
+            dose = 12.0,
+            estimatedDoseStandardDeviation = null,
+            isEstimate = false,
+            isArchived = false,
+            unit = "pill",
+            originalUnit = "mg",
+            note = "",
+        )
+    val details =
+        foo.pilz.freaklog.data.room.experiences.relations
+            .ExperienceWithIngestionsCompanionsAndRatings(
+                experience = exp,
+                ingestionsWithCompanions =
+                    listOf(IngestionWithCompanionAndCustomUnit(ing, null, customUnit)),
+                ratings = emptyList(),
+            )
+    coEvery { experienceDao.getExperienceWithIngestionsCompanionsAndRatings(55) } returns details
+    coEvery { experienceDao.getTimedNotes(55) } returns
+        listOf(
+            TimedNote(
+                id = 1,
+                time = now.plusSeconds(1800),
+                note = "Onset starting",
+                color = AdaptiveColor.BLUE,
+                experienceId = 55,
+                isPartOfTimeline = true,
+            )
+        )
+
+    val result = aiTools.execute("get_experience_details", mapOf("experience_id" to 55))
+    assertThat(result.getString("status")).isEqualTo("success")
+    assertThat(result.getJSONObject("location").getString("name")).isEqualTo("Home")
+    val timedNotes = result.getJSONArray("timed_notes")
+    assertThat(timedNotes.length()).isEqualTo(1)
+    assertThat(timedNotes.getJSONObject(0).getString("note")).isEqualTo("Onset starting")
+    val firstIng = result.getJSONArray("ingestions").getJSONObject(0)
+    assertThat(firstIng.getString("salt_form")).isEqualTo("HCl")
+    assertThat(firstIng.getString("formulation")).isEqualTo("Pressed tablet")
+    assertThat(firstIng.getString("stomach_fullness")).isEqualTo("EMPTY")
+    assertThat(firstIng.getDouble("pure_dose")).isEqualTo(24.0)
+    assertThat(firstIng.getString("pure_unit")).isEqualTo("mg")
+  }
+
+  @Test
+  fun executeGetIntakeLimitsEvaluatesEnabledLimitsAndRespectsFilter() = runTest {
+    val now = Instant.now()
+    val caffeineLimit =
+        IntakeLimit(
+            id = 1,
+            substanceName = "Caffeine",
+            limitType = IntakeLimitType.DOSE,
+            maxDose = 400.0,
+            unit = "mg",
+            maxCount = null,
+            windowSeconds = 86_400,
+            warningPercent = 75,
+            isEnabled = true,
+        )
+    val disabledNicotine =
+        IntakeLimit(
+            id = 2,
+            substanceName = "Nicotine",
+            limitType = IntakeLimitType.COUNT,
+            maxDose = null,
+            unit = null,
+            maxCount = 5,
+            windowSeconds = 86_400,
+            warningPercent = 80,
+            isEnabled = false,
+        )
+    coEvery { experienceDao.getIntakeLimits() } returns listOf(caffeineLimit, disabledNicotine)
+    coEvery {
+      experienceDao.getIngestionsWithCustomUnitsForSubstanceSince("Caffeine", any())
+    } returns
+        listOf(
+            IngestionWithCompanionAndCustomUnit(
+                EntityBuilders.ingestion(
+                    substanceName = "Caffeine",
+                    dose = 350.0,
+                    units = "mg",
+                    time = now.minusSeconds(600),
+                ),
+                null,
+                null,
+            )
+        )
+
+    val enabledOnly = aiTools.execute("get_intake_limits", emptyMap())
+    assertThat(enabledOnly.getString("status")).isEqualTo("success")
+    assertThat(enabledOnly.getInt("count")).isEqualTo(1)
+    val item = enabledOnly.getJSONArray("limits").getJSONObject(0)
+    assertThat(item.getString("substance")).isEqualTo("Caffeine")
+    assertThat(item.getDouble("current_value")).isEqualTo(350.0)
+    assertThat(item.getBoolean("crosses_warning")).isEqualTo(true)
+    assertThat(item.getBoolean("exceeds_limit")).isEqualTo(false)
+    assertThat(item.isNull("under_warning_at")).isEqualTo(false)
+
+    coEvery {
+      experienceDao.getIngestionsWithCustomUnitsForSubstanceSince("Nicotine", any())
+    } returns emptyList()
+    val filteredDisabled =
+        aiTools.execute(
+            "get_intake_limits",
+            mapOf("substance" to "nico", "include_disabled" to true),
+        )
+    assertThat(filteredDisabled.getInt("count")).isEqualTo(1)
+    assertThat(filteredDisabled.getJSONArray("limits").getJSONObject(0).getString("substance"))
+        .isEqualTo("Nicotine")
   }
 }

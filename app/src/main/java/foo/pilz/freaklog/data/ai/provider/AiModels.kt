@@ -40,6 +40,7 @@ sealed interface AiMessage {
        * `thoughtSignature` and Anthropic's signed `thinking` blocks.
        */
       val native: NativeContent? = null,
+      val thinking: String = "",
   ) : AiMessage
 
   data class ToolResults(val results: List<AiToolResult>) : AiMessage
@@ -54,9 +55,12 @@ data class AiChatRequest(
     val messages: List<AiMessage>,
     val tools: List<AiToolSpec>,
     val maxOutputTokens: Int,
+    val temperature: Double? = null,
 )
 
 sealed interface AiStreamEvent {
+  data class ThinkingDelta(val text: String) : AiStreamEvent
+
   data class TextDelta(val text: String) : AiStreamEvent
 
   /** Always the last event of a successful stream. */

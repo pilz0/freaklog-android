@@ -67,5 +67,22 @@ class AiToolLabelsTest {
             )
         )
         .isEqualTo("Search disabled")
+
+    assertThat(AiToolLabels.describe("list_favorite_experiences", emptyMap()))
+        .isEqualTo("Listed favourite experiences")
+    assertThat(AiToolLabels.describe("get_intake_limits", mapOf("substance" to "Caffeine")))
+        .isEqualTo("Checked intake limits for Caffeine")
+    assertThat(AiToolLabels.describe("get_intake_limits", emptyMap()))
+        .isEqualTo("Checked intake limits")
+    assertThat(AiToolLabels.progress("get_intake_limits")).isEqualTo("Checking intake limits…")
+    assertThat(
+            AiToolLabels.summarise(
+                "list_favorite_experiences",
+                JSONObject().put("experiences", JSONArray().put(JSONObject())),
+            )
+        )
+        .isEqualTo("1 favourites")
+    assertThat(AiToolLabels.summarise("get_intake_limits", JSONObject().put("count", 2)))
+        .isEqualTo("2 intake limits")
   }
 }

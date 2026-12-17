@@ -133,6 +133,7 @@ data class AiProfile(
     val baseUrl: String,
     val model: String,
     val maxOutputTokens: Int = DEFAULT_MAX_OUTPUT_TOKENS,
+    val temperature: Double? = null,
 ) {
   val preset: AiProviderPreset
     get() = AiProviderPreset.fromId(presetId)
