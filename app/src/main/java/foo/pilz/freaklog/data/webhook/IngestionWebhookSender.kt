@@ -1,5 +1,6 @@
 package foo.pilz.freaklog.data.webhook
 
+import foo.pilz.freaklog.data.health.HealthConnectIngestionSync
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.data.room.experiences.entities.Ingestion
 import foo.pilz.freaklog.data.room.webhooks.IngestionWebhookMessageRepository
@@ -29,6 +30,7 @@ constructor(
     private val ingestionWebhookMessageRepository: IngestionWebhookMessageRepository,
     private val timedNoteWebhookMessageRepository: TimedNoteWebhookMessageRepository,
     private val experienceRepo: ExperienceRepository,
+    private val healthConnectIngestionSync: HealthConnectIngestionSync,
     /** Remote deletes outlive the screen that asked for them. */
     @ApplicationScope private val remoteScope: CoroutineScope,
 ) {
@@ -132,50 +134,65 @@ constructor(
    * Deletes [ingestion] and its message on every webhook it was posted to; the remote deletes run
    * in the background.
    */
-  suspend fun deleteWithMessages(ingestion: Ingestion) =
-      deleteWithMessages(
-          collectTargets = {
-            collectTargets(
-                links = ingestionWebhookMessageRepository.getByIngestion(ingestion.id),
-                webhookIdOf = { it.webhookId },
-                messageIdOf = { it.messageId },
-                isCurrent = { link, url ->
-                  ingestionWebhookMessageRepository.isCurrentDestination(link, url)
-                },
-            )
-          },
-          deleteLocally = { experienceRepo.delete(ingestion) },
-      )
+  suspend fun deleteWithMessages(ingestion: Ingestion) {
+    deleteWithMessages(
+        collectTargets = {
+          collectTargets(
+              links = ingestionWebhookMessageRepository.getByIngestion(ingestion.id),
+              webhookIdOf = { it.webhookId },
+              messageIdOf = { it.messageId },
+              isCurrent = { link, url ->
+                ingestionWebhookMessageRepository.isCurrentDestination(link, url)
+              },
+          )
+        },
+        deleteLocally = { experienceRepo.delete(ingestion) },
+    )
+    remoteScope.launch { healthConnectIngestionSync.deleteIngestion(ingestion.id) }
+  }
 
   /**
    * Deletes the experience with everything in it, and both its ingestions' and timed notes' webhook
    * messages.
    */
-  suspend fun deleteExperienceWithMessages(experienceId: Int) =
-      deleteWithMessages(
-          collectTargets = {
-            val ingestionTargets =
-                collectTargets(
-                    links = ingestionWebhookMessageRepository.getByExperience(experienceId),
-                    webhookIdOf = { it.webhookId },
-                    messageIdOf = { it.messageId },
-                    isCurrent = { link, url ->
-                      ingestionWebhookMessageRepository.isCurrentDestination(link, url)
-                    },
-                )
-            val timedNoteTargets =
-                collectTargets(
-                    links = timedNoteWebhookMessageRepository.getByExperience(experienceId),
-                    webhookIdOf = { it.webhookId },
-                    messageIdOf = { it.messageId },
-                    isCurrent = { link, url ->
-                      timedNoteWebhookMessageRepository.isCurrentDestination(link, url)
-                    },
-                )
-            ingestionTargets + timedNoteTargets
-          },
-          deleteLocally = { experienceRepo.deleteEverythingOfExperience(experienceId) },
-      )
+  suspend fun deleteExperienceWithMessages(experienceId: Int) {
+    val ingestionIds =
+        try {
+          experienceRepo.getIngestionsWithCompanions(experienceId).map { it.ingestion.id }
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (e: Exception) {
+          android.util.Log.w(TAG, "Failed to load ingestion ids: ${e.message}", e)
+          emptyList()
+        }
+    deleteWithMessages(
+        collectTargets = {
+          val ingestionTargets =
+              collectTargets(
+                  links = ingestionWebhookMessageRepository.getByExperience(experienceId),
+                  webhookIdOf = { it.webhookId },
+                  messageIdOf = { it.messageId },
+                  isCurrent = { link, url ->
+                    ingestionWebhookMessageRepository.isCurrentDestination(link, url)
+                  },
+              )
+          val timedNoteTargets =
+              collectTargets(
+                  links = timedNoteWebhookMessageRepository.getByExperience(experienceId),
+                  webhookIdOf = { it.webhookId },
+                  messageIdOf = { it.messageId },
+                  isCurrent = { link, url ->
+                    timedNoteWebhookMessageRepository.isCurrentDestination(link, url)
+                  },
+              )
+          ingestionTargets + timedNoteTargets
+        },
+        deleteLocally = { experienceRepo.deleteEverythingOfExperience(experienceId) },
+    )
+    if (ingestionIds.isNotEmpty()) {
+      remoteScope.launch { healthConnectIngestionSync.deleteIngestions(ingestionIds) }
+    }
+  }
 
   private suspend fun <T> collectTargets(
       links: List<T>,

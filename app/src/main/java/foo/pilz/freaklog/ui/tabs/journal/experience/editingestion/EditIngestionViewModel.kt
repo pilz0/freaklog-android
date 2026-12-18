@@ -70,6 +70,8 @@ constructor(
     private val webhookRepository: WebhookRepository,
     private val ingestionWebhookMessageRepository: IngestionWebhookMessageRepository,
     private val ingestionWebhookSender: foo.pilz.freaklog.data.webhook.IngestionWebhookSender,
+    private val healthConnectIngestionSync:
+        foo.pilz.freaklog.data.health.HealthConnectIngestionSync,
     @ApplicationScope private val externalScope: CoroutineScope,
     state: SavedStateHandle,
 ) : ViewModel() {
@@ -373,6 +375,7 @@ constructor(
       externalScope.launch {
         editWebhookForIngestion(webhookSnapshot)
       }
+      externalScope.launch { healthConnectIngestionSync.syncIngestion(webhookSnapshot) }
     }
   }
 

@@ -34,6 +34,8 @@ class HealthSettingsViewModelTest {
     every { prefs.extraVitalsFlow } returns flowOf(setOf(VitalKind.OXYGEN_SATURATION))
     every { prefs.aiAssistantEnabledFlow } returns flowOf(true)
     every { prefs.aiVitalsEnabledFlow } returns flowOf(true)
+    every { prefs.hcWriteNutritionEnabledFlow } returns flowOf(true)
+    every { prefs.hcWriteMedicationsEnabledFlow } returns flowOf(true)
   }
 
   @After
@@ -75,6 +77,16 @@ class HealthSettingsViewModelTest {
       assertThat(awaitItem()).isEqualTo(true)
       cancelAndIgnoreRemainingEvents()
     }
+    vm.hcWriteNutritionEnabledFlow.test {
+      assertThat(awaitItem()).isEqualTo(false)
+      assertThat(awaitItem()).isEqualTo(true)
+      cancelAndIgnoreRemainingEvents()
+    }
+    vm.hcWriteMedicationsEnabledFlow.test {
+      assertThat(awaitItem()).isEqualTo(false)
+      assertThat(awaitItem()).isEqualTo(true)
+      cancelAndIgnoreRemainingEvents()
+    }
   }
 
   @Test
@@ -86,6 +98,8 @@ class HealthSettingsViewModelTest {
     vm.saveBloodPressureDisplay(BloodPressureDisplay.OFF)
     vm.saveExtraVitalEnabled(VitalKind.HEART_RATE_VARIABILITY, true)
     vm.saveAiVitalsEnabled(true)
+    vm.saveHcWriteNutritionEnabled(true)
+    vm.saveHcWriteMedicationsEnabled(false)
     testDispatcher.scheduler.advanceUntilIdle()
 
     coVerify { prefs.saveIsVitalsEnabled(true) }
@@ -93,5 +107,7 @@ class HealthSettingsViewModelTest {
     coVerify { prefs.saveBloodPressureDisplay(BloodPressureDisplay.OFF) }
     coVerify { prefs.saveExtraVitalEnabled(VitalKind.HEART_RATE_VARIABILITY, true) }
     coVerify { prefs.saveAiVitalsEnabled(true) }
+    coVerify { prefs.saveHcWriteNutritionEnabled(true) }
+    coVerify { prefs.saveHcWriteMedicationsEnabled(false) }
   }
 }

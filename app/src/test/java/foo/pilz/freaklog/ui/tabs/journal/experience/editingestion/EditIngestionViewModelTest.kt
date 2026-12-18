@@ -117,6 +117,7 @@ class EditIngestionViewModelTest {
           webhookRepository = webhookRepository,
           ingestionWebhookMessageRepository = webhookMessageRepo,
           ingestionWebhookSender = webhookSender,
+          healthConnectIngestionSync = io.mockk.mockk(relaxed = true),
           externalScope = externalScope,
           state = SavedStateHandle(mapOf("ingestionId" to id)),
       )

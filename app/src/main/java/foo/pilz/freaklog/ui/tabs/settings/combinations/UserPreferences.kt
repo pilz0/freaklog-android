@@ -105,6 +105,10 @@ class UserPreferences @Inject constructor(private val dataStore: DataStore<Prefe
     val KEY_LOCK_ENABLED = booleanPreferencesKey("key_lock_enabled")
     val KEY_LOCK_TIME_OPTION = stringPreferencesKey("key_lock_time_option")
     val KEY_USE_INTRANASAL_FOR_RECTAL = booleanPreferencesKey("key_use_intranasal_for_rectal")
+
+    // Health Connect opt-in writes
+    val KEY_HC_WRITE_NUTRITION = booleanPreferencesKey("key_hc_write_nutrition")
+    val KEY_HC_WRITE_MEDICATIONS = booleanPreferencesKey("key_hc_write_medications")
   }
 
   suspend fun saveTimeDisplayOption(value: SavedTimeDisplayOption) {
@@ -621,6 +625,26 @@ class UserPreferences @Inject constructor(private val dataStore: DataStore<Prefe
     dataStore.edit { prefs ->
       prefs[PreferencesKeys.KEY_USE_INTRANASAL_FOR_RECTAL] = value
     }
+  }
+
+  // ---- Health Connect opt-in writes ----
+
+  val hcWriteNutritionEnabledFlow: Flow<Boolean> =
+      dataStore.data
+          .map { prefs -> prefs[PreferencesKeys.KEY_HC_WRITE_NUTRITION] ?: false }
+          .distinctUntilChanged()
+
+  suspend fun saveHcWriteNutritionEnabled(value: Boolean) {
+    dataStore.edit { prefs -> prefs[PreferencesKeys.KEY_HC_WRITE_NUTRITION] = value }
+  }
+
+  val hcWriteMedicationsEnabledFlow: Flow<Boolean> =
+      dataStore.data
+          .map { prefs -> prefs[PreferencesKeys.KEY_HC_WRITE_MEDICATIONS] ?: false }
+          .distinctUntilChanged()
+
+  suspend fun saveHcWriteMedicationsEnabled(value: Boolean) {
+    dataStore.edit { prefs -> prefs[PreferencesKeys.KEY_HC_WRITE_MEDICATIONS] = value }
   }
 }
 

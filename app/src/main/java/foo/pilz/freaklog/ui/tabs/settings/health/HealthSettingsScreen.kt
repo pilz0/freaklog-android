@@ -54,17 +54,21 @@ import foo.pilz.freaklog.ui.utils.HapticType
 import foo.pilz.freaklog.ui.utils.healthConnectInstallIntent
 import foo.pilz.freaklog.ui.utils.isHealthConnectAvailable
 import foo.pilz.freaklog.ui.utils.isHealthConnectInstallable
+import foo.pilz.freaklog.ui.utils.isPersonalHealthRecordSupported
 import foo.pilz.freaklog.ui.utils.rememberHaptic
 import kotlinx.coroutines.launch
 
 @Immutable
 data class HealthSettingsUiState(
     val isVitalsAvailable: Boolean,
+    val isPersonalHealthRecordSupported: Boolean,
     val isVitalsEnabled: Boolean,
     val sleepStagesEnabled: Boolean,
     val bloodPressureDisplay: BloodPressureDisplay,
     val supportedExtraVitals: List<VitalKind>,
     val extraVitals: Set<VitalKind>,
+    val hcWriteNutritionEnabled: Boolean,
+    val hcWriteMedicationsEnabled: Boolean,
     val aiAssistantEnabled: Boolean,
     val aiVitalsEnabled: Boolean,
     val grantedVitalLabels: List<String>,
@@ -77,6 +81,8 @@ data class HealthSettingsActions(
     val saveSleepStagesEnabled: (Boolean) -> Unit,
     val saveBloodPressureDisplay: (BloodPressureDisplay) -> Unit,
     val saveExtraVitalEnabled: (VitalKind, Boolean) -> Unit,
+    val saveHcWriteNutritionEnabled: (Boolean) -> Unit,
+    val saveHcWriteMedicationsEnabled: (Boolean) -> Unit,
     val saveAiVitalsEnabled: (Boolean) -> Unit,
     val installHealthConnect: () -> Unit,
     val requestAiVitalsPermissions: () -> Unit,
@@ -87,6 +93,9 @@ fun HealthSettingsScreen(viewModel: HealthSettingsViewModel = hiltViewModel()) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   var isVitalsAvailable by remember { mutableStateOf(isHealthConnectAvailable(context)) }
+  var isPersonalHealthRecordSupported by remember {
+    mutableStateOf(isPersonalHealthRecordSupported(context))
+  }
   var canInstallHealthConnect by remember { mutableStateOf(isHealthConnectInstallable(context)) }
   var supportedExtraVitals by remember {
     mutableStateOf(VitalKind.entries.filter { it.isSupported(context) })
@@ -94,6 +103,7 @@ fun HealthSettingsScreen(viewModel: HealthSettingsViewModel = hiltViewModel()) {
   var grantedVitalLabels by remember { mutableStateOf<List<String>>(emptyList()) }
   val refreshGrantedLabels: () -> Unit = {
     isVitalsAvailable = isHealthConnectAvailable(context)
+    isPersonalHealthRecordSupported = isPersonalHealthRecordSupported(context)
     canInstallHealthConnect = isHealthConnectInstallable(context)
     supportedExtraVitals = VitalKind.entries.filter { it.isSupported(context) }
     scope.launch {
@@ -102,63 +112,97 @@ fun HealthSettingsScreen(viewModel: HealthSettingsViewModel = hiltViewModel()) {
   }
   LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refreshGrantedLabels() }
 
-  val saveIsVitalsEnabled =
-      rememberVitalsToggle(
-          onEnable = { viewModel.saveIsVitalsEnabled(true) },
-          onDisable = { viewModel.saveIsVitalsEnabled(false) },
-          onDenied = { viewModel.showMessage("Health Connect permission denied") },
-          onPermissionsChanged = refreshGrantedLabels,
-      )
-  val saveExtraVitalEnabled =
-      rememberExtraVitalToggle(
-          onSave = viewModel::saveExtraVitalEnabled,
-          onDenied = { viewModel.showMessage("Health Connect permission denied") },
-          onPermissionsChanged = refreshGrantedLabels,
-      )
-  val aiVitalsPermissionLauncher =
-      rememberLauncherForActivityResult(
-          PermissionController.createRequestPermissionResultContract()
-      ) { _ ->
-        refreshGrantedLabels()
-      }
-  val installHealthConnect: () -> Unit = {
-    try {
-      context.startActivity(healthConnectInstallIntent())
-    } catch (_: ActivityNotFoundException) {
-      viewModel.showMessage("Play Store not found")
-    }
-  }
-
   val state =
       HealthSettingsUiState(
           isVitalsAvailable = isVitalsAvailable,
+          isPersonalHealthRecordSupported = isPersonalHealthRecordSupported,
           isVitalsEnabled = viewModel.isVitalsEnabledFlow.collectAsStateWithLifecycle().value,
           sleepStagesEnabled = viewModel.sleepStagesEnabledFlow.collectAsStateWithLifecycle().value,
           bloodPressureDisplay =
               viewModel.bloodPressureDisplayFlow.collectAsStateWithLifecycle().value,
           supportedExtraVitals = supportedExtraVitals,
           extraVitals = viewModel.extraVitalsFlow.collectAsStateWithLifecycle().value,
+          hcWriteNutritionEnabled =
+              viewModel.hcWriteNutritionEnabledFlow.collectAsStateWithLifecycle().value,
+          hcWriteMedicationsEnabled =
+              viewModel.hcWriteMedicationsEnabledFlow.collectAsStateWithLifecycle().value,
           aiAssistantEnabled = viewModel.aiAssistantEnabledFlow.collectAsStateWithLifecycle().value,
           aiVitalsEnabled = viewModel.aiVitalsEnabledFlow.collectAsStateWithLifecycle().value,
           grantedVitalLabels = grantedVitalLabels,
           canInstallHealthConnect = canInstallHealthConnect,
       )
   val actions =
-      HealthSettingsActions(
-          saveIsVitalsEnabled = saveIsVitalsEnabled,
-          saveSleepStagesEnabled = viewModel::saveSleepStagesEnabled,
-          saveBloodPressureDisplay = viewModel::saveBloodPressureDisplay,
-          saveExtraVitalEnabled = saveExtraVitalEnabled,
-          saveAiVitalsEnabled = viewModel::saveAiVitalsEnabled,
-          installHealthConnect = installHealthConnect,
-          requestAiVitalsPermissions = {
-            aiVitalsPermissionLauncher.launch(coreHealthConnectPermissions)
-          },
+      rememberHealthSettingsActions(
+          viewModel = viewModel,
+          onPermissionsChanged = refreshGrantedLabels,
       )
   HealthSettingsContent(
       state = state,
       actions = actions,
       snackbarHostState = viewModel.snackbarHostState,
+  )
+}
+
+@Composable
+private fun rememberHealthSettingsActions(
+    viewModel: HealthSettingsViewModel,
+    onPermissionsChanged: () -> Unit,
+): HealthSettingsActions {
+  val context = LocalContext.current
+  val onDenied = { viewModel.showMessage("Health Connect permission denied") }
+  val saveIsVitalsEnabled =
+      rememberVitalsToggle(
+          onEnable = { viewModel.saveIsVitalsEnabled(true) },
+          onDisable = { viewModel.saveIsVitalsEnabled(false) },
+          onDenied = { onDenied() },
+          onPermissionsChanged = onPermissionsChanged,
+      )
+  val saveExtraVitalEnabled =
+      rememberExtraVitalToggle(
+          onSave = viewModel::saveExtraVitalEnabled,
+          onDenied = { onDenied() },
+          onPermissionsChanged = onPermissionsChanged,
+      )
+  val saveHcWriteNutritionEnabled =
+      rememberPermissionToggle(
+          permissions = nutritionWritePermissions,
+          onEnable = { viewModel.saveHcWriteNutritionEnabled(true) },
+          onDisable = { viewModel.saveHcWriteNutritionEnabled(false) },
+          onDenied = { onDenied() },
+          onPermissionsChanged = onPermissionsChanged,
+      )
+  val saveHcWriteMedicationsEnabled =
+      rememberPermissionToggle(
+          permissions = medicalDataWritePermissions,
+          onEnable = { viewModel.saveHcWriteMedicationsEnabled(true) },
+          onDisable = { viewModel.saveHcWriteMedicationsEnabled(false) },
+          onDenied = { onDenied() },
+          onPermissionsChanged = onPermissionsChanged,
+      )
+  val aiVitalsPermissionLauncher =
+      rememberLauncherForActivityResult(
+          PermissionController.createRequestPermissionResultContract()
+      ) { _ ->
+        onPermissionsChanged()
+      }
+  return HealthSettingsActions(
+      saveIsVitalsEnabled = saveIsVitalsEnabled,
+      saveSleepStagesEnabled = viewModel::saveSleepStagesEnabled,
+      saveBloodPressureDisplay = viewModel::saveBloodPressureDisplay,
+      saveExtraVitalEnabled = saveExtraVitalEnabled,
+      saveHcWriteNutritionEnabled = saveHcWriteNutritionEnabled,
+      saveHcWriteMedicationsEnabled = saveHcWriteMedicationsEnabled,
+      saveAiVitalsEnabled = viewModel::saveAiVitalsEnabled,
+      installHealthConnect = {
+        try {
+          context.startActivity(healthConnectInstallIntent())
+        } catch (_: ActivityNotFoundException) {
+          viewModel.showMessage("Play Store not found")
+        }
+      },
+      requestAiVitalsPermissions = {
+        aiVitalsPermissionLauncher.launch(coreHealthConnectPermissions)
+      },
   )
 }
 
@@ -193,6 +237,7 @@ fun HealthSettingsContent(
       ) {
         ExtraVitalsCard(state = state, actions = actions)
       }
+      HealthConnectExportCard(state = state, actions = actions)
       AiVitalsCard(state = state, actions = actions)
     }
   }
@@ -261,6 +306,57 @@ private fun ExtraVitalsCard(
           },
       )
     }
+  }
+}
+
+@Composable
+private fun HealthConnectExportCard(
+    state: HealthSettingsUiState,
+    actions: HealthSettingsActions,
+) {
+  val performHaptic = rememberHaptic()
+  CardWithTitle(title = "Write to Health Connect", innerPaddingHorizontal = 0.dp) {
+    SettingsSwitchRow(
+        text = "Caffeine & supplements",
+        checked = state.hcWriteNutritionEnabled && state.isVitalsAvailable,
+        description =
+            when {
+              state.isVitalsAvailable ->
+                  "Opt-in: syncs logged caffeine, vitamins, and minerals to Health Connect " +
+                      "Nutrition."
+              state.canInstallHealthConnect -> "Tap to install or update Health Connect"
+              else -> "Health Connect is not available on this device"
+            },
+        onCheckedChange = { enable ->
+          performHaptic(HapticType.TOGGLE)
+          when {
+            state.isVitalsAvailable -> actions.saveHcWriteNutritionEnabled(enable)
+            state.canInstallHealthConnect -> actions.installHealthConnect()
+          }
+        },
+    )
+    HorizontalDivider()
+    SettingsSwitchRow(
+        text = "Medications (FHIR)",
+        checked = state.hcWriteMedicationsEnabled && state.isPersonalHealthRecordSupported,
+        description =
+            when {
+              state.isPersonalHealthRecordSupported ->
+                  "Opt-in: writes ingestions categorized as Medicinal to Health Connect as " +
+                      "FHIR MedicationStatement records."
+              state.canInstallHealthConnect -> "Tap to install or update Health Connect"
+              state.isVitalsAvailable ->
+                  "Requires Android 14+ with Health Connect medical records support."
+              else -> "Health Connect is not available on this device"
+            },
+        onCheckedChange = { enable ->
+          performHaptic(HapticType.TOGGLE)
+          when {
+            state.isPersonalHealthRecordSupported -> actions.saveHcWriteMedicationsEnabled(enable)
+            state.canInstallHealthConnect -> actions.installHealthConnect()
+          }
+        },
+    )
   }
 }
 
@@ -371,11 +467,14 @@ fun HealthSettingsPreview() {
       state =
           HealthSettingsUiState(
               isVitalsAvailable = true,
+              isPersonalHealthRecordSupported = true,
               isVitalsEnabled = true,
               sleepStagesEnabled = true,
               bloodPressureDisplay = BloodPressureDisplay.COMBINED,
               supportedExtraVitals = VitalKind.entries,
               extraVitals = setOf(VitalKind.OXYGEN_SATURATION),
+              hcWriteNutritionEnabled = true,
+              hcWriteMedicationsEnabled = false,
               aiAssistantEnabled = true,
               aiVitalsEnabled = true,
               grantedVitalLabels = listOf("heart rate", "blood pressure"),
@@ -387,6 +486,8 @@ fun HealthSettingsPreview() {
               saveSleepStagesEnabled = {},
               saveBloodPressureDisplay = {},
               saveExtraVitalEnabled = { _, _ -> },
+              saveHcWriteNutritionEnabled = {},
+              saveHcWriteMedicationsEnabled = {},
               saveAiVitalsEnabled = {},
               installHealthConnect = {},
               requestAiVitalsPermissions = {},

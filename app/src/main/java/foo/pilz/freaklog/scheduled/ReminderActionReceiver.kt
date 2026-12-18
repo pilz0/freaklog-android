@@ -13,6 +13,7 @@ import androidx.annotation.VisibleForTesting
 import androidx.core.app.NotificationManagerCompat
 import dagger.hilt.android.AndroidEntryPoint
 import foo.pilz.freaklog.MainActivity
+import foo.pilz.freaklog.data.health.HealthConnectIngestionSync
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.data.room.experiences.entities.AdaptiveColor
 import foo.pilz.freaklog.data.room.experiences.entities.Experience
@@ -50,6 +51,8 @@ class ReminderActionReceiver : BroadcastReceiver() {
   @Inject lateinit var notificationScheduler: NotificationScheduler
 
   @Inject lateinit var userPreferences: UserPreferences
+
+  @Inject lateinit var healthConnectIngestionSync: HealthConnectIngestionSync
 
   override fun onReceive(context: Context, intent: Intent) {
     val reminderId = intent.getIntExtra(EXTRA_REMINDER_ID, -1)
@@ -137,7 +140,8 @@ class ReminderActionReceiver : BroadcastReceiver() {
             ?: SubstanceCompanion(substanceName = substanceName, color = AdaptiveColor.BLUE)
     if (attachTo != null) {
       val ingestion = newIngestion(reminder, substanceName, route, attachTo.experience.id, now)
-      experienceRepository.insertIngestionAndCompanion(ingestion, companion)
+      val insertedId = experienceRepository.insertIngestionAndCompanion(ingestion, companion)
+      healthConnectIngestionSync.syncIngestion(ingestion.copy(id = insertedId.toInt()))
     } else {
       // Take the next id after the global maximum: `recent` only covers the last two days,
       // and inserting with an existing id would REPLACE (delete) an older experience.
@@ -152,11 +156,13 @@ class ReminderActionReceiver : BroadcastReceiver() {
               location = null,
           )
       val ingestion = newIngestion(reminder, substanceName, route, newId, now)
-      experienceRepository.insertIngestionExperienceAndCompanion(
-          ingestion = ingestion,
-          experience = experience,
-          substanceCompanion = companion,
-      )
+      val insertedId =
+          experienceRepository.insertIngestionExperienceAndCompanion(
+              ingestion = ingestion,
+              experience = experience,
+              substanceCompanion = companion,
+          )
+      healthConnectIngestionSync.syncIngestion(ingestion.copy(id = insertedId.toInt()))
     }
   }
 

@@ -28,6 +28,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
+import foo.pilz.freaklog.data.health.HealthConnectIngestionSync
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.data.room.experiences.entities.AdaptiveColor
 import foo.pilz.freaklog.data.room.experiences.entities.Experience
@@ -87,6 +88,7 @@ constructor(
     private val userPreferences: UserPreferences,
     private val webhookRepository: WebhookRepository,
     private val ingestionWebhookSender: IngestionWebhookSender,
+    private val healthConnectIngestionSync: HealthConnectIngestionSync,
     private val substanceRepository: SubstanceRepositoryInterface,
     @ApplicationScope private val externalScope: CoroutineScope,
     @dagger.hilt.android.qualifiers.ApplicationContext
@@ -519,6 +521,7 @@ constructor(
     externalScope.launch {
       ingestionWebhookSender.send(listOf(newIngestion), selectionSnapshot)
     }
+    externalScope.launch { healthConnectIngestionSync.syncIngestion(newIngestion) }
   }
 
   private suspend fun createNewIngestion(experienceId: Int): Ingestion {

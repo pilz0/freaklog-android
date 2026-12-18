@@ -9,6 +9,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
+import androidx.health.connect.client.feature.ExperimentalPersonalHealthRecordApi
+import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.NutritionRecord
 import foo.pilz.freaklog.data.ai.vitals.VitalsTypes
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.BloodPressureHealthConnect
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.HeartRateHealthConnect
@@ -20,6 +23,13 @@ internal val coreHealthConnectPermissions: Set<String> =
     HeartRateHealthConnect.permissions +
         SleepHealthConnect.permissions +
         BloodPressureHealthConnect.permissions
+
+internal val nutritionWritePermissions: Set<String> =
+    setOf(HealthPermission.getWritePermission(NutritionRecord::class))
+
+@OptIn(ExperimentalPersonalHealthRecordApi::class)
+internal val medicalDataWritePermissions: Set<String> =
+    setOf(HealthPermission.PERMISSION_WRITE_MEDICAL_DATA)
 
 internal suspend fun readGrantedVitalLabels(context: Context): List<String> =
     try {
@@ -103,4 +113,27 @@ internal fun rememberExtraVitalToggle(
       onSave(kind, false)
     }
   }
+}
+
+/** Turning an opt-in Health Connect write toggle on requests [permissions] first. */
+@Composable
+internal fun rememberPermissionToggle(
+    permissions: Set<String>,
+    onEnable: () -> Unit,
+    onDisable: () -> Unit,
+    onDenied: () -> Unit,
+    onPermissionsChanged: () -> Unit,
+): (Boolean) -> Unit {
+  val launcher =
+      rememberLauncherForActivityResult(
+          PermissionController.createRequestPermissionResultContract()
+      ) { granted ->
+        onPermissionsChanged()
+        if (granted.containsAll(permissions)) {
+          onEnable()
+        } else {
+          onDenied()
+        }
+      }
+  return { enable -> if (enable) launcher.launch(permissions) else onDisable() }
 }

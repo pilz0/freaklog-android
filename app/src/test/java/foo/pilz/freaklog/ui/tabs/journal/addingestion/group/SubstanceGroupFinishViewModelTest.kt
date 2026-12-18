@@ -114,6 +114,7 @@ class SubstanceGroupFinishViewModelTest {
             defaultSubstanceColors = mockk(),
             webhookRepository = webhookRepository,
             ingestionWebhookSender = sender,
+            healthConnectIngestionSync = mockk(relaxed = true),
             externalScope = externalScope,
             state = SavedStateHandle(mapOf("groupId" to 3)),
         )

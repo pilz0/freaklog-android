@@ -67,6 +67,7 @@ class FinishIngestionViewModelTest {
             userPreferences = userPreferences,
             webhookRepository = webhookRepository,
             ingestionWebhookSender = mockk(),
+            healthConnectIngestionSync = mockk(relaxed = true),
             substanceRepository = substanceRepository,
             externalScope = externalScope,
             appContext = mockk(),

@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.net.toUri
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.HealthConnectFeatures
+import androidx.health.connect.client.feature.ExperimentalPersonalHealthRecordApi
 import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
@@ -24,6 +26,17 @@ fun isHealthConnectAvailable(context: Context): Boolean =
 fun isHealthConnectInstallable(context: Context): Boolean =
     HealthConnectClient.getSdkStatus(context) ==
         HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED
+
+@OptIn(ExperimentalPersonalHealthRecordApi::class)
+fun isPersonalHealthRecordSupported(context: Context): Boolean =
+    isHealthConnectAvailable(context) &&
+        runCatching {
+              HealthConnectClient.getOrCreate(context)
+                  .features
+                  .getFeatureStatus(HealthConnectFeatures.FEATURE_PERSONAL_HEALTH_RECORD) ==
+                  HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
+            }
+            .getOrDefault(false)
 
 fun healthConnectInstallIntent(): Intent =
     Intent(

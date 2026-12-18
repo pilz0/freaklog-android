@@ -80,6 +80,7 @@ class ReminderActionReceiverTest {
               io.mockk.mockk {
                 io.mockk.every { isLockEnabledFlow } returns kotlinx.coroutines.flow.flowOf(false)
               }
+          healthConnectIngestionSync = io.mockk.mockk(relaxed = true)
         }
   }
 

@@ -11,6 +11,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import foo.pilz.freaklog.data.health.HealthConnectIngestionSync
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.data.room.experiences.SubstanceGroupRepository
 import foo.pilz.freaklog.data.room.experiences.entities.AdaptiveColor
@@ -51,6 +52,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @HiltViewModel
+@Suppress("LongParameterList") // Hilt-injected dependencies.
 class SubstanceGroupFinishViewModel
 @Inject
 constructor(
@@ -61,6 +63,7 @@ constructor(
     private val defaultSubstanceColors: DefaultSubstanceColors,
     webhookRepository: WebhookRepository,
     private val ingestionWebhookSender: IngestionWebhookSender,
+    private val healthConnectIngestionSync: HealthConnectIngestionSync,
     @param:ApplicationScope private val externalScope: CoroutineScope,
     state: SavedStateHandle,
 ) : ViewModel() {
@@ -364,6 +367,7 @@ constructor(
       externalScope.launch {
         ingestionWebhookSender.send(savedIngestions, webhookSelection)
       }
+      externalScope.launch { healthConnectIngestionSync.syncIngestions(savedIngestions) }
       withContext(Dispatchers.Main) { dismiss() }
     } finally {
       isSaving = false

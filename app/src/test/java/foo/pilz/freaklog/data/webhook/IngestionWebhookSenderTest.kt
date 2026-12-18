@@ -28,6 +28,8 @@ class IngestionWebhookSenderTest {
   private val messageRepository = mockk<IngestionWebhookMessageRepository>()
   private val timedNoteMessageRepository = mockk<TimedNoteWebhookMessageRepository>()
   private val experienceRepo = mockk<ExperienceRepository>()
+  private val healthSync =
+      mockk<foo.pilz.freaklog.data.health.HealthConnectIngestionSync>(relaxed = true)
   private val sender =
       IngestionWebhookSender(
           webhookService,
@@ -35,6 +37,7 @@ class IngestionWebhookSenderTest {
           messageRepository,
           timedNoteMessageRepository,
           experienceRepo,
+          healthSync,
           // Runs the background deletes right away.
           TestScope(UnconfinedTestDispatcher()),
       )
@@ -241,6 +244,7 @@ class IngestionWebhookSenderTest {
     coVerify { experienceRepo.delete(ingestion) }
     coVerify { webhookService.deleteWebhookMessage(friends.url, "m1") }
     coVerify { webhookService.deleteWebhookMessage(personal.url, "m2") }
+    coVerify { healthSync.deleteIngestion(5) }
   }
 
   @Test
@@ -268,6 +272,14 @@ class IngestionWebhookSenderTest {
     coEvery { messageRepository.isCurrentDestination(any(), any()) } answers { !cascaded }
     coEvery { timedNoteMessageRepository.isCurrentDestination(any(), any()) } answers { !cascaded }
     coEvery { experienceRepo.deleteEverythingOfExperience(7) } answers { cascaded = true }
+    coEvery { experienceRepo.getIngestionsWithCompanions(7) } returns
+        listOf(5, 6).map {
+          foo.pilz.freaklog.data.room.experiences.relations.IngestionWithCompanionAndCustomUnit(
+              ingestion = ingestion(it, "Caffeine"),
+              substanceCompanion = null,
+              customUnit = null,
+          )
+        }
     coEvery { webhookService.deleteWebhookMessage(any(), any()) } returns true
 
     sender.deleteExperienceWithMessages(7)
@@ -276,5 +288,6 @@ class IngestionWebhookSenderTest {
     coVerify { webhookService.deleteWebhookMessage(friends.url, "m1") }
     coVerify { webhookService.deleteWebhookMessage(personal.url, "m2") }
     coVerify { webhookService.deleteWebhookMessage(friends.url, "n1") }
+    coVerify { healthSync.deleteIngestions(listOf(5, 6)) }
   }
 }
