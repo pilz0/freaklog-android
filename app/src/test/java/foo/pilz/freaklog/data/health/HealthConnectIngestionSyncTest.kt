@@ -32,12 +32,14 @@ class HealthConnectIngestionSyncTest {
   private fun sync(
       nutrition: Boolean = true,
       medications: Boolean = true,
+      recreational: Boolean = false,
       granted: Set<String> = allPerms,
       companion: SubstanceCompanion? = null,
       customUnit: CustomUnit? = null,
   ): HealthConnectIngestionSync {
     every { prefs.hcWriteNutritionEnabledFlow } returns flowOf(nutrition)
     every { prefs.hcWriteMedicationsEnabledFlow } returns flowOf(medications)
+    every { prefs.hcWriteRecreationalMedicationsFlow } returns flowOf(recreational)
     every { repo.getSubstanceCompanionFlow(any()) } returns flowOf(companion)
     coEvery { repo.getCustomUnit(any()) } returns customUnit
     every { gateway.isAvailable() } returns true
@@ -57,6 +59,24 @@ class HealthConnectIngestionSyncTest {
   fun `caffeine is written as nutrition, recreational is not a medication`() = runTest {
     sync().syncIngestion(EntityBuilders.ingestion(id = 3, substanceName = "Caffeine"))
     coVerify { gateway.upsertNutrition(any()) }
+    coVerify(exactly = 0) { gateway.upsertMedicationStatement(any(), any()) }
+    coVerify { gateway.deleteMedicationStatements(listOf("freaklog-ingestion-3")) }
+  }
+
+  @Test
+  fun `recreational is written as a medication when included`() = runTest {
+    sync(recreational = true)
+        .syncIngestion(EntityBuilders.ingestion(id = 3, substanceName = "MDMA"))
+    coVerify { gateway.upsertMedicationStatement(any(), any()) }
+    coVerify(exactly = 0) { gateway.deleteMedicationStatements(any()) }
+  }
+
+  @Test
+  fun `included recreational still skips other consumers`() = runTest {
+    sync(recreational = true)
+        .syncIngestion(
+            EntityBuilders.ingestion(id = 3, substanceName = "MDMA", consumerName = "Alex")
+        )
     coVerify(exactly = 0) { gateway.upsertMedicationStatement(any(), any()) }
     coVerify { gateway.deleteMedicationStatements(listOf("freaklog-ingestion-3")) }
   }

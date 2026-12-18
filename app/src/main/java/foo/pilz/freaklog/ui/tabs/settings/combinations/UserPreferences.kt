@@ -109,6 +109,8 @@ class UserPreferences @Inject constructor(private val dataStore: DataStore<Prefe
     // Health Connect opt-in writes
     val KEY_HC_WRITE_NUTRITION = booleanPreferencesKey("key_hc_write_nutrition")
     val KEY_HC_WRITE_MEDICATIONS = booleanPreferencesKey("key_hc_write_medications")
+    val KEY_HC_WRITE_RECREATIONAL_MEDICATIONS =
+        booleanPreferencesKey("key_hc_write_recreational_medications")
   }
 
   suspend fun saveTimeDisplayOption(value: SavedTimeDisplayOption) {
@@ -645,6 +647,16 @@ class UserPreferences @Inject constructor(private val dataStore: DataStore<Prefe
 
   suspend fun saveHcWriteMedicationsEnabled(value: Boolean) {
     dataStore.edit { prefs -> prefs[PreferencesKeys.KEY_HC_WRITE_MEDICATIONS] = value }
+  }
+
+  /** Also writes recreational ingestions as medication records. Off by default. */
+  val hcWriteRecreationalMedicationsFlow: Flow<Boolean> =
+      dataStore.data
+          .map { prefs -> prefs[PreferencesKeys.KEY_HC_WRITE_RECREATIONAL_MEDICATIONS] ?: false }
+          .distinctUntilChanged()
+
+  suspend fun saveHcWriteRecreationalMedications(value: Boolean) {
+    dataStore.edit { prefs -> prefs[PreferencesKeys.KEY_HC_WRITE_RECREATIONAL_MEDICATIONS] = value }
   }
 }
 

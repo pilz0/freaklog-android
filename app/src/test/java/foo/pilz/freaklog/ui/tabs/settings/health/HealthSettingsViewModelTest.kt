@@ -36,6 +36,7 @@ class HealthSettingsViewModelTest {
     every { prefs.aiVitalsEnabledFlow } returns flowOf(true)
     every { prefs.hcWriteNutritionEnabledFlow } returns flowOf(true)
     every { prefs.hcWriteMedicationsEnabledFlow } returns flowOf(true)
+    every { prefs.hcWriteRecreationalMedicationsFlow } returns flowOf(true)
   }
 
   @After
@@ -87,6 +88,11 @@ class HealthSettingsViewModelTest {
       assertThat(awaitItem()).isEqualTo(true)
       cancelAndIgnoreRemainingEvents()
     }
+    vm.hcWriteRecreationalMedicationsFlow.test {
+      assertThat(awaitItem()).isEqualTo(false)
+      assertThat(awaitItem()).isEqualTo(true)
+      cancelAndIgnoreRemainingEvents()
+    }
   }
 
   @Test
@@ -100,6 +106,7 @@ class HealthSettingsViewModelTest {
     vm.saveAiVitalsEnabled(true)
     vm.saveHcWriteNutritionEnabled(true)
     vm.saveHcWriteMedicationsEnabled(false)
+    vm.saveHcWriteRecreationalMedications(true)
     testDispatcher.scheduler.advanceUntilIdle()
 
     coVerify { prefs.saveIsVitalsEnabled(true) }
@@ -109,5 +116,6 @@ class HealthSettingsViewModelTest {
     coVerify { prefs.saveAiVitalsEnabled(true) }
     coVerify { prefs.saveHcWriteNutritionEnabled(true) }
     coVerify { prefs.saveHcWriteMedicationsEnabled(false) }
+    coVerify { prefs.saveHcWriteRecreationalMedications(true) }
   }
 }

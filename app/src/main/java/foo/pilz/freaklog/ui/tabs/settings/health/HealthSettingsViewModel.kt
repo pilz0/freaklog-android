@@ -76,6 +76,13 @@ constructor(
           initialValue = false,
       )
 
+  val hcWriteRecreationalMedicationsFlow: StateFlow<Boolean> =
+      userPreferences.hcWriteRecreationalMedicationsFlow.stateIn(
+          scope = viewModelScope,
+          started = SharingStarted.WhileSubscribed(5000),
+          initialValue = false,
+      )
+
   val snackbarHostState = SnackbarHostState()
 
   fun saveIsVitalsEnabled(value: Boolean) = viewModelScope.launch {
@@ -104,6 +111,10 @@ constructor(
 
   fun saveHcWriteMedicationsEnabled(value: Boolean) = viewModelScope.launch {
     userPreferences.saveHcWriteMedicationsEnabled(value)
+  }
+
+  fun saveHcWriteRecreationalMedications(value: Boolean) = viewModelScope.launch {
+    userPreferences.saveHcWriteRecreationalMedications(value)
   }
 
   fun showMessage(message: String) = viewModelScope.launch {

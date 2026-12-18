@@ -69,6 +69,7 @@ data class HealthSettingsUiState(
     val extraVitals: Set<VitalKind>,
     val hcWriteNutritionEnabled: Boolean,
     val hcWriteMedicationsEnabled: Boolean,
+    val hcWriteRecreationalMedications: Boolean,
     val aiAssistantEnabled: Boolean,
     val aiVitalsEnabled: Boolean,
     val grantedVitalLabels: List<String>,
@@ -83,6 +84,7 @@ data class HealthSettingsActions(
     val saveExtraVitalEnabled: (VitalKind, Boolean) -> Unit,
     val saveHcWriteNutritionEnabled: (Boolean) -> Unit,
     val saveHcWriteMedicationsEnabled: (Boolean) -> Unit,
+    val saveHcWriteRecreationalMedications: (Boolean) -> Unit,
     val saveAiVitalsEnabled: (Boolean) -> Unit,
     val installHealthConnect: () -> Unit,
     val requestAiVitalsPermissions: () -> Unit,
@@ -126,6 +128,8 @@ fun HealthSettingsScreen(viewModel: HealthSettingsViewModel = hiltViewModel()) {
               viewModel.hcWriteNutritionEnabledFlow.collectAsStateWithLifecycle().value,
           hcWriteMedicationsEnabled =
               viewModel.hcWriteMedicationsEnabledFlow.collectAsStateWithLifecycle().value,
+          hcWriteRecreationalMedications =
+              viewModel.hcWriteRecreationalMedicationsFlow.collectAsStateWithLifecycle().value,
           aiAssistantEnabled = viewModel.aiAssistantEnabledFlow.collectAsStateWithLifecycle().value,
           aiVitalsEnabled = viewModel.aiVitalsEnabledFlow.collectAsStateWithLifecycle().value,
           grantedVitalLabels = grantedVitalLabels,
@@ -192,6 +196,7 @@ private fun rememberHealthSettingsActions(
       saveExtraVitalEnabled = saveExtraVitalEnabled,
       saveHcWriteNutritionEnabled = saveHcWriteNutritionEnabled,
       saveHcWriteMedicationsEnabled = saveHcWriteMedicationsEnabled,
+      saveHcWriteRecreationalMedications = viewModel::saveHcWriteRecreationalMedications,
       saveAiVitalsEnabled = viewModel::saveAiVitalsEnabled,
       installHealthConnect = {
         try {
@@ -357,6 +362,20 @@ private fun HealthConnectExportCard(
           }
         },
     )
+    if (state.hcWriteMedicationsEnabled && state.isPersonalHealthRecordSupported) {
+      HorizontalDivider()
+      SettingsSwitchRow(
+          text = "Include recreational substances",
+          checked = state.hcWriteRecreationalMedications,
+          description =
+              "Also writes ingestions categorized as Recreational as medication records. " +
+                  "Other apps with medical-record access can read them.",
+          onCheckedChange = { enable ->
+            performHaptic(HapticType.TOGGLE)
+            actions.saveHcWriteRecreationalMedications(enable)
+          },
+      )
+    }
   }
 }
 
@@ -474,7 +493,8 @@ fun HealthSettingsPreview() {
               supportedExtraVitals = VitalKind.entries,
               extraVitals = setOf(VitalKind.OXYGEN_SATURATION),
               hcWriteNutritionEnabled = true,
-              hcWriteMedicationsEnabled = false,
+              hcWriteMedicationsEnabled = true,
+              hcWriteRecreationalMedications = false,
               aiAssistantEnabled = true,
               aiVitalsEnabled = true,
               grantedVitalLabels = listOf("heart rate", "blood pressure"),
@@ -488,6 +508,7 @@ fun HealthSettingsPreview() {
               saveExtraVitalEnabled = { _, _ -> },
               saveHcWriteNutritionEnabled = {},
               saveHcWriteMedicationsEnabled = {},
+              saveHcWriteRecreationalMedications = {},
               saveAiVitalsEnabled = {},
               installHealthConnect = {},
               requestAiVitalsPermissions = {},

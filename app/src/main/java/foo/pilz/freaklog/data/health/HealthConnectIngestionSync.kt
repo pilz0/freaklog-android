@@ -195,7 +195,13 @@ internal constructor(
               gateway.isPersonalHealthRecordSupported() &&
               HealthPermission.PERMISSION_WRITE_MEDICAL_DATA in granted
       ) {
-        syncMedication(ingestion, resolved.category, resolved.pureDose, resolved.unit)
+        syncMedication(
+            ingestion = ingestion,
+            includeRecreational = userPreferences.hcWriteRecreationalMedicationsFlow.first(),
+            category = resolved.category,
+            pureDose = resolved.pureDose,
+            unit = resolved.unit,
+        )
       }
     } catch (ce: CancellationException) {
       throw ce
@@ -242,11 +248,13 @@ internal constructor(
 
   private suspend fun syncMedication(
       ingestion: Ingestion,
+      includeRecreational: Boolean,
       category: IngestionCategory,
       pureDose: Double?,
       unit: String?,
   ) {
-    val eligible = category == IngestionCategory.MEDICINAL && ingestion.consumerName.isNullOrBlank()
+    val categoryAllowed = category == IngestionCategory.MEDICINAL || includeRecreational
+    val eligible = categoryAllowed && ingestion.consumerName.isNullOrBlank()
     val json =
         if (eligible) {
           HealthConnectMedicationFhir.buildMedicationStatementJson(ingestion, pureDose, unit)
