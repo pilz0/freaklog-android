@@ -32,7 +32,7 @@ mockk = "1.14.13"
 # `mockwebserver3` is the new API and would be a breaking migration.
 mockwebserver = "5.5.1"
 navigationCompose = "2.10.2"
-orgJson = "20260814"
+orgJson = "20261213"
 robolectric = "4.18.1"
 roomRuntime = "2.8.5"
 testCore = "1.7.0"
