@@ -78,6 +78,6 @@ suspend fun <T : Record> readHealthRecords(
         )
     records += response.records
     pageToken = response.pageToken
-  } while (pageToken != null)
+  } while (!pageToken.isNullOrEmpty())
   return records
 }

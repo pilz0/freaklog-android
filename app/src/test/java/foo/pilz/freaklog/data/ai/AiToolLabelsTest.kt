@@ -48,11 +48,11 @@ class AiToolLabelsTest {
                 JSONObject()
                     .put(
                         "available_data_types",
-                        JSONArray(listOf("heart_rate", "oxygen_saturation")),
+                        JSONArray(listOf("heart_rate", "blood_glucose", "oxygen_saturation")),
                     ),
             )
         )
-        .isEqualTo("heart rate, SpO₂")
+        .isEqualTo("heart rate, blood glucose, SpO₂")
     assertThat(
             AiToolLabels.summarise(
                 "get_vitals",

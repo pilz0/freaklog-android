@@ -3,6 +3,7 @@ package foo.pilz.freaklog.ui.tabs.settings.health
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -13,6 +14,7 @@ import androidx.health.connect.client.feature.ExperimentalPersonalHealthRecordAp
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.NutritionRecord
 import foo.pilz.freaklog.data.ai.vitals.VitalsTypes
+import foo.pilz.freaklog.data.health.BloodGlucoseHealthConnect
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.BloodPressureHealthConnect
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.HeartRateHealthConnect
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.SleepHealthConnect
@@ -24,6 +26,9 @@ internal val coreHealthConnectPermissions: Set<String> =
         SleepHealthConnect.permissions +
         BloodPressureHealthConnect.permissions
 
+internal val aiHealthConnectPermissions: Set<String> =
+    coreHealthConnectPermissions + BloodGlucoseHealthConnect.permissions
+
 internal val nutritionWritePermissions: Set<String> =
     setOf(HealthPermission.getWritePermission(NutritionRecord::class))
 
@@ -31,30 +36,51 @@ internal val nutritionWritePermissions: Set<String> =
 internal val medicalDataWritePermissions: Set<String> =
     setOf(HealthPermission.PERMISSION_WRITE_MEDICAL_DATA)
 
-internal suspend fun readGrantedVitalLabels(context: Context): List<String> =
+@Immutable
+internal data class AiVitalsPermissionStatus(
+    val grantedLabels: List<String> = emptyList(),
+    val hasMissingPermissions: Boolean = false,
+)
+
+internal fun computeAiVitalsPermissionStatus(
+    grantedPermissions: Set<String>,
+    supportedExtraKinds: List<VitalKind>,
+): AiVitalsPermissionStatus {
+  val grantedLabels = buildList {
+    if (grantedPermissions.containsAll(HeartRateHealthConnect.permissions)) {
+      add(VitalsTypes.labelFor(VitalsTypes.HEART_RATE))
+    }
+    if (grantedPermissions.containsAll(BloodPressureHealthConnect.permissions)) {
+      add(VitalsTypes.labelFor(VitalsTypes.BLOOD_PRESSURE))
+    }
+    if (grantedPermissions.containsAll(BloodGlucoseHealthConnect.permissions)) {
+      add(VitalsTypes.labelFor(VitalsTypes.BLOOD_GLUCOSE))
+    }
+    if (grantedPermissions.containsAll(SleepHealthConnect.permissions)) {
+      add(VitalsTypes.labelFor(VitalsTypes.SLEEP))
+    }
+    supportedExtraKinds.forEach { kind ->
+      if (grantedPermissions.containsAll(kind.permissions)) {
+        add(VitalsTypes.labelFor(VitalsTypes.keyFor(kind)))
+      }
+    }
+  }
+  return AiVitalsPermissionStatus(
+      grantedLabels = grantedLabels,
+      hasMissingPermissions = !grantedPermissions.containsAll(aiHealthConnectPermissions),
+  )
+}
+
+internal suspend fun readAiVitalsPermissionStatus(context: Context): AiVitalsPermissionStatus =
     try {
       val granted =
           HealthConnectClient.getOrCreate(context).permissionController.getGrantedPermissions()
-      buildList {
-        if (granted.containsAll(HeartRateHealthConnect.permissions)) {
-          add(VitalsTypes.labelFor(VitalsTypes.HEART_RATE))
-        }
-        if (granted.containsAll(BloodPressureHealthConnect.permissions)) {
-          add(VitalsTypes.labelFor(VitalsTypes.BLOOD_PRESSURE))
-        }
-        if (granted.containsAll(SleepHealthConnect.permissions)) {
-          add(VitalsTypes.labelFor(VitalsTypes.SLEEP))
-        }
-        VitalKind.entries.forEach { kind ->
-          if (kind.isSupported(context) && granted.containsAll(kind.permissions)) {
-            add(VitalsTypes.labelFor(VitalsTypes.keyFor(kind)))
-          }
-        }
-      }
+      val supportedExtraKinds = VitalKind.entries.filter { it.isSupported(context) }
+      computeAiVitalsPermissionStatus(granted, supportedExtraKinds)
     } catch (ce: CancellationException) {
       throw ce
     } catch (_: Exception) {
-      emptyList()
+      AiVitalsPermissionStatus(grantedLabels = emptyList(), hasMissingPermissions = true)
     }
 
 @Composable

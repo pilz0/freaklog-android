@@ -174,9 +174,9 @@ constructor(
     if (hasVitals) {
       sb.append(
           "You have get_vitals to inspect Health Connect readings (heart rate, blood pressure, " +
-              "sleep, SpO2, respiratory rate, temperature, HRV) and logged blood pressure measurements " +
-              "around a session or recent hours. Report any missing permissions honestly instead of " +
-              "assuming unpermitted metrics are normal.\n\n"
+              "blood glucose, sleep, SpO2, respiratory rate, temperature, HRV) and logged blood " +
+              "pressure measurements around a session or recent hours. Report any missing " +
+              "permissions honestly instead of assuming unpermitted metrics are normal.\n\n"
       )
     }
     if (hasAnodyneUserPage) {

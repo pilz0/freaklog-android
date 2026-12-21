@@ -4,6 +4,7 @@ import assertk.assertThat
 import assertk.assertions.contains
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
+import foo.pilz.freaklog.data.health.BloodGlucoseReading
 import foo.pilz.freaklog.data.room.experiences.CustomSubstanceProfiles
 import foo.pilz.freaklog.data.room.experiences.ExperienceDao
 import foo.pilz.freaklog.data.room.experiences.entities.BloodPressureReading as LegacyBloodPressure
@@ -204,5 +205,161 @@ class AiVitalsToolsTest {
         .isEqualTo(setOf(VitalsTypes.HEART_RATE, VitalsTypes.OXYGEN_SATURATION))
     assertThat(result.getJSONArray("available_data_types").length()).isEqualTo(0)
     assertThat(result.getString("note")).contains("unavailable")
+  }
+
+  @Test
+  fun formatsDiscreteBloodGlucoseReadingsWithMetadataAndFiltersInvalidValues() = runTest {
+    val base = Instant.parse("2026-01-01T08:00:00Z")
+    val readings =
+        listOf(
+            BloodGlucoseReading(
+                id = "invalid-nan",
+                time = base.minusSeconds(60),
+                mgPerDl = Double.NaN,
+                mmolPerL = 5.0,
+            ),
+            BloodGlucoseReading(
+                id = "invalid-neg",
+                time = base.minusSeconds(30),
+                mgPerDl = -10.0,
+                mmolPerL = -0.5,
+            ),
+            BloodGlucoseReading(
+                id = "g-2",
+                time = base.plusSeconds(3600),
+                mgPerDl = 140.0,
+                mmolPerL = 7.77,
+                relationToMeal = "after_meal",
+                mealType = "breakfast",
+                specimenSource = "capillary_blood",
+            ),
+            BloodGlucoseReading(
+                id = "g-1",
+                time = base,
+                mgPerDl = 90.0,
+                mmolPerL = 5.0,
+                relationToMeal = "fasting",
+            ),
+            BloodGlucoseReading(
+                id = "g-3",
+                time = base.plusSeconds(7200),
+                mgPerDl = 110.0,
+                mmolPerL = 6.11,
+            ),
+        )
+    coEvery { experienceDao.getBloodPressureReadingsBetween(any(), any()) } returns emptyList()
+    coEvery { dataSource.read(any(), any(), any()) } returns
+        VitalsSnapshot(
+            healthConnectAvailable = true,
+            grantedTypes = setOf(VitalsTypes.BLOOD_GLUCOSE),
+            missingPermissionTypes = emptySet(),
+            heartRate = emptyList(),
+            bloodPressure = emptyList(),
+            sleep = emptyList(),
+            extraVitals = emptyList(),
+            bloodGlucose = readings,
+        )
+
+    val result = tools.execute("get_vitals", mapOf("types" to listOf("blood_glucose")))!!
+    assertThat(result.getString("status")).isEqualTo("success")
+    assertThat(result.getJSONArray("available_data_types").getString(0)).isEqualTo("blood_glucose")
+
+    val bg = result.getJSONObject("blood_glucose")
+    assertThat(bg.getInt("sample_count")).isEqualTo(3)
+    assertThat(bg.getDouble("min_mg_dl")).isEqualTo(90.0)
+    assertThat(bg.getDouble("min_mmol_l")).isEqualTo(5.0)
+    assertThat(bg.getDouble("max_mg_dl")).isEqualTo(140.0)
+    assertThat(bg.getDouble("max_mmol_l")).isEqualTo(7.8)
+    assertThat(bg.getDouble("avg_mg_dl")).isEqualTo(113.3)
+    assertThat(bg.getDouble("median_mg_dl")).isEqualTo(110.0)
+    assertThat(bg.getDouble("median_mmol_l")).isEqualTo(6.1)
+    assertThat(bg.has("timeline")).isFalse()
+
+    val latest = bg.getJSONObject("latest")
+    assertThat(latest.getDouble("mg_dl")).isEqualTo(110.0)
+    assertThat(latest.has("relation_to_meal")).isFalse()
+    assertThat(latest.has("meal_type")).isFalse()
+    assertThat(latest.has("specimen_source")).isFalse()
+
+    val arr = bg.getJSONArray("readings")
+    assertThat(arr.length()).isEqualTo(3)
+    assertThat(arr.getJSONObject(0).getString("relation_to_meal")).isEqualTo("fasting")
+    assertThat(arr.getJSONObject(0).has("meal_type")).isFalse()
+    assertThat(arr.getJSONObject(1).getString("relation_to_meal")).isEqualTo("after_meal")
+    assertThat(arr.getJSONObject(1).getString("meal_type")).isEqualTo("breakfast")
+    assertThat(arr.getJSONObject(1).getString("specimen_source")).isEqualTo("capillary_blood")
+  }
+
+  @Test
+  fun bucketsHighFrequencyCgmReadingsAndReportsSpecimenSources() = runTest {
+    val base = Instant.parse("2026-01-01T00:00:00Z")
+    val cgmReadings =
+        (0 until 60).map { i ->
+          val mg = 85.0 + i
+          BloodGlucoseReading(
+              id = "cgm-$i",
+              time = base.plusSeconds(i * 300L),
+              mgPerDl = mg,
+              mmolPerL = mg / 18.0182,
+              specimenSource = "interstitial_fluid",
+          )
+        }
+    coEvery { experienceDao.getBloodPressureReadingsBetween(any(), any()) } returns emptyList()
+    coEvery { dataSource.read(any(), any(), any()) } returns
+        VitalsSnapshot(
+            healthConnectAvailable = true,
+            grantedTypes = setOf(VitalsTypes.BLOOD_GLUCOSE),
+            missingPermissionTypes = emptySet(),
+            heartRate = emptyList(),
+            bloodPressure = emptyList(),
+            sleep = emptyList(),
+            extraVitals = emptyList(),
+            bloodGlucose = cgmReadings,
+        )
+
+    val result = tools.execute("get_vitals", mapOf("types" to listOf("cgm")))!!
+    val bg = result.getJSONObject("blood_glucose")
+    assertThat(bg.getInt("sample_count")).isEqualTo(60)
+    assertThat(bg.has("readings")).isFalse()
+    val timeline = bg.getJSONArray("timeline")
+    assertThat(timeline.length() in 1..24).isEqualTo(true)
+    val firstBucket = timeline.getJSONObject(0)
+    assertThat(firstBucket.getInt("sample_count") > 0).isEqualTo(true)
+    assertThat(firstBucket.has("avg_mg_dl")).isEqualTo(true)
+    assertThat(firstBucket.has("min_mg_dl")).isEqualTo(true)
+    assertThat(firstBucket.has("max_mg_dl")).isEqualTo(true)
+    assertThat(firstBucket.has("avg_mmol_l")).isEqualTo(true)
+    assertThat(firstBucket.has("min_mmol_l")).isEqualTo(true)
+    assertThat(firstBucket.has("max_mmol_l")).isEqualTo(true)
+    assertThat(bg.getJSONArray("specimen_sources").getString(0)).isEqualTo("interstitial_fluid")
+    assertThat(bg.getJSONObject("latest").getDouble("mg_dl")).isEqualTo(144.0)
+  }
+
+  @Test
+  fun normalizesBloodGlucoseAliasesAndReportsMissingPermission() = runTest {
+    val typesSlot = slot<Set<String>>()
+    coEvery { experienceDao.getBloodPressureReadingsBetween(any(), any()) } returns emptyList()
+    coEvery { dataSource.read(any(), any(), capture(typesSlot)) } returns
+        VitalsSnapshot(
+            healthConnectAvailable = true,
+            grantedTypes = emptySet(),
+            missingPermissionTypes = setOf(VitalsTypes.BLOOD_GLUCOSE),
+            heartRate = emptyList(),
+            bloodPressure = emptyList(),
+            sleep = emptyList(),
+            extraVitals = emptyList(),
+            bloodGlucose = emptyList(),
+        )
+
+    val result =
+        tools.execute(
+            "get_vitals",
+            mapOf("types" to listOf("glucose", "blood_sugar", "cgm", "bg")),
+        )!!
+    assertThat(typesSlot.captured).isEqualTo(setOf(VitalsTypes.BLOOD_GLUCOSE))
+    assertThat(result.getJSONArray("missing_permission_types").getString(0))
+        .isEqualTo("blood_glucose")
+    assertThat(result.getString("note")).contains("blood_glucose")
+    assertThat(result.has("blood_glucose")).isFalse()
   }
 }

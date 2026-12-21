@@ -74,6 +74,7 @@ data class HealthSettingsUiState(
     val aiVitalsEnabled: Boolean,
     val grantedVitalLabels: List<String>,
     val canInstallHealthConnect: Boolean,
+    val hasMissingAiVitalsPermissions: Boolean = false,
 )
 
 @Immutable
@@ -102,14 +103,16 @@ fun HealthSettingsScreen(viewModel: HealthSettingsViewModel = hiltViewModel()) {
   var supportedExtraVitals by remember {
     mutableStateOf(VitalKind.entries.filter { it.isSupported(context) })
   }
-  var grantedVitalLabels by remember { mutableStateOf<List<String>>(emptyList()) }
+  var aiVitalsPermissionStatus by remember { mutableStateOf(AiVitalsPermissionStatus()) }
   val refreshGrantedLabels: () -> Unit = {
     isVitalsAvailable = isHealthConnectAvailable(context)
     isPersonalHealthRecordSupported = isPersonalHealthRecordSupported(context)
     canInstallHealthConnect = isHealthConnectInstallable(context)
     supportedExtraVitals = VitalKind.entries.filter { it.isSupported(context) }
     scope.launch {
-      grantedVitalLabels = if (isVitalsAvailable) readGrantedVitalLabels(context) else emptyList()
+      aiVitalsPermissionStatus =
+          if (isVitalsAvailable) readAiVitalsPermissionStatus(context)
+          else AiVitalsPermissionStatus()
     }
   }
   LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { refreshGrantedLabels() }
@@ -132,8 +135,9 @@ fun HealthSettingsScreen(viewModel: HealthSettingsViewModel = hiltViewModel()) {
               viewModel.hcWriteRecreationalMedicationsFlow.collectAsStateWithLifecycle().value,
           aiAssistantEnabled = viewModel.aiAssistantEnabledFlow.collectAsStateWithLifecycle().value,
           aiVitalsEnabled = viewModel.aiVitalsEnabledFlow.collectAsStateWithLifecycle().value,
-          grantedVitalLabels = grantedVitalLabels,
+          grantedVitalLabels = aiVitalsPermissionStatus.grantedLabels,
           canInstallHealthConnect = canInstallHealthConnect,
+          hasMissingAiVitalsPermissions = aiVitalsPermissionStatus.hasMissingPermissions,
       )
   val actions =
       rememberHealthSettingsActions(
@@ -206,7 +210,7 @@ private fun rememberHealthSettingsActions(
         }
       },
       requestAiVitalsPermissions = {
-        aiVitalsPermissionLauncher.launch(coreHealthConnectPermissions)
+        aiVitalsPermissionLauncher.launch(aiHealthConnectPermissions)
       },
   )
 }
@@ -440,6 +444,11 @@ private fun AiVitalsStatusContent(
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
+      if (state.hasMissingAiVitalsPermissions) {
+        TextButton(onClick = actions.requestAiVitalsPermissions) {
+          Text("Grant more Health Connect permissions")
+        }
+      }
     }
   }
 }

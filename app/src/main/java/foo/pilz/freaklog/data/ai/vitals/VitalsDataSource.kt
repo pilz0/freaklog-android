@@ -3,6 +3,8 @@ package foo.pilz.freaklog.data.ai.vitals
 import android.content.Context
 import androidx.health.connect.client.HealthConnectClient
 import dagger.hilt.android.qualifiers.ApplicationContext
+import foo.pilz.freaklog.data.health.BloodGlucoseHealthConnect
+import foo.pilz.freaklog.data.health.BloodGlucoseReading
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.BloodPressureHealthConnect
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.BloodPressureReading
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.HeartRateHealthConnect
@@ -23,6 +25,7 @@ import kotlinx.coroutines.CancellationException
 object VitalsTypes {
   const val HEART_RATE = "heart_rate"
   const val BLOOD_PRESSURE = "blood_pressure"
+  const val BLOOD_GLUCOSE = "blood_glucose"
   const val SLEEP = "sleep"
   const val OXYGEN_SATURATION = "oxygen_saturation"
   const val RESPIRATORY_RATE = "respiratory_rate"
@@ -34,6 +37,7 @@ object VitalsTypes {
       listOf(
           HEART_RATE,
           BLOOD_PRESSURE,
+          BLOOD_GLUCOSE,
           SLEEP,
           OXYGEN_SATURATION,
           RESPIRATORY_RATE,
@@ -52,6 +56,16 @@ object VitalsTypes {
           "bp" to BLOOD_PRESSURE,
           "blood_pressure" to BLOOD_PRESSURE,
           "bloodpressure" to BLOOD_PRESSURE,
+          "bg" to BLOOD_GLUCOSE,
+          "glucose" to BLOOD_GLUCOSE,
+          "blood_glucose" to BLOOD_GLUCOSE,
+          "bloodglucose" to BLOOD_GLUCOSE,
+          "blood_sugar" to BLOOD_GLUCOSE,
+          "bloodsugar" to BLOOD_GLUCOSE,
+          "sugar" to BLOOD_GLUCOSE,
+          "glycaemia" to BLOOD_GLUCOSE,
+          "glycemia" to BLOOD_GLUCOSE,
+          "cgm" to BLOOD_GLUCOSE,
           "sleep" to SLEEP,
           "sleep_sessions" to SLEEP,
           "spo2" to OXYGEN_SATURATION,
@@ -101,6 +115,7 @@ object VitalsTypes {
       when (type) {
         HEART_RATE -> "heart rate"
         BLOOD_PRESSURE -> "blood pressure"
+        BLOOD_GLUCOSE -> "blood glucose"
         SLEEP -> "sleep"
         OXYGEN_SATURATION -> "SpO₂"
         RESPIRATORY_RATE -> "respiratory rate"
@@ -119,6 +134,7 @@ data class VitalsSnapshot(
     val bloodPressure: List<BloodPressureReading>,
     val sleep: List<SleepSessionSample>,
     val extraVitals: List<VitalSeries>,
+    val bloodGlucose: List<BloodGlucoseReading> = emptyList(),
 )
 
 interface VitalsDataSource {
@@ -131,6 +147,38 @@ class HealthConnectVitalsDataSource
 constructor(
     @ApplicationContext private val context: Context,
 ) : VitalsDataSource {
+
+  private class PermissionReader(
+      private val targetTypes: Set<String>,
+      private val grantedPermissions: Set<String>,
+  ) {
+    val grantedTypes = linkedSetOf<String>()
+    val missingTypes = linkedSetOf<String>()
+
+    suspend fun <T> read(
+        type: String,
+        permissions: Set<String>,
+        block: suspend () -> List<T>,
+    ): List<T> {
+      if (type !in targetTypes) return emptyList()
+      return if (grantedPermissions.containsAll(permissions)) {
+        grantedTypes += type
+        safeRead(block)
+      } else {
+        missingTypes += type
+        emptyList()
+      }
+    }
+
+    suspend fun <T> safeRead(block: suspend () -> List<T>): List<T> =
+        try {
+          block()
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (_: Exception) {
+          emptyList()
+        }
+  }
 
   override suspend fun read(
       start: Instant,
@@ -150,66 +198,49 @@ constructor(
           return unavailableSnapshot(targetTypes)
         }
 
-    val grantedTypes = linkedSetOf<String>()
-    val missingTypes = linkedSetOf<String>()
-
+    val reader = PermissionReader(targetTypes, grantedPermissions)
     val heartRate =
-        if (VitalsTypes.HEART_RATE in targetTypes) {
-          if (grantedPermissions.containsAll(HeartRateHealthConnect.permissions)) {
-            grantedTypes += VitalsTypes.HEART_RATE
-            safeRead { HeartRateHealthConnect.read(context, start, end) }
-          } else {
-            missingTypes += VitalsTypes.HEART_RATE
-            emptyList()
-          }
-        } else emptyList()
-
+        reader.read(VitalsTypes.HEART_RATE, HeartRateHealthConnect.permissions) {
+          HeartRateHealthConnect.read(context, start, end)
+        }
     val bloodPressure =
-        if (VitalsTypes.BLOOD_PRESSURE in targetTypes) {
-          if (grantedPermissions.containsAll(BloodPressureHealthConnect.permissions)) {
-            grantedTypes += VitalsTypes.BLOOD_PRESSURE
-            safeRead { BloodPressureHealthConnect.read(context, start, end) }
-          } else {
-            missingTypes += VitalsTypes.BLOOD_PRESSURE
-            emptyList()
-          }
-        } else emptyList()
-
+        reader.read(VitalsTypes.BLOOD_PRESSURE, BloodPressureHealthConnect.permissions) {
+          BloodPressureHealthConnect.read(context, start, end)
+        }
+    val bloodGlucose =
+        reader.read(VitalsTypes.BLOOD_GLUCOSE, BloodGlucoseHealthConnect.permissions) {
+          BloodGlucoseHealthConnect.read(context, start, end)
+        }
     val sleep =
-        if (VitalsTypes.SLEEP in targetTypes) {
-          if (grantedPermissions.containsAll(SleepHealthConnect.permissions)) {
-            grantedTypes += VitalsTypes.SLEEP
-            safeRead { SleepHealthConnect.read(context, start, end) }
-          } else {
-            missingTypes += VitalsTypes.SLEEP
-            emptyList()
-          }
-        } else emptyList()
+        reader.read(VitalsTypes.SLEEP, SleepHealthConnect.permissions) {
+          SleepHealthConnect.read(context, start, end)
+        }
 
     val extraKinds = linkedSetOf<VitalKind>()
     VitalKind.entries.forEach { kind ->
       val key = VitalsTypes.keyFor(kind)
       if (key in targetTypes && kind.isSupported(context)) {
         if (grantedPermissions.containsAll(kind.permissions)) {
-          grantedTypes += key
+          reader.grantedTypes += key
           extraKinds += kind
         } else {
-          missingTypes += key
+          reader.missingTypes += key
         }
       }
     }
     val extraVitals =
         if (extraKinds.isEmpty()) emptyList()
-        else safeRead { VitalsHealthConnect.read(context, extraKinds, start, end) }
+        else reader.safeRead { VitalsHealthConnect.read(context, extraKinds, start, end) }
 
     return VitalsSnapshot(
         healthConnectAvailable = true,
-        grantedTypes = grantedTypes,
-        missingPermissionTypes = missingTypes,
+        grantedTypes = reader.grantedTypes,
+        missingPermissionTypes = reader.missingTypes,
         heartRate = heartRate,
         bloodPressure = bloodPressure,
         sleep = sleep,
         extraVitals = extraVitals,
+        bloodGlucose = bloodGlucose,
     )
   }
 
@@ -222,14 +253,6 @@ constructor(
           bloodPressure = emptyList(),
           sleep = emptyList(),
           extraVitals = emptyList(),
+          bloodGlucose = emptyList(),
       )
-
-  private suspend fun <T> safeRead(block: suspend () -> List<T>): List<T> =
-      try {
-        block()
-      } catch (ce: CancellationException) {
-        throw ce
-      } catch (_: Exception) {
-        emptyList()
-      }
 }

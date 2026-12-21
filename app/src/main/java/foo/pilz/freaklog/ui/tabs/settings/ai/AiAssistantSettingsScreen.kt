@@ -66,8 +66,9 @@ import foo.pilz.freaklog.data.ai.profiles.AiProfile
 import foo.pilz.freaklog.data.ai.web.AiWebSearchEngine
 import foo.pilz.freaklog.data.ai.web.WebUrlValidator
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
-import foo.pilz.freaklog.ui.tabs.settings.health.coreHealthConnectPermissions
-import foo.pilz.freaklog.ui.tabs.settings.health.readGrantedVitalLabels
+import foo.pilz.freaklog.ui.tabs.settings.health.AiVitalsPermissionStatus
+import foo.pilz.freaklog.ui.tabs.settings.health.aiHealthConnectPermissions
+import foo.pilz.freaklog.ui.tabs.settings.health.readAiVitalsPermissionStatus
 import foo.pilz.freaklog.ui.theme.horizontalPadding
 import foo.pilz.freaklog.ui.utils.isHealthConnectAvailable
 import java.net.URI
@@ -508,14 +509,14 @@ private fun VitalsToolsSection(
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val hcAvailable = remember { isHealthConnectAvailable(context) }
-  var grantedLabels by remember { mutableStateOf<List<String>>(emptyList()) }
+  var permissionStatus by remember { mutableStateOf(AiVitalsPermissionStatus()) }
 
   suspend fun refreshPermissions() {
-    grantedLabels =
+    permissionStatus =
         if (!hcAvailable) {
-          emptyList()
+          AiVitalsPermissionStatus()
         } else {
-          readGrantedVitalLabels(context)
+          readAiVitalsPermissionStatus(context)
         }
   }
 
@@ -540,16 +541,21 @@ private fun VitalsToolsSection(
     )
     return
   }
-  if (grantedLabels.isEmpty()) {
-    TextButton(onClick = { launcher.launch(coreHealthConnectPermissions) }) {
+  if (permissionStatus.grantedLabels.isEmpty()) {
+    TextButton(onClick = { launcher.launch(aiHealthConnectPermissions) }) {
       Text("Grant Health Connect permissions")
     }
   } else {
     Text(
-        text = "Granted: ${grantedLabels.joinToString(", ")}.",
+        text = "Granted: ${permissionStatus.grantedLabels.joinToString(", ")}.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    if (permissionStatus.hasMissingPermissions) {
+      TextButton(onClick = { launcher.launch(aiHealthConnectPermissions) }) {
+        Text("Grant more Health Connect permissions")
+      }
+    }
   }
   TextButton(onClick = navigateToHealthSettings) { Text("Health & vitals settings") }
 }

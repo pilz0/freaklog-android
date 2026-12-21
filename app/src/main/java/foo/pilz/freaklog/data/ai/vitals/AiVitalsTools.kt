@@ -7,6 +7,7 @@ import foo.pilz.freaklog.data.ai.provider.AiToolSpec
 import foo.pilz.freaklog.data.ai.stringListArg
 import foo.pilz.freaklog.data.ai.toolError
 import foo.pilz.freaklog.data.ai.toolSpec
+import foo.pilz.freaklog.data.health.BloodGlucoseReading
 import foo.pilz.freaklog.data.room.experiences.CustomSubstanceProfiles
 import foo.pilz.freaklog.data.room.experiences.ExperienceDao
 import foo.pilz.freaklog.data.room.experiences.entities.BloodPressureReading as LegacyBloodPressure
@@ -49,6 +50,8 @@ constructor(
     private const val MAX_SESSION_HOURS = 72L
     private const val MAX_HR_BUCKETS = 24
     private const val MAX_BP_READINGS = 40
+    private const val MAX_GLUCOSE_READINGS = 40
+    private const val MAX_GLUCOSE_BUCKETS = 24
     private const val MAX_EXTRA_SAMPLES = 20
     private const val SECONDS_PER_HOUR = 3600L
   }
@@ -59,9 +62,9 @@ constructor(
               name = "get_vitals",
               description =
                   "Read the user's physiological vitals from Health Connect and logged blood pressure " +
-                      "measurements: heart rate, blood pressure, sleep stages, SpO2, respiratory rate, " +
-                      "body/skin temperature, and HRV. Pass `experience_id` to inspect a specific " +
-                      "session window, or `hours_back` for recent vitals.",
+                      "measurements: heart rate, blood pressure, blood glucose, sleep stages, SpO2, " +
+                      "respiratory rate, body/skin temperature, and HRV. Pass `experience_id` to " +
+                      "inspect a specific session window, or `hours_back` for recent vitals.",
               ToolParam.integer(
                   "experience_id",
                   "Optional experience id whose session time window should be inspected.",
@@ -72,9 +75,9 @@ constructor(
               ),
               ToolParam.stringArray(
                   "types",
-                  "Optional subset of vitals to read: heart_rate, blood_pressure, sleep, " +
-                      "oxygen_saturation, respiratory_rate, body_temperature, skin_temperature, " +
-                      "heart_rate_variability. Defaults to all granted metrics.",
+                  "Optional subset of vitals to read: heart_rate, blood_pressure, blood_glucose, " +
+                      "sleep, oxygen_saturation, respiratory_rate, body_temperature, " +
+                      "skin_temperature, heart_rate_variability. Defaults to all granted metrics.",
               ),
           )
       )
@@ -219,6 +222,13 @@ constructor(
       result.put("blood_pressure", bpJson)
     }
 
+    val includeGlucose = requestedTypes == null || VitalsTypes.BLOOD_GLUCOSE in requestedTypes
+    val glucoseJson = if (includeGlucose) formatBloodGlucose(snapshot.bloodGlucose) else null
+    if (glucoseJson != null) {
+      availableTypes += VitalsTypes.BLOOD_GLUCOSE
+      result.put("blood_glucose", glucoseJson)
+    }
+
     val sleepJson = formatSleep(snapshot.sleep, window.start, window.end)
     if (sleepJson.length() > 0) {
       availableTypes += VitalsTypes.SLEEP
@@ -333,6 +343,86 @@ constructor(
           .put("diastolic_mmhg", round1(entry.diastolic))
           .put("pulse_bpm", entry.pulse ?: JSONObject.NULL)
           .put("source", entry.source)
+
+  private fun formatBloodGlucose(readings: List<BloodGlucoseReading>): JSONObject? {
+    val sorted =
+        readings
+            .filter {
+              it.mgPerDl.isFinite() &&
+                  it.mmolPerL.isFinite() &&
+                  it.mgPerDl >= 0.0 &&
+                  it.mmolPerL >= 0.0
+            }
+            .sortedBy { it.time }
+    if (sorted.isEmpty()) return null
+    val minReading = sorted.minBy { it.mgPerDl }
+    val maxReading = sorted.maxBy { it.mgPerDl }
+    val sortedMg = sorted.map { it.mgPerDl }.sorted()
+    val sortedMmol = sorted.map { it.mmolPerL }.sorted()
+    val latest = sorted.last()
+    val result =
+        JSONObject()
+            .put("sample_count", sorted.size)
+            .put("min_mg_dl", round1(minReading.mgPerDl))
+            .put("min_mmol_l", round1(minReading.mmolPerL))
+            .put("min_time", AI_DATE_FORMATTER.format(minReading.time))
+            .put("max_mg_dl", round1(maxReading.mgPerDl))
+            .put("max_mmol_l", round1(maxReading.mmolPerL))
+            .put("max_time", AI_DATE_FORMATTER.format(maxReading.time))
+            .put("avg_mg_dl", round1(sorted.map { it.mgPerDl }.average()))
+            .put("avg_mmol_l", round1(sorted.map { it.mmolPerL }.average()))
+            .put("median_mg_dl", round1(sortedMg[sortedMg.size / 2]))
+            .put("median_mmol_l", round1(sortedMmol[sortedMmol.size / 2]))
+            .put("latest", glucoseReadingToJson(latest))
+    if (sorted.size <= MAX_GLUCOSE_READINGS) {
+      val arr = JSONArray()
+      sorted.forEach { arr.put(glucoseReadingToJson(it)) }
+      result.put("readings", arr)
+    } else {
+      result.put("timeline", bucketBloodGlucose(sorted))
+      val sources = sorted.mapNotNull { it.specimenSource }.distinct()
+      if (sources.isNotEmpty()) {
+        result.put("specimen_sources", JSONArray(sources))
+      }
+    }
+    return result
+  }
+
+  private fun bucketBloodGlucose(sorted: List<BloodGlucoseReading>): JSONArray {
+    val arr = JSONArray()
+    val first = sorted.first().time
+    val span = max(1L, Duration.between(first, sorted.last().time).seconds)
+    val grouped = sorted.groupBy { sample ->
+      val elapsed = Duration.between(first, sample.time).seconds.coerceAtLeast(0L)
+      ((elapsed * MAX_GLUCOSE_BUCKETS) / (span + 1)).toInt().coerceIn(0, MAX_GLUCOSE_BUCKETS - 1)
+    }
+    grouped.toSortedMap().values.forEach { bucket ->
+      val midMillis = bucket.map { it.time.toEpochMilli() }.average().roundToLong()
+      arr.put(
+          JSONObject()
+              .put("time", AI_DATE_FORMATTER.format(Instant.ofEpochMilli(midMillis)))
+              .put("sample_count", bucket.size)
+              .put("avg_mg_dl", round1(bucket.map { it.mgPerDl }.average()))
+              .put("min_mg_dl", round1(bucket.minOf { it.mgPerDl }))
+              .put("max_mg_dl", round1(bucket.maxOf { it.mgPerDl }))
+              .put("avg_mmol_l", round1(bucket.map { it.mmolPerL }.average()))
+              .put("min_mmol_l", round1(bucket.minOf { it.mmolPerL }))
+              .put("max_mmol_l", round1(bucket.maxOf { it.mmolPerL }))
+      )
+    }
+    return arr
+  }
+
+  private fun glucoseReadingToJson(reading: BloodGlucoseReading): JSONObject =
+      JSONObject()
+          .put("time", AI_DATE_FORMATTER.format(reading.time))
+          .put("mg_dl", round1(reading.mgPerDl))
+          .put("mmol_l", round1(reading.mmolPerL))
+          .apply {
+            reading.relationToMeal?.let { put("relation_to_meal", it) }
+            reading.mealType?.let { put("meal_type", it) }
+            reading.specimenSource?.let { put("specimen_source", it) }
+          }
 
   private fun formatSleep(
       sessions: List<SleepSessionSample>,
