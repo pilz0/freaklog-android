@@ -1,6 +1,7 @@
 package foo.pilz.freaklog.ui.tabs.journal.experience.timeline
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.BloodPressureRecord
 import foo.pilz.freaklog.ui.graph.scene.Vec2
@@ -12,7 +13,10 @@ import java.time.Instant
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
+@Immutable
 data class BloodPressureReading(
     val id: String,
     val time: Instant,
@@ -38,17 +42,25 @@ object BloodPressureHealthConnect {
       hasHealthPermissions(context, permissions)
 
   suspend fun read(context: Context, start: Instant, end: Instant): List<BloodPressureReading> =
-      readHealthRecords(context, BloodPressureRecord::class, start, end)
-          .filter { !it.time.isBefore(start) && !it.time.isAfter(end) }
-          .map { record ->
-            BloodPressureReading(
-                id = record.metadata.id,
-                time = record.time,
-                systolic = record.systolic.inMillimetersOfMercury,
-                diastolic = record.diastolic.inMillimetersOfMercury,
+      withContext(Dispatchers.IO) {
+        readHealthRecords(
+                context,
+                BloodPressureRecord::class,
+                start,
+                end,
+                lookback = Duration.ZERO,
             )
-          }
-          .sortedBy { it.time }
+            .filter { !it.time.isBefore(start) && !it.time.isAfter(end) }
+            .map { record ->
+              BloodPressureReading(
+                  id = record.metadata.id,
+                  time = record.time,
+                  systolic = record.systolic.inMillimetersOfMercury,
+                  diastolic = record.diastolic.inMillimetersOfMercury,
+              )
+            }
+            .sortedBy { it.time }
+      }
 }
 
 private const val MAX_HEIGHT_FRACTION = 0.35f
@@ -78,9 +90,16 @@ fun buildBloodPressurePolylines(
   if (validReadings.isEmpty() || widthInSeconds <= 0f)
       return BloodPressurePolyLines(emptyList(), emptyList())
 
-  val allValues = validReadings.flatMap { listOf(it.systolic, it.diastolic) }
-  val minPressure = floor(allValues.min() / 25.0) * 25.0
-  val maxPressure = ceil(allValues.max() / 25.0) * 25.0
+  var rawMin = Double.POSITIVE_INFINITY
+  var rawMax = Double.NEGATIVE_INFINITY
+  for (reading in validReadings) {
+    if (reading.systolic < rawMin) rawMin = reading.systolic
+    if (reading.diastolic < rawMin) rawMin = reading.diastolic
+    if (reading.systolic > rawMax) rawMax = reading.systolic
+    if (reading.diastolic > rawMax) rawMax = reading.diastolic
+  }
+  val minPressure = floor(rawMin / 25.0) * 25.0
+  val maxPressure = ceil(rawMax / 25.0) * 25.0
 
   val polylinesSystolic = mutableListOf<Vec2>()
   val polylinesDiastolic = mutableListOf<Vec2>()

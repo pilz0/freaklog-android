@@ -18,9 +18,11 @@
 
 package foo.pilz.freaklog.ui.tabs.journal.experience.timeline
 
+import androidx.compose.runtime.Immutable
 import foo.pilz.freaklog.data.room.experiences.entities.ShulginRatingOption
 import java.time.Instant
 
+@Immutable
 data class DataForOneRating(
     val time: Instant,
     val option: ShulginRatingOption,

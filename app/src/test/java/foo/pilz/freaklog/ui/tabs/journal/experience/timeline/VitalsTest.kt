@@ -75,4 +75,51 @@ class VitalsTest {
     assertThat(VitalKind.SKIN_TEMPERATURE.format(0.34)).isEqualTo("+0.3 °C skin")
     assertThat(VitalKind.HEART_RATE_VARIABILITY.format(42.4)).isEqualTo("42 ms HRV")
   }
+
+  @Test
+  fun `nearest vital value handles boundaries exact matches ties and gaps`() {
+    assertThat(nearestVitalValue(emptyList(), start)).isNull()
+
+    val single = listOf(sample(5, 97.0))
+    assertThat(nearestVitalValue(single, start.plusSeconds(4 * 60))).isNull()
+    assertThat(nearestVitalValue(single, start.plusSeconds(5 * 60))).isEqualTo(97.0)
+    assertThat(nearestVitalValue(single, start.plusSeconds(6 * 60))).isNull()
+
+    val samples = listOf(sample(0, 10.0), sample(2, 20.0), sample(4, 30.0), sample(30, 40.0))
+    assertThat(nearestVitalValue(samples, start.minusSeconds(1))).isNull()
+    assertThat(nearestVitalValue(samples, start.plusSeconds(31 * 60))).isNull()
+    assertThat(nearestVitalValue(samples, start.plusSeconds(2 * 60))).isEqualTo(20.0)
+    // Midpoint tie between t=0 (10.0) and t=2 (20.0) picks the left sample.
+    assertThat(nearestVitalValue(samples, start.plusSeconds(60))).isEqualTo(10.0)
+    assertThat(nearestVitalValue(samples, start.plusSeconds(90))).isEqualTo(20.0)
+    assertThat(nearestVitalValue(samples, start.plusSeconds(17 * 60))).isNull()
+  }
+
+  @Test
+  fun `downsampleVitals reduces large series while keeping range and extrema`() {
+    val count = 1500
+    val stepSeconds = 2L
+    val samples =
+        (0 until count).map { i ->
+          val value =
+              when (i) {
+                in 0..2 -> 5.0
+                in 750..752 -> 200.0
+                else -> 50.0
+              }
+          VitalSample(start.plusSeconds(i * stepSeconds), value)
+        }
+    val end = samples.last().time
+    val downsampled = downsampleVitals(samples, start, end)
+
+    assertThat(downsampled.size < count).isEqualTo(true)
+    assertThat(
+            downsampled.first().time >= start && downsampled.first().time <= start.plusSeconds(4)
+        )
+        .isEqualTo(true)
+    assertThat(downsampled.last().time <= end && downsampled.last().time >= end.minusSeconds(4))
+        .isEqualTo(true)
+    assertThat(downsampled.minOf { it.value }).isEqualTo(5.0)
+    assertThat(downsampled.maxOf { it.value }).isEqualTo(200.0)
+  }
 }

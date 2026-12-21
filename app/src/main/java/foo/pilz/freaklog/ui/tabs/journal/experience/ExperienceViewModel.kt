@@ -88,7 +88,10 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -99,12 +102,15 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Suppress("LargeClass", "LongParameterList") // Hilt-injected dependencies
 @HiltViewModel
@@ -249,26 +255,43 @@ constructor(
               started = SharingStarted.WhileSubscribed(5000),
           )
 
+  @OptIn(ExperimentalCoroutinesApi::class)
+  val isCurrentExperienceFlow =
+      ingestionsWithCompanionsFlow
+          .map { list -> list.maxOfOrNull { it.ingestion.time } }
+          .distinctUntilChanged()
+          .flatMapLatest { lastIngestionTime ->
+            flow {
+              if (lastIngestionTime == null) {
+                emit(false)
+                return@flow
+              }
+              val expiry =
+                  lastIngestionTime.plus(HOUR_LIMIT_TO_SEPARATE_INGESTIONS, ChronoUnit.HOURS)
+              val remainingMs = java.time.Duration.between(Instant.now(), expiry).toMillis()
+              if (remainingMs <= 0L) {
+                emit(false)
+              } else {
+                emit(true)
+                delay(remainingMs)
+                emit(false)
+              }
+            }
+          }
+          .flowOn(Dispatchers.Default)
+          .distinctUntilChanged()
+          .stateIn(
+              initialValue = false,
+              scope = viewModelScope,
+              started = SharingStarted.WhileSubscribed(5000),
+          )
+
   private val currentTimeFlow: Flow<Instant> = flow {
     while (true) {
       emit(Instant.now())
       delay(timeMillis = 1000 * 10)
     }
   }
-
-  val isCurrentExperienceFlow =
-      ingestionsWithCompanionsFlow
-          .combine(currentTimeFlow) { ingestionsWithCompanions, currentTime ->
-            val ingestionTimes = ingestionsWithCompanions.map { it.ingestion.time }
-            val lastIngestionTime = ingestionTimes.maxOrNull() ?: return@combine false
-            val limitAgo = currentTime.minus(HOUR_LIMIT_TO_SEPARATE_INGESTIONS, ChronoUnit.HOURS)
-            return@combine limitAgo < lastIngestionTime
-          }
-          .stateIn(
-              initialValue = false,
-              scope = viewModelScope,
-              started = SharingStarted.WhileSubscribed(5000),
-          )
 
   val savedTimeDisplayOption =
       userPreferences.savedTimeDisplayOptionFlow.stateIn(
@@ -663,6 +686,7 @@ constructor(
                       isHeartRateGranted = isHeartRateGranted,
                       isSleepGranted = isSleepGranted,
                       extraKinds = extraKinds,
+                      grantedPermissions = grantedPermissions,
                   ) &&
                   model.isOngoingAt(Instant.now())
           ) {
@@ -683,14 +707,32 @@ constructor(
       isHeartRateGranted: Boolean,
       isSleepGranted: Boolean,
       extraKinds: Set<VitalKind>,
+      grantedPermissions: Set<String>,
   ): Boolean {
     val end = model.startTime.plusSeconds(model.widthInSeconds.toLong())
-    val hrSamples =
-        if (isHeartRateGranted) HeartRateHealthConnect.read(context, model.startTime, end)
-        else emptyList()
-    val sleepSamples =
-        if (isSleepGranted) SleepHealthConnect.read(context, model.startTime, end) else emptyList()
-    val vitals = VitalsHealthConnect.read(context, extraKinds, model.startTime, end)
+    val (hrSamples, sleepSamples, vitals) =
+        withContext(Dispatchers.IO) {
+          coroutineScope {
+            val hrDeferred = async {
+              if (isHeartRateGranted) HeartRateHealthConnect.read(context, model.startTime, end)
+              else emptyList()
+            }
+            val sleepDeferred = async {
+              if (isSleepGranted) SleepHealthConnect.read(context, model.startTime, end)
+              else emptyList()
+            }
+            val vitalsDeferred = async {
+              VitalsHealthConnect.read(
+                  context = context,
+                  kinds = extraKinds,
+                  start = model.startTime,
+                  end = end,
+                  grantedPermissions = grantedPermissions,
+              )
+            }
+            Triple(hrDeferred.await(), sleepDeferred.await(), vitalsDeferred.await())
+          }
+        }
     if (isFirstRead && hrSamples.isEmpty() && sleepSamples.isEmpty() && vitals.isEmpty()) {
       Toast.makeText(context, "No health data found", Toast.LENGTH_SHORT).show()
       return false
@@ -723,6 +765,7 @@ constructor(
             }
             (fromHealthConnect + legacyReadings).sortedBy { it.time }
           }
+          .flowOn(Dispatchers.Default)
           .stateInVm(viewModelScope, emptyList())
 
   val bloodPressureDisplayFlow =
@@ -742,7 +785,11 @@ constructor(
           (timelineDisplayOptionFlow.value as? TimelineDisplayOption.Shown)?.allTimelinesModel
               ?: return@launch
       try {
-        if (!BloodPressureHealthConnect.isPermissionGranted(context)) {
+        val granted =
+            kotlinx.coroutines.withContext(Dispatchers.IO) {
+              BloodPressureHealthConnect.isPermissionGranted(context)
+            }
+        if (!granted) {
           requestPermission()
           return@launch
         }
@@ -1070,9 +1117,12 @@ constructor(
    * Runs while this experience is on screen: while ultra fun mode is on and one of its psychedelics
    * is active, maybe shows the Teams skin right away, then again every 30–90 minutes.
    */
+  @OptIn(ExperimentalCoroutinesApi::class)
   suspend fun runTeamsSkin() {
     userPreferences.funnyConfigFlow
-        .combine(isPsychedelicActiveFlow) { fc, active -> fc.enableFunny && fc.teamsSkin && active }
+        .map { it.enableFunny && it.teamsSkin }
+        .distinctUntilChanged()
+        .flatMapLatest { enabled -> if (enabled) isPsychedelicActiveFlow else flowOf(false) }
         .distinctUntilChanged()
         .collectLatest { eligible ->
           if (!eligible) {

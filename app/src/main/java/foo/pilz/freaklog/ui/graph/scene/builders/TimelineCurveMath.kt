@@ -202,50 +202,60 @@ fun sampleRangeCurve(
   val startSample = startX + onset
   val endSample = endX + onset + comeup + peak + offset
   val stepSize = (endSample - startSample) / steps
-  val interior =
-      (1 until steps).map { step ->
-        val x = startSample + step * stepSize
-        RawPoint(seconds = x, height = expressionAt(x, params))
-      }
-  return listOf(RawPoint(startSample, 0f)) + interior + listOf(RawPoint(endSample, 0f))
+  val points = ArrayList<RawPoint>(steps + 1)
+  points.add(RawPoint(startSample, 0f))
+  for (step in 1 until steps) {
+    val x = startSample + step * stepSize
+    points.add(RawPoint(seconds = x, height = expressionAt(x, params)))
+  }
+  points.add(RawPoint(endSample, 0f))
+  return points
 }
 
-private data class RangeCurveParams(
-    val startX: Float,
-    val endX: Float,
-    val hMax: Float,
-    val onset: Float,
-    val comeup: Float,
-    val peak: Float,
-    val offset: Float,
-)
+private class RangeCurveParams(
+    startX: Float,
+    endX: Float,
+    hMax: Float,
+    onset: Float,
+    comeup: Float,
+    peak: Float,
+    offset: Float,
+) {
+  val s = startX.toDouble()
+  val e = endX.toDouble()
+  val on = onset.toDouble()
+  val cu = comeup.toDouble()
+  val pk = peak.toDouble()
+  val off = offset.toDouble()
+  val halfHMax = 0.5 * hMax.toDouble()
+  val denominator = cu * off * (e - s)
+}
 
 private fun expressionAt(x: Float, params: RangeCurveParams): Float {
-  val denominator =
-      params.comeup.toDouble() * params.offset.toDouble() * (params.endX - params.startX).toDouble()
-  if (denominator == 0.0) return 0f
+  if (params.denominator == 0.0) return 0f
 
   val xd = x.toDouble()
-  val s = params.startX.toDouble()
-  val e = params.endX.toDouble()
-  val on = params.onset.toDouble()
-  val cu = params.comeup.toDouble()
-  val pk = params.peak.toDouble()
-  val off = params.offset.toDouble()
+  val s = params.s
+  val e = params.e
+  val on = params.on
+  val cu = params.cu
+  val pk = params.pk
+  val off = params.off
   fun clamp(v: Double) = min(e, max(s, v))
 
-  val term1 = 2 * cu * off * (clamp(-cu - on + xd) - clamp(-cu - on - pk + xd))
-  val term2 =
-      2 *
-          cu *
-          (clamp(-cu - on - pk + xd) - clamp(-cu - off - on - pk + xd)) *
-          (cu + off + on + pk - xd)
-  val term3 = cu * (clamp(-cu - on - pk + xd).pow2() - clamp(-cu - off - on - pk + xd).pow2())
-  val term4 = 2 * off * (on - xd) * (-clamp(-on + xd) + clamp(-cu - on + xd))
-  val term5 = off * (-clamp(-on + xd).pow2() + clamp(-cu - on + xd).pow2())
+  val c1 = clamp(-on + xd)
+  val c2 = clamp(-cu - on + xd)
+  val c3 = clamp(-cu - on - pk + xd)
+  val c4 = clamp(-cu - off - on - pk + xd)
 
-  val numerator = 0.5 * params.hMax.toDouble() * (term1 + term2 + term3 + term4 + term5)
-  val result = numerator / denominator
+  val term1 = 2 * cu * off * (c2 - c3)
+  val term2 = 2 * cu * (c3 - c4) * (cu + off + on + pk - xd)
+  val term3 = cu * (c3.pow2() - c4.pow2())
+  val term4 = 2 * off * (on - xd) * (-c1 + c2)
+  val term5 = off * (-c1.pow2() + c2.pow2())
+
+  val numerator = params.halfHMax * (term1 + term2 + term3 + term4 + term5)
+  val result = numerator / params.denominator
   return if (result.isFinite()) result.toFloat() else 0f
 }
 
@@ -275,11 +285,25 @@ internal fun sumLinearPiecesAt(pieces: List<LinearPiece>, xs: List<Float>): Doub
   val byStart = live.sortedBy { it.start }
   val byEnd = live.sortedBy { it.end }
   val sums = DoubleArray(xs.size)
+  var isSorted = true
+  var prevNonNaN = Float.NEGATIVE_INFINITY
+  for (idx in xs.indices) {
+    val value = xs[idx]
+    if (!value.isNaN()) {
+      if (value < prevNonNaN) {
+        isSorted = false
+        break
+      }
+      prevNonNaN = value
+    }
+  }
+  val order = if (isSorted) null else xs.indices.sortedBy { xs[it] }
   var opened = 0
   var closed = 0
   var slope = 0.0
   var intercept = 0.0
-  for (i in xs.indices.sortedBy { xs[it] }) {
+  for (pos in xs.indices) {
+    val i = order?.get(pos) ?: pos
     val x = xs[i]
     if (x.isNaN()) continue
     while (opened < byStart.size && byStart[opened].start <= x) {
@@ -307,21 +331,28 @@ private fun pointsToSegs(points: List<RawPoint>): List<Seg> = points.zipWithNext
   Seg(a.seconds, a.height, b.seconds, b.height)
 }
 
-private fun sumHeightsAt(segs: List<Seg>, xs: List<Float>): List<Float> =
-    sumLinearPiecesAt(segs.map { it.toPiece() }, xs).map { it.toFloat() }
+private fun sumHeightsAt(segs: List<Seg>, xs: List<Float>): DoubleArray =
+    sumLinearPiecesAt(segs.map { it.toPiece() }, xs)
 
-private fun superpose(segs: List<Seg>, ingestionXs: List<Float>): List<RawPoint> {
+private class SuperposedCurve(
+    val points: List<RawPoint>,
+    val ingestionDots: List<RawPoint>,
+)
+
+private fun superpose(segs: List<Seg>, ingestionXs: List<Float>): SuperposedCurve {
   val breakpointXs = segs.flatMap { listOf(it.sx, it.ex) }.distinct()
-  val consideredXs = ingestionXs + breakpointXs
+  val consideredXs = ArrayList<Float>(ingestionXs.size + breakpointXs.size)
+  consideredXs.addAll(ingestionXs)
+  consideredXs.addAll(breakpointXs)
   val heights = sumHeightsAt(segs, consideredXs)
-  return consideredXs
-      .mapIndexed { i, x -> RawPoint(seconds = x, height = heights[i]) }
-      .sortedBy { it.seconds }
-}
-
-private fun ingestionDotsAt(segs: List<Seg>, xs: List<Float>): List<RawPoint> {
-  val heights = sumHeightsAt(segs, xs)
-  return xs.mapIndexed { i, x -> RawPoint(seconds = x, height = heights[i], isIngestionDot = true) }
+  val points =
+      consideredXs
+          .mapIndexed { i, x -> RawPoint(seconds = x, height = heights[i].toFloat()) }
+          .sortedBy { it.seconds }
+  val ingestionDots = ingestionXs.mapIndexed { i, x ->
+    RawPoint(seconds = x, height = heights[i].toFloat(), isIngestionDot = true)
+  }
+  return SuperposedCurve(points = points, ingestionDots = ingestionDots)
 }
 
 private fun segmentsToSegs(segments: List<CurveSegment>): List<Seg> {
@@ -416,7 +447,8 @@ internal fun buildFull(shape: TimelineShape.Full, lines: List<RawIngestion>): Ra
       pointLines.flatMap { trapezoidSegmentsFor(shape, it) } +
           lines.flatMap { rangeSegmentsFor(shape, it) }
   val ingestionXs = pointLines.map { it.startSeconds }
-  val points = superpose(segs, ingestionXs)
+  val superposed = superpose(segs, ingestionXs)
+  val points = superposed.points
   val nonNorm = points.maxOfOrNull { it.height } ?: 0.01f
   val end =
       points.maxOfOrNull { it.seconds }
@@ -424,10 +456,9 @@ internal fun buildFull(shape: TimelineShape.Full, lines: List<RawIngestion>): Ra
               shape.comeup.maxInSeconds +
               shape.peak.maxInSeconds +
               shape.offset.maxInSeconds)
-  val ingestionDots = ingestionDotsAt(segs, ingestionXs)
   return RawTimelineCurve(
       segments = listOf(CurveSegment(points, dotted = false)),
-      ingestionDots = ingestionDots,
+      ingestionDots = superposed.ingestionDots,
       nonNormalisedHeight = nonNorm,
       endSeconds = end,
   )
@@ -608,13 +639,13 @@ fun buildRawCurve(shape: TimelineShape, lines: List<RawIngestion>): RawTimelineC
 
   if (safeLines.size > 1 && shape.returnsToBaseline()) {
     val segs = safeLines.flatMap { segmentsToSegs(segmentsFor(it)) }
-    val points = superpose(segs, ingestionSeconds)
+    val superposed = superpose(segs, ingestionSeconds)
+    val points = superposed.points
     val nonNorm = points.maxOfOrNull { it.height }?.takeIf { it.isFinite() && it > 0f } ?: 0.01f
     val end = points.maxOfOrNull { it.seconds } ?: (ingestionSeconds.maxOrNull() ?: 0f)
-    val ingestionDots = ingestionDotsAt(segs, ingestionSeconds)
     return RawTimelineCurve(
         listOf(CurveSegment(points, dotted = false)),
-        ingestionDots,
+        superposed.ingestionDots,
         nonNorm,
         end,
     )

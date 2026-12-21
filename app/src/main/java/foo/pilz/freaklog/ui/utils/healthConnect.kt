@@ -12,6 +12,8 @@ import androidx.health.connect.client.time.TimeRangeFilter
 import java.time.Duration
 import java.time.Instant
 import kotlin.reflect.KClass
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private const val HEALTH_CONNECT_PACKAGE = "com.google.android.apps.healthdata"
 
@@ -54,30 +56,34 @@ suspend fun hasHealthPermissions(context: Context, permissions: Set<String>): Bo
         .containsAll(permissions)
 
 /**
- * Every record of [type] that starts in `[start - 24 h, end]`, across all pages. The extra day
- * catches series and sessions that began before [start]; callers trim to the exact range.
+ * Every record of [type] that starts in `[start - lookback, end]`, across all pages. Interval and
+ * series records pass a 24 h lookback so entries that began before [start] are included; callers
+ * trim to the exact range. Instantaneous records can pass [Duration.ZERO].
  */
 suspend fun <T : Record> readHealthRecords(
     context: Context,
     type: KClass<T>,
     start: Instant,
     end: Instant,
-): List<T> {
-  val client = HealthConnectClient.getOrCreate(context)
-  val records = mutableListOf<T>()
-  var pageToken: String? = null
-  do {
-    val response =
-        client.readRecords(
-            ReadRecordsRequest(
-                recordType = type,
-                timeRangeFilter = TimeRangeFilter.between(start.minus(Duration.ofHours(24)), end),
-                pageSize = 5000,
-                pageToken = pageToken,
+    lookback: Duration = Duration.ofHours(24),
+): List<T> =
+    withContext(Dispatchers.IO) {
+      val client = HealthConnectClient.getOrCreate(context)
+      val records = mutableListOf<T>()
+      val queryStart = if (lookback.isZero) start else start.minus(lookback)
+      var pageToken: String? = null
+      do {
+        val response =
+            client.readRecords(
+                ReadRecordsRequest(
+                    recordType = type,
+                    timeRangeFilter = TimeRangeFilter.between(queryStart, end),
+                    pageSize = 5000,
+                    pageToken = pageToken,
+                )
             )
-        )
-    records += response.records
-    pageToken = response.pageToken
-  } while (!pageToken.isNullOrEmpty())
-  return records
-}
+        records += response.records
+        pageToken = response.pageToken
+      } while (!pageToken.isNullOrEmpty())
+      records
+    }

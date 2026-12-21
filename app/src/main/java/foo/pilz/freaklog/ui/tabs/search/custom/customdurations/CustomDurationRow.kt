@@ -4,9 +4,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,8 +20,10 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
@@ -32,7 +34,8 @@ import foo.pilz.freaklog.data.room.experiences.entities.CustomRoaDuration
 import foo.pilz.freaklog.data.substances.AdministrationRoute
 import foo.pilz.freaklog.data.substances.classes.roa.DurationRange
 import foo.pilz.freaklog.data.substances.classes.roa.DurationUnits
-import foo.pilz.freaklog.ui.graph.paint.paintScene
+import foo.pilz.freaklog.ui.graph.paint.compileComposeScene
+import foo.pilz.freaklog.ui.graph.paint.drawCompiledScene
 import foo.pilz.freaklog.ui.graph.scene.builders.RawIngestion
 import foo.pilz.freaklog.ui.graph.scene.builders.TimelineGroup
 import foo.pilz.freaklog.ui.graph.scene.builders.TimelineShape
@@ -166,42 +169,64 @@ fun DurationPreviewGraph(
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
 ) {
-  val duration = customDuration.toRoaDuration()
-  val shape = selectTimelineShape(duration)
-  if (shape is TimelineShape.None) return
-
   val isDark = isSystemInDarkTheme()
   val baseStyle = LocalGraphStyle.current
   val textMeasurer = rememberTextMeasurer()
 
-  val ingestion =
-      RawIngestion(startSeconds = 0f, endSeconds = null, horizontalWeight = 0.5f, height = 1f)
-  val rawCurve = buildRawCurve(shape, listOf(ingestion))
-  val widthSeconds = duration.totalDurationInSeconds(0.5f, false)
-  val curve = normalizeCurve(rawCurve, rawCurve.nonNormalisedHeight, widthSeconds)
-
   val previewStyle =
-      baseStyle.copy(
-          strokeWidth = baseStyle.strokeWidth / 2,
-          dotRadius = baseStyle.dotRadius / 2,
-      )
-  val group =
-      TimelineGroup(
-          color = customDuration.route.color.getComposeColor(isDark),
-          curve = curve,
-          timeRanges = emptyList(),
-      )
-  val scene = buildTimelineScene(listOf(group), widthSeconds, previewStyle)
+      remember(baseStyle) {
+        baseStyle.copy(
+            strokeWidth = baseStyle.strokeWidth / 2,
+            dotRadius = baseStyle.dotRadius / 2,
+        )
+      }
+  val scene =
+      remember(customDuration, isDark, previewStyle) {
+        val duration = customDuration.toRoaDuration()
+        val shape = selectTimelineShape(duration)
+        if (shape is TimelineShape.None) {
+          null
+        } else {
+          val ingestion =
+              RawIngestion(
+                  startSeconds = 0f,
+                  endSeconds = null,
+                  horizontalWeight = 0.5f,
+                  height = 1f,
+              )
+          val rawCurve = buildRawCurve(shape, listOf(ingestion))
+          val widthSeconds = duration.totalDurationInSeconds(0.5f, false)
+          val curve = normalizeCurve(rawCurve, rawCurve.nonNormalisedHeight, widthSeconds)
+          val group =
+              TimelineGroup(
+                  color = customDuration.route.color.getComposeColor(isDark),
+                  curve = curve,
+                  timeRanges = emptyList(),
+              )
+          buildTimelineScene(listOf(group), widthSeconds, previewStyle)
+        }
+      } ?: return
 
   with(sharedTransitionScope) {
-    Canvas(
+    Box(
         modifier =
-            modifier.sharedBounds(
-                rememberSharedContentState(key = "timeline-${customDuration.route.name}"),
-                animatedVisibilityScope = animatedVisibilityScope,
-            )
-    ) {
-      paintScene(scene, previewStyle, textMeasurer)
-    }
+            modifier
+                .sharedBounds(
+                    rememberSharedContentState(key = "timeline-${customDuration.route.name}"),
+                    animatedVisibilityScope = animatedVisibilityScope,
+                )
+                .drawWithCache {
+                  val compiled =
+                      compileComposeScene(
+                          scene = scene,
+                          style = previewStyle,
+                          density = this,
+                          width = size.width,
+                          height = size.height,
+                          textMeasurer = textMeasurer,
+                      )
+                  onDrawBehind { drawCompiledScene(compiled) }
+                }
+    )
   }
 }

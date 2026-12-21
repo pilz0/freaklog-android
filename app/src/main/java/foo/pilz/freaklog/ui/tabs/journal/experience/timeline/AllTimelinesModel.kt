@@ -18,6 +18,7 @@
 
 package foo.pilz.freaklog.ui.tabs.journal.experience.timeline
 
+import androidx.compose.runtime.Immutable
 import foo.pilz.freaklog.data.room.experiences.entities.AdaptiveColor
 import foo.pilz.freaklog.data.substances.classes.roa.curve.IngestionCurve
 import foo.pilz.freaklog.ui.graph.scene.builders.CurveSegment
@@ -31,6 +32,7 @@ import foo.pilz.freaklog.ui.graph.scene.builders.buildRawTimeRanges
 import foo.pilz.freaklog.ui.graph.scene.builders.normalizeCurve
 import foo.pilz.freaklog.ui.graph.scene.builders.selectTimelineShape
 import foo.pilz.freaklog.ui.tabs.journal.experience.components.DataForOneEffectLine
+import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.curve.BatemanParameters
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.curve.toIngestionCurve
 import java.time.Duration
 import java.time.Instant
@@ -38,6 +40,7 @@ import kotlin.math.max
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 
+@Immutable
 class AllTimelinesModel(
     dataForLines: List<DataForOneEffectLine>,
     val dataForRatings: List<DataForOneRating>,
@@ -95,6 +98,7 @@ class AllTimelinesModel(
                             ?: linesPerRoute.first().roaDuration
                     val curve =
                         if (useBatemanCurve) {
+                          val paramCache = HashMap<Double, BatemanParameters?>()
                           batemanRawCurve(
                               linesPerRoute.mapNotNull { line ->
                                 roaDuration?.toIngestionCurve(
@@ -105,6 +109,7 @@ class AllTimelinesModel(
                                         line.height,
                                     ),
                                     startTime,
+                                    parameterCache = paramCache,
                                 )
                               }
                           )

@@ -32,11 +32,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
@@ -66,22 +68,23 @@ fun TimedNoteRow(
   ) {
     val isDarkTheme = isSystemInDarkTheme()
     val strokeWidth = 3.dp
+    val density = LocalDensity.current
+    val strokeWidthPx = remember(density) { density.run { strokeWidth.toPx() } }
+    val dashEffect =
+        remember(strokeWidthPx) {
+          PathEffect.dashPathEffect(floatArrayOf(strokeWidthPx, strokeWidthPx * 2))
+        }
+    val lineColor =
+        remember(timedNote.color, isDarkTheme) { timedNote.color.getComposeColor(isDarkTheme) }
     Canvas(modifier = Modifier.fillMaxHeight().width(strokeWidth).padding(vertical = 5.dp)) {
       if (timedNote.isPartOfTimeline) {
-        val strokeWidthPx = strokeWidth.toPx()
         drawLine(
-            color = timedNote.color.getComposeColor(isDarkTheme),
+            color = lineColor,
             start = Offset(x = size.width / 2, y = 0f),
             end = Offset(x = size.width / 2, y = size.height),
             strokeWidth = strokeWidthPx,
             cap = StrokeCap.Round,
-            pathEffect =
-                PathEffect.dashPathEffect(
-                    floatArrayOf(
-                        strokeWidthPx,
-                        strokeWidthPx * 2,
-                    )
-                ),
+            pathEffect = dashEffect,
         )
       }
     }

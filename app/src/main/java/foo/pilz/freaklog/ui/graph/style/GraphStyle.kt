@@ -1,7 +1,9 @@
 package foo.pilz.freaklog.ui.graph.style
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -10,6 +12,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+@Immutable
 data class GraphStyle(
     val strokeWidth: Dp,
     val dotRadius: Dp,
@@ -69,17 +72,17 @@ val DefaultGraphStyle =
 
 val LocalGraphStyle = staticCompositionLocalOf { DefaultGraphStyle }
 
+fun themedGraphStyle(scheme: ColorScheme): GraphStyle =
+    DefaultGraphStyle.copy(
+        gridColor = scheme.onSurface.copy(alpha = 0.2f),
+        tickColor = scheme.onSurface.copy(alpha = 0.2f),
+        axisLabelColor = scheme.onSurfaceVariant,
+        currentTimeColor = scheme.primary,
+        dragLineColor = scheme.onSurface,
+        missingSubstanceColor = scheme.error,
+        heartRateColor = scheme.outline,
+    )
+
 @Composable
 @ReadOnlyComposable
-fun themedGraphStyle(): GraphStyle {
-  val scheme = MaterialTheme.colorScheme
-  return DefaultGraphStyle.copy(
-      gridColor = scheme.onSurface.copy(alpha = 0.2f),
-      tickColor = scheme.onSurface.copy(alpha = 0.2f),
-      axisLabelColor = scheme.onSurfaceVariant,
-      currentTimeColor = scheme.primary,
-      dragLineColor = scheme.onSurface,
-      missingSubstanceColor = scheme.error,
-      heartRateColor = scheme.outline,
-  )
-}
+fun themedGraphStyle(): GraphStyle = themedGraphStyle(MaterialTheme.colorScheme)

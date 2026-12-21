@@ -65,16 +65,11 @@ data class BatemanCurve(
   private val infusionDurationSec: Double =
       ingestionEndSec.toDouble() - ingestionStartSec.toDouble()
 
-  /** Maximum of the unscaled point shape e^(-ke·τ) - e^(-ka·τ). */
-  private val unscaledPointPeak: Double = run {
-    val tPeak = ln(ka / ke) / (ka - ke)
-    exp(-ke * tPeak) - exp(-ka * tPeak)
-  }
-
   /** Maximum of the unscaled (point or infusion) shape, used for height normalisation. */
   private val unscaledPeak: Double =
       if (infusionDurationSec <= 0.0) {
-        unscaledPointPeak
+        val tPeak = ln(ka / ke) / (ka - ke)
+        exp(-ke * tPeak) - exp(-ka * tPeak)
       } else {
         // Sample numerically: the analytical peak of the convolution depends on T and has no
         // closed form, but the curve is smooth and unimodal so a coarse scan + refinement is
@@ -199,10 +194,13 @@ data class BatemanCurve(
       }
       if (tmaxOf(lo) <= tmaxSec) return lo
       if (tmaxOf(hi) >= tmaxSec) return hi
-      repeat(80) {
+      var iter = 0
+      while (iter < 80) {
+        iter++
         val ratio = hi / lo
         val mid = if (ratio.isFinite() && ratio > 0.0) lo * Math.sqrt(ratio) else Math.sqrt(lo * hi)
         if (tmaxOf(mid) > tmaxSec) lo = mid else hi = mid
+        if (hi - lo <= hi * 1e-12) break
       }
       val finalRatio = hi / lo
       val result =

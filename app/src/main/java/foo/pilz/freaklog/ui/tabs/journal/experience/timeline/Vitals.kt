@@ -1,6 +1,7 @@
 package foo.pilz.freaklog.ui.tabs.journal.experience.timeline
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
@@ -23,6 +24,11 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.reflect.KClass
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 
 /**
  * Optional Health Connect vitals drawn on the timeline next to heart rate. Each one is off until
@@ -91,12 +97,14 @@ enum class VitalKind(
   /** Skin temperature needs a recent Health Connect; everything else is always there. */
   fun isSupported(context: Context): Boolean =
       isHealthConnectAvailable(context) &&
-          (this != SKIN_TEMPERATURE ||
-              HealthConnectClient.getOrCreate(context)
-                  .features
-                  .getFeatureStatus(HealthConnectFeatures.FEATURE_SKIN_TEMPERATURE) ==
-                  HealthConnectFeatures.FEATURE_STATUS_AVAILABLE)
+          (this != SKIN_TEMPERATURE || isSkinTemperatureSupported(context))
 }
+
+internal fun isSkinTemperatureSupported(context: Context): Boolean =
+    HealthConnectClient.getOrCreate(context)
+        .features
+        .getFeatureStatus(HealthConnectFeatures.FEATURE_SKIN_TEMPERATURE) ==
+        HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
 
 /** How often vitals are re-read while a timeline still reaches past now (experience ongoing). */
 val VITALS_REFRESH_INTERVAL: Duration = Duration.ofMinutes(5)
@@ -104,9 +112,9 @@ val VITALS_REFRESH_INTERVAL: Duration = Duration.ofMinutes(5)
 fun AllTimelinesModel.isOngoingAt(now: Instant): Boolean =
     startTime.plusSeconds(widthInSeconds.toLong()).isAfter(now)
 
-data class VitalSample(val time: Instant, val value: Double)
+@Immutable data class VitalSample(val time: Instant, val value: Double)
 
-data class VitalSeries(val kind: VitalKind, val samples: List<VitalSample>)
+@Immutable data class VitalSeries(val kind: VitalKind, val samples: List<VitalSample>)
 
 object VitalsHealthConnect {
   /** Reads every kind in [kinds] whose permission is granted; kinds without data are left out. */
@@ -116,29 +124,50 @@ object VitalsHealthConnect {
       kinds: Set<VitalKind>,
       start: Instant,
       end: Instant,
+      grantedPermissions: Set<String>? = null,
   ): List<VitalSeries> {
     if (kinds.isEmpty()) return emptyList()
-    val granted =
-        HealthConnectClient.getOrCreate(context).permissionController.getGrantedPermissions()
-    return kinds
-        .filter { granted.containsAll(it.permissions) && it.isSupported(context) }
-        .mapNotNull { kind ->
-          // One unreadable type (e.g. revoked meanwhile) shouldn't hide the others.
-          val samples =
-              try {
-                readHealthRecords(context, kind.recordType, start, end)
-                    .flatMap { it.toVitalSamples() }
-                    .filter { !it.time.isBefore(start) && !it.time.isAfter(end) }
-                    .sortedBy { it.time }
-              } catch (e: CancellationException) {
-                throw e
-              } catch (_: Exception) {
-                emptyList()
+    return withContext(Dispatchers.IO) {
+      if (!isHealthConnectAvailable(context)) return@withContext emptyList()
+      val granted =
+          grantedPermissions
+              ?: HealthConnectClient.getOrCreate(context)
+                  .permissionController
+                  .getGrantedPermissions()
+      val supportedSkinTemp =
+          if (VitalKind.SKIN_TEMPERATURE in kinds) isSkinTemperatureSupported(context) else false
+      val eligibleKinds = kinds.filter { kind ->
+        granted.containsAll(kind.permissions) &&
+            (kind != VitalKind.SKIN_TEMPERATURE || supportedSkinTemp)
+      }
+      if (eligibleKinds.isEmpty()) return@withContext emptyList()
+      coroutineScope {
+        eligibleKinds
+            .map { kind ->
+              async {
+                val lookback =
+                    if (kind == VitalKind.SKIN_TEMPERATURE) Duration.ofHours(24) else Duration.ZERO
+                // One unreadable type (e.g. revoked meanwhile) shouldn't hide the others.
+                val samples =
+                    try {
+                      readHealthRecords(context, kind.recordType, start, end, lookback)
+                          .flatMap { it.toVitalSamples() }
+                          .filter { !it.time.isBefore(start) && !it.time.isAfter(end) }
+                          .sortedBy { it.time }
+                    } catch (e: CancellationException) {
+                      throw e
+                    } catch (_: Exception) {
+                      emptyList()
+                    }
+                samples
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { VitalSeries(kind, downsampleVitals(it, start, end)) }
               }
-          samples
-              .takeIf { it.isNotEmpty() }
-              ?.let { VitalSeries(kind, downsampleVitals(it, start, end)) }
-        }
+            }
+            .awaitAll()
+            .filterNotNull()
+      }
+    }
   }
 }
 
@@ -160,16 +189,50 @@ internal fun downsampleVitals(
     end: Instant,
 ): List<VitalSample> {
   if (samples.size <= MAX_POINTS) return samples
-  val bucketSeconds = max(1L, Duration.between(start, end).seconds / MAX_POINTS)
-  return samples
-      .groupBy { Duration.between(start, it.time).seconds / bucketSeconds }
-      .map { (_, group) ->
-        VitalSample(
-            time = Instant.ofEpochSecond(group.map { it.time.epochSecond }.average().roundToLong()),
-            value = group.map { it.value }.average(),
+  val spanSeconds = Duration.between(start, end).seconds
+  val bucketSeconds = max(1L, spanSeconds / MAX_POINTS)
+  val startEpoch = start.epochSecond
+  val maxBucket = max(0, ((end.epochSecond - startEpoch) / bucketSeconds).toInt())
+  val bucketCount = maxBucket + 1
+  if (bucketCount <= MAX_POINTS * 2) {
+    val timeSums = LongArray(bucketCount)
+    val valueSums = DoubleArray(bucketCount)
+    val counts = IntArray(bucketCount)
+    for (sample in samples) {
+      val rawIndex = ((sample.time.epochSecond - startEpoch) / bucketSeconds).toInt()
+      val idx = rawIndex.coerceIn(0, maxBucket)
+      timeSums[idx] += sample.time.epochSecond
+      valueSums[idx] += sample.value
+      counts[idx]++
+    }
+    val result = ArrayList<VitalSample>(bucketCount)
+    for (idx in 0 until bucketCount) {
+      val count = counts[idx]
+      if (count > 0) {
+        result.add(
+            VitalSample(
+                time = Instant.ofEpochSecond((timeSums[idx].toDouble() / count).roundToLong()),
+                value = valueSums[idx] / count,
+            )
         )
       }
-      .sortedBy { it.time }
+    }
+    return result
+  }
+  val buckets = java.util.TreeMap<Long, DoubleArray>()
+  for (sample in samples) {
+    val key = Duration.between(start, sample.time).seconds / bucketSeconds
+    val acc = buckets.getOrPut(key) { DoubleArray(3) }
+    acc[0] += sample.time.epochSecond.toDouble()
+    acc[1] += sample.value
+    acc[2] += 1.0
+  }
+  return buckets.values.map { acc ->
+    VitalSample(
+        time = Instant.ofEpochSecond((acc[0] / acc[2]).roundToLong()),
+        value = acc[1] / acc[2],
+    )
+  }
 }
 
 private val MAX_GAP: Duration = Duration.ofMinutes(5)
@@ -186,7 +249,8 @@ fun buildVitalPolylines(
     minDeviation: Float,
 ): List<List<Vec2>> {
   if (samples.isEmpty() || widthInSeconds <= 0f) return emptyList()
-  val sortedValues = samples.map { it.value.toFloat() }.sorted()
+  val sortedValues = FloatArray(samples.size) { samples[it].value.toFloat() }
+  sortedValues.sort()
   val median = sortedValues[sortedValues.size / 2]
   val maxDeviation =
       max(max(sortedValues.last() - median, median - sortedValues.first()), minDeviation)
@@ -210,18 +274,42 @@ fun buildVitalPolylines(
   return polylines
 }
 
-/** The sample closest to [at], unless [at] falls in a gap or outside the samples. */
-fun nearestVitalValue(samples: List<VitalSample>, at: Instant): Double? {
-  val first = samples.firstOrNull() ?: return null
-  if (at.isBefore(first.time) || at.isAfter(samples.last().time)) return null
-  return samples
-      .minByOrNull { abs(Duration.between(it.time, at).seconds) }
-      ?.takeIf { abs(Duration.between(it.time, at).seconds) <= maxGapSeconds(samples) }
-      ?.value
+internal fun nearestVitalValue(
+    samples: List<VitalSample>,
+    at: Instant,
+    maxGapSec: Long,
+): Double? {
+  if (samples.isEmpty()) return null
+  if (at.isBefore(samples.first().time) || at.isAfter(samples.last().time)) return null
+  var low = 0
+  var high = samples.lastIndex
+  while (low < high) {
+    val mid = (low + high) ushr 1
+    if (samples[mid].time < at) low = mid + 1 else high = mid
+  }
+  val right = samples[low]
+  val rightDiff = abs(Duration.between(right.time, at).seconds)
+  val best =
+      if (low > 0) {
+        val left = samples[low - 1]
+        val leftDiff = abs(Duration.between(left.time, at).seconds)
+        if (leftDiff <= rightDiff) left to leftDiff else right to rightDiff
+      } else {
+        right to rightDiff
+      }
+  return if (best.second <= maxGapSec) best.first.value else null
 }
 
-private fun maxGapSeconds(samples: List<VitalSample>): Long {
-  val intervals = samples.zipWithNext { a, b -> Duration.between(a.time, b.time).seconds }.sorted()
-  val medianInterval = intervals.getOrElse(intervals.size / 2) { 0L }
-  return max(MAX_GAP.seconds, medianInterval * 3)
+/** The sample closest to [at], unless [at] falls in a gap or outside the samples. */
+fun nearestVitalValue(samples: List<VitalSample>, at: Instant): Double? =
+    nearestVitalValue(samples, at, maxGapSeconds(samples))
+
+internal fun maxGapSeconds(samples: List<VitalSample>): Long {
+  if (samples.size < 2) return MAX_GAP.seconds
+  val intervals = LongArray(samples.size - 1)
+  for (i in 0 until samples.lastIndex) {
+    intervals[i] = Duration.between(samples[i].time, samples[i + 1].time).seconds
+  }
+  intervals.sort()
+  return max(MAX_GAP.seconds, intervals[intervals.size / 2] * 3)
 }

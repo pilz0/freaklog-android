@@ -28,6 +28,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -40,18 +43,22 @@ fun TimeRelativeToNowText(
     style: TextStyle = MaterialTheme.typography.bodyMedium,
 ) {
   val now: MutableState<Instant> = remember(time) { mutableStateOf(Instant.now()) }
-  LaunchedEffect(time) {
-    while (true) {
-      val absMinutes = abs(Duration.between(time, now.value).toMinutes())
-      val delayMs =
-          when {
-            absMinutes < 60 -> 10_000L
-            absMinutes < 24 * 60 -> 60_000L
-            absMinutes < 30 * 24 * 60 -> 300_000L
-            else -> break
-          }
-      delay(delayMs)
-      now.value = Instant.now()
+  val lifecycleOwner = LocalLifecycleOwner.current
+  LaunchedEffect(time, lifecycleOwner) {
+    lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+      while (true) {
+        val current = Instant.now()
+        now.value = current
+        val absMinutes = abs(Duration.between(time, current).toMinutes())
+        val delayMs =
+            when {
+              absMinutes < 60 -> 10_000L
+              absMinutes < 24 * 60 -> 60_000L
+              absMinutes < 30 * 24 * 60 -> 300_000L
+              else -> break
+            }
+        delay(delayMs)
+      }
     }
   }
   val isInPast = time < now.value

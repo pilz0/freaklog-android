@@ -18,9 +18,11 @@
 
 package foo.pilz.freaklog.ui.tabs.journal.experience.timeline
 
+import androidx.compose.runtime.Immutable
 import foo.pilz.freaklog.data.room.experiences.entities.AdaptiveColor
 import java.time.Instant
 
+@Immutable
 data class DataForOneTimedNote(
     val time: Instant,
     val color: AdaptiveColor,

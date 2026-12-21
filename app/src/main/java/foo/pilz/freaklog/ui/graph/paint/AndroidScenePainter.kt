@@ -41,45 +41,59 @@ private class AndroidPaintState(graphStyle: GraphStyle, density: Density) {
   val ratingDotPx = with(density) { graphStyle.ratingDotRadius.toPx() }
   val markerStrokePx = with(density) { graphStyle.markerStrokeWidth.toPx() }
 
-  val solidStroke =
-      Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = strokeWidthPx
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-        pathEffect = CornerPathEffect(cornerRadiusPx)
+  val solidStroke by
+      lazy(LazyThreadSafetyMode.NONE) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          style = Paint.Style.STROKE
+          strokeWidth = strokeWidthPx
+          strokeCap = Paint.Cap.ROUND
+          strokeJoin = Paint.Join.ROUND
+          pathEffect = CornerPathEffect(cornerRadiusPx)
+        }
       }
-  val dottedStroke =
-      Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = strokeWidthPx
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-        pathEffect =
-            DashPathEffect(
-                floatArrayOf(
-                    strokeWidthPx * graphStyle.dashOnMultiplier,
-                    strokeWidthPx * graphStyle.dashOffMultiplier,
-                ),
-                0f,
-            )
+  val dottedStroke by
+      lazy(LazyThreadSafetyMode.NONE) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          style = Paint.Style.STROKE
+          strokeWidth = strokeWidthPx
+          strokeCap = Paint.Cap.ROUND
+          strokeJoin = Paint.Join.ROUND
+          pathEffect =
+              DashPathEffect(
+                  floatArrayOf(
+                      strokeWidthPx * graphStyle.dashOnMultiplier,
+                      strokeWidthPx * graphStyle.dashOffMultiplier,
+                  ),
+                  0f,
+              )
+        }
       }
-  val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-  val opaqueFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-  val markerPaint =
-      Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = markerStrokePx
-        strokeCap = Paint.Cap.ROUND
+  val fillPaint by
+      lazy(LazyThreadSafetyMode.NONE) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
       }
-  val strokeRoundRectPaint =
-      Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = strokeWidthPx
+  val opaqueFill by
+      lazy(LazyThreadSafetyMode.NONE) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
       }
-  val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-  val rectF = RectF()
-  val reusablePath = Path()
+  val markerPaint by
+      lazy(LazyThreadSafetyMode.NONE) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          style = Paint.Style.STROKE
+          strokeWidth = markerStrokePx
+          strokeCap = Paint.Cap.ROUND
+        }
+      }
+  val strokeRoundRectPaint by
+      lazy(LazyThreadSafetyMode.NONE) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+          style = Paint.Style.STROKE
+          strokeWidth = strokeWidthPx
+        }
+      }
+  val textPaint by lazy(LazyThreadSafetyMode.NONE) { Paint(Paint.ANTI_ALIAS_FLAG) }
+  val rectF by lazy(LazyThreadSafetyMode.NONE) { RectF() }
+  val reusablePath by lazy(LazyThreadSafetyMode.NONE) { Path() }
 }
 
 private fun Canvas.paintPrimitive(

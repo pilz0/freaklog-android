@@ -18,15 +18,16 @@ fun buildTimelineScene(
   for (group in groups) {
     val argb = (group.color ?: style.missingSubstanceColor).toArgb()
     for (segment in group.curve.segments) {
+      val strokeOps = segment.toStrokeOps()
       primitives +=
           GraphPrimitive.StrokePath(
-              ops = segment.toStrokeOps(),
+              ops = strokeOps,
               color = argb,
               role = if (segment.dotted) StrokeRole.Dotted else StrokeRole.Normal,
           )
       primitives +=
           GraphPrimitive.FillPath(
-              ops = segment.toFillOps(),
+              ops = segment.toFillOps(strokeOps),
               color = argb,
               alpha = style.shapeAlpha,
           )
@@ -43,7 +44,7 @@ fun buildTimelineScene(
 
 private fun CurveSegment.toStrokeOps(): List<PathOp> {
   if (points.isEmpty()) return emptyList()
-  val ops = mutableListOf<PathOp>()
+  val ops = ArrayList<PathOp>(points.size)
   ops += PathOp.MoveTo(Vec2(points.first().seconds, points.first().height))
   for (i in 1 until points.size) {
     ops += points[i].toPathOp()
@@ -51,9 +52,10 @@ private fun CurveSegment.toStrokeOps(): List<PathOp> {
   return ops
 }
 
-private fun CurveSegment.toFillOps(): List<PathOp> {
-  if (points.isEmpty()) return emptyList()
-  val ops = toStrokeOps().toMutableList()
+private fun CurveSegment.toFillOps(strokeOps: List<PathOp>): List<PathOp> {
+  if (strokeOps.isEmpty()) return emptyList()
+  val ops = ArrayList<PathOp>(strokeOps.size + 3)
+  ops.addAll(strokeOps)
   ops += PathOp.LineTo(Vec2(points.last().seconds, 0f))
   ops += PathOp.LineTo(Vec2(points.first().seconds, 0f))
   ops += PathOp.Close

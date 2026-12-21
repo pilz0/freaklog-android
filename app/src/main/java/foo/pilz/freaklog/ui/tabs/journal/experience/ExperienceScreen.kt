@@ -92,7 +92,9 @@ import androidx.health.connect.client.PermissionController
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import foo.pilz.freaklog.data.room.experiences.entities.TimedNote
 import foo.pilz.freaklog.data.substances.AdministrationRoute
 import foo.pilz.freaklog.ui.FULL_STOMACH_DISCLAIMER
@@ -131,8 +133,10 @@ import foo.pilz.freaklog.ui.theme.horizontalPadding
 import foo.pilz.freaklog.ui.utils.HapticType
 import foo.pilz.freaklog.ui.utils.getDateWithWeekdayText
 import foo.pilz.freaklog.ui.utils.rememberHaptic
+import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -154,35 +158,14 @@ fun ExperienceScreen(
     navigateBack: () -> Unit,
 ) {
   LaunchedEffect(Unit) { viewModel.runTeamsSkin() }
-  val ingestionsWithCompanions =
-      viewModel.ingestionsWithCompanionsFlow.collectAsStateWithLifecycle().value
   val experience = viewModel.experienceFlow.collectAsStateWithLifecycle().value
   val isFavorite = viewModel.isFavoriteFlow.collectAsStateWithLifecycle().value
   val isAiAssistantEnabled = viewModel.aiAssistantEnabledFlow.collectAsStateWithLifecycle().value
   val oneExperienceScreenModel =
-      OneExperienceScreenModel(
-          id = experience?.id ?: 0,
+      collectExperienceScreenModel(
+          viewModel = viewModel,
+          experience = experience,
           isFavorite = isFavorite,
-          title = experience?.title ?: "",
-          firstIngestionTime =
-              ingestionsWithCompanions.minOfOrNull { it.ingestion.time }
-                  ?: experience?.sortDate
-                  ?: Instant.now(),
-          notes = experience?.text ?: "",
-          locationName = experience?.location?.name ?: "",
-          isCurrentExperience =
-              viewModel.isCurrentExperienceFlow.collectAsStateWithLifecycle().value,
-          ingestionElements = viewModel.ingestionElementsFlow.collectAsStateWithLifecycle().value,
-          cumulativeDoses = viewModel.cumulativeDosesFlow.collectAsStateWithLifecycle().value,
-          interactions = viewModel.interactionsFlow.collectAsStateWithLifecycle().value,
-          interactionExplanations =
-              viewModel.interactionExplanationsFlow.collectAsStateWithLifecycle().value,
-          ratings = viewModel.ratingsFlow.collectAsStateWithLifecycle().value,
-          timedNotesSorted = viewModel.timedNotesSortedFlow.collectAsStateWithLifecycle().value,
-          consumersWithIngestions =
-              viewModel.consumersWithIngestionsFlow.collectAsStateWithLifecycle().value,
-          dataForEffectLines =
-              viewModel.dataForEffectTimelinesFlow.collectAsStateWithLifecycle().value,
       )
 
   var showAiChat by remember { mutableStateOf(false) }
@@ -229,6 +212,7 @@ fun ExperienceScreen(
           bloodPressureDisplay != BloodPressureDisplay.OFF &&
           isBloodPressureAvailable
   val isBloodPressureInSubstanceList = bloodPressureDisplay == BloodPressureDisplay.COMBINED
+  var skipNextResumeBpLoad by remember { mutableStateOf(true) }
   LaunchedEffect(isBloodPressureActive, timelineDisplayOption) {
     if (isBloodPressureActive && timelineDisplayOption is TimelineDisplayOption.Shown) {
       viewModel.loadBloodPressure(context) {
@@ -239,7 +223,9 @@ fun ExperienceScreen(
     }
   }
   LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-    if (isBloodPressureActive) {
+    if (skipNextResumeBpLoad) {
+      skipNextResumeBpLoad = false
+    } else if (isBloodPressureActive) {
       viewModel.loadBloodPressure(context)
     }
   }
@@ -1196,10 +1182,13 @@ private fun MyTimelineSection(
               vitalSeries = vitalSeries,
               modifier = Modifier.fillMaxWidth().height(200.dp),
           )
+          val ingestionElements = oneExperienceScreenModel.ingestionElements
           val hasOralIngestion =
-              oneExperienceScreenModel.ingestionElements.any {
-                it.ingestionWithCompanionAndCustomUnit.ingestion.administrationRoute ==
-                    AdministrationRoute.ORAL
+              remember(ingestionElements) {
+                ingestionElements.any {
+                  it.ingestionWithCompanionAndCustomUnit.ingestion.administrationRoute ==
+                      AdministrationRoute.ORAL
+                }
               }
           if (hasOralIngestion && !isOralDisclaimerHidden) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1227,12 +1216,15 @@ private fun AddIngestionFAB(
     oneExperienceScreenModel: OneExperienceScreenModel,
     addIngestion: () -> Unit,
 ) {
+  val ingestionElements = oneExperienceScreenModel.ingestionElements
   val wasAnyIngestionCreatedInLast4Hours =
-      oneExperienceScreenModel.ingestionElements
-          .mapNotNull { it.ingestionWithCompanionAndCustomUnit.ingestion.creationDate }
-          .any {
-            it > Instant.now().minus(4, ChronoUnit.HOURS)
-          }
+      remember(ingestionElements) {
+        val cutoff = Instant.now().minus(4, ChronoUnit.HOURS)
+        ingestionElements.any {
+          val createdAt = it.ingestionWithCompanionAndCustomUnit.ingestion.creationDate
+          createdAt != null && createdAt > cutoff
+        }
+      }
   val performHaptic = rememberHaptic()
   if (oneExperienceScreenModel.isCurrentExperience || wasAnyIngestionCreatedInLast4Hours) {
     ExtendedFloatingActionButton(
@@ -1538,28 +1530,46 @@ private fun ExperienceAddMenuButton(
 }
 
 @Composable
-private fun LastIngestionRelativeToNowText(lastIngestionTime: Instant) {
-  val now: MutableState<Instant> = remember { mutableStateOf(Instant.now()) }
-  LaunchedEffect(key1 = "updateTime") {
-    while (true) {
-      delay(10000L) // update every 10 seconds
-      now.value = Instant.now()
+private fun rememberAdaptiveNow(referenceTime: Instant): Instant {
+  val now: MutableState<Instant> = remember(referenceTime) { mutableStateOf(Instant.now()) }
+  val lifecycleOwner = LocalLifecycleOwner.current
+  LaunchedEffect(referenceTime, lifecycleOwner) {
+    lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+      while (true) {
+        val current = Instant.now()
+        now.value = current
+        val absMinutes = abs(Duration.between(referenceTime, current).toMinutes())
+        val delayMs =
+            when {
+              absMinutes < 60 -> 10_000L
+              absMinutes < 24 * 60 -> 60_000L
+              absMinutes < 30 * 24 * 60 -> 300_000L
+              else -> break
+            }
+        delay(delayMs)
+      }
     }
   }
-  val isInPast = lastIngestionTime < now.value
+  return now.value
+}
+
+@Composable
+private fun LastIngestionRelativeToNowText(lastIngestionTime: Instant) {
+  val now = rememberAdaptiveNow(lastIngestionTime)
+  val isInPast = lastIngestionTime < now
   val relativeTime =
       if (isInPast) {
         "Last ingestion was " +
             getDurationText(
                 fromInstant = lastIngestionTime,
-                toInstant = now.value,
+                toInstant = now,
             ) +
             " ago"
       } else {
         "Last ingestion in " +
             getDurationText(
                 fromInstant = lastIngestionTime,
-                toInstant = now.value,
+                toInstant = now,
             )
       }
   Text(
@@ -1584,12 +1594,41 @@ private fun partitionBloodPressureReadings(
         afterEachIngestion = List(ingestionElements.size) { emptyList() },
     )
   }
-  val firstTime = ingestionElements.minOf { it.ingestionWithCompanionAndCustomUnit.ingestion.time }
+  val ingestionTimes = ingestionElements.map {
+    it.ingestionWithCompanionAndCustomUnit.ingestion.time
+  }
+  val ingestionsSorted = ingestionTimes.zipWithNext().all { (a, b) -> a <= b }
+  val readingsSorted = readings.zipWithNext().all { (a, b) -> a.time <= b.time }
+  if (ingestionsSorted && readingsSorted) {
+    val before = mutableListOf<BloodPressureReading>()
+    val afterByIndex = MutableList<MutableList<BloodPressureReading>?>(ingestionTimes.size) { null }
+    val firstTime = ingestionTimes.first()
+    var i = 0
+    for (reading in readings) {
+      val t = reading.time
+      if (t < firstTime) {
+        before.add(reading)
+      } else {
+        while (i + 1 < ingestionTimes.size && ingestionTimes[i + 1] <= t) {
+          i++
+        }
+        val bucket =
+            afterByIndex[i]
+                ?: mutableListOf<BloodPressureReading>().also {
+                  afterByIndex[i] = it
+                }
+        bucket.add(reading)
+      }
+    }
+    return PartitionedBloodPressureReadings(
+        beforeFirstIngestion = before,
+        afterEachIngestion = afterByIndex.map { it ?: emptyList() },
+    )
+  }
+  val firstTime = ingestionTimes.min()
   val before = readings.filter { it.time < firstTime }
-  val afterByIndex = ingestionElements.mapIndexed { index, element ->
-    val start = element.ingestionWithCompanionAndCustomUnit.ingestion.time
-    val next =
-        ingestionElements.getOrNull(index + 1)?.ingestionWithCompanionAndCustomUnit?.ingestion?.time
+  val afterByIndex = ingestionTimes.mapIndexed { index, start ->
+    val next = ingestionTimes.getOrNull(index + 1)
     readings.filter { it.time >= start && (next == null || it.time < next) }
   }
   return PartitionedBloodPressureReadings(before, afterByIndex)
@@ -1597,32 +1636,61 @@ private fun partitionBloodPressureReadings(
 
 @Composable
 private fun NowRelativeToStartTimeText(startTime: Instant) {
-  val now: MutableState<Instant> = remember { mutableStateOf(Instant.now()) }
-  LaunchedEffect(key1 = "updateTime") {
-    while (true) {
-      delay(10000L) // update every 10 seconds
-      now.value = Instant.now()
-    }
-  }
-  val isStartInPast = startTime < now.value
+  val now = rememberAdaptiveNow(startTime)
+  val isStartInPast = startTime < now
   val relativeTime =
       if (isStartInPast) {
         "Now " +
             getDurationText(
                 fromInstant = startTime,
-                toInstant = now.value,
+                toInstant = now,
             ) +
             " in (since start)"
       } else {
         "Start is in " +
             getDurationText(
                 fromInstant = startTime,
-                toInstant = now.value,
+                toInstant = now,
             )
       }
   Text(
       text = relativeTime,
       style = MaterialTheme.typography.titleSmall,
       modifier = Modifier.padding(vertical = 5.dp, horizontal = horizontalPadding),
+  )
+}
+
+@Composable
+private fun collectExperienceScreenModel(
+    viewModel: ExperienceViewModel,
+    experience: foo.pilz.freaklog.data.room.experiences.entities.Experience?,
+    isFavorite: Boolean,
+): OneExperienceScreenModel {
+  val ingestionsWithCompanions =
+      viewModel.ingestionsWithCompanionsFlow.collectAsStateWithLifecycle().value
+  val firstIngestionTime =
+      remember(ingestionsWithCompanions, experience?.sortDate) {
+        ingestionsWithCompanions.minOfOrNull { it.ingestion.time }
+            ?: experience?.sortDate
+            ?: Instant.now()
+      }
+  return OneExperienceScreenModel(
+      id = experience?.id ?: 0,
+      isFavorite = isFavorite,
+      title = experience?.title ?: "",
+      firstIngestionTime = firstIngestionTime,
+      notes = experience?.text ?: "",
+      locationName = experience?.location?.name ?: "",
+      isCurrentExperience = viewModel.isCurrentExperienceFlow.collectAsStateWithLifecycle().value,
+      ingestionElements = viewModel.ingestionElementsFlow.collectAsStateWithLifecycle().value,
+      cumulativeDoses = viewModel.cumulativeDosesFlow.collectAsStateWithLifecycle().value,
+      interactions = viewModel.interactionsFlow.collectAsStateWithLifecycle().value,
+      interactionExplanations =
+          viewModel.interactionExplanationsFlow.collectAsStateWithLifecycle().value,
+      ratings = viewModel.ratingsFlow.collectAsStateWithLifecycle().value,
+      timedNotesSorted = viewModel.timedNotesSortedFlow.collectAsStateWithLifecycle().value,
+      consumersWithIngestions =
+          viewModel.consumersWithIngestionsFlow.collectAsStateWithLifecycle().value,
+      dataForEffectLines = viewModel.dataForEffectTimelinesFlow.collectAsStateWithLifecycle().value,
   )
 }

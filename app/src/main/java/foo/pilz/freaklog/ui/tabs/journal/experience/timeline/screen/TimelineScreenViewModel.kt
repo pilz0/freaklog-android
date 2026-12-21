@@ -47,7 +47,6 @@ import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.HeartRateHealthConn
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.SleepHealthConnect
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.VITALS_REFRESH_INTERVAL
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.VitalsHealthConnect
-import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.isOngoingAt
 import foo.pilz.freaklog.ui.tabs.settings.combinations.BloodPressureDisplay
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import foo.pilz.freaklog.ui.utils.isHealthConnectAvailable
@@ -62,11 +61,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 
 @HiltViewModel
@@ -93,35 +94,53 @@ constructor(
   val consumerName = timelineRoute.consumerName
 
   private val ingestionsWithCompanionsFlow =
-      experienceRepo.getIngestionsWithCompanionsFlow(experienceID).map { ingestions ->
-        ingestions.filter {
-          if (consumerName == YOU) {
-            it.ingestion.consumerName == null
-          } else {
-            it.ingestion.consumerName == consumerName
+      experienceRepo
+          .getIngestionsWithCompanionsFlow(experienceID)
+          .map { ingestions ->
+            ingestions.filter {
+              if (consumerName == YOU) {
+                it.ingestion.consumerName == null
+              } else {
+                it.ingestion.consumerName == consumerName
+              }
+            }
           }
-        }
-      }
+          .flowOn(Dispatchers.Default)
+          .shareIn(
+              scope = viewModelScope,
+              started = SharingStarted.WhileSubscribed(5000),
+              replay = 1,
+          )
 
   private val ratingsFlow = experienceRepo.getRatingsFlow(experienceID)
 
   private val timedNotesFlow = experienceRepo.getTimedNotesFlowSorted(experienceID)
 
-  private val currentTimeFlow: Flow<Instant> = flow {
-    while (true) {
-      emit(Instant.now())
-      delay(timeMillis = 1000 * 10)
-    }
-  }
-
+  @OptIn(ExperimentalCoroutinesApi::class)
   private val isCurrentExperienceFlow =
-      ingestionsWithCompanionsFlow.combine(currentTimeFlow) { ingestionsWithCompanions, currentTime
-        ->
-        val ingestionTimes = ingestionsWithCompanions.map { it.ingestion.time }
-        val lastIngestionTime = ingestionTimes.maxOrNull() ?: return@combine false
-        val limitAgo = currentTime.minus(HOUR_LIMIT_TO_SEPARATE_INGESTIONS, ChronoUnit.HOURS)
-        return@combine limitAgo < lastIngestionTime
-      }
+      ingestionsWithCompanionsFlow
+          .map { list -> list.maxOfOrNull { it.ingestion.time } }
+          .distinctUntilChanged()
+          .flatMapLatest { lastIngestionTime ->
+            flow {
+              if (lastIngestionTime == null) {
+                emit(false)
+                return@flow
+              }
+              val expiry =
+                  lastIngestionTime.plus(HOUR_LIMIT_TO_SEPARATE_INGESTIONS, ChronoUnit.HOURS)
+              val remainingMs = java.time.Duration.between(Instant.now(), expiry).toMillis()
+              if (remainingMs <= 0L) {
+                emit(false)
+              } else {
+                emit(true)
+                delay(remainingMs)
+                emit(false)
+              }
+            }
+          }
+          .flowOn(Dispatchers.Default)
+          .distinctUntilChanged()
 
   val timeDisplayOptionFlow =
       userPreferences.savedTimeDisplayOptionFlow
@@ -288,22 +307,27 @@ constructor(
       read: suspend (start: Instant, end: Instant) -> List<T>,
   ) =
       combine(timelineDisplayOptionFlow, enabledFlow) { option, isEnabled ->
-            (option as? TimelineDisplayOption.Shown)?.allTimelinesModel?.takeIf { isEnabled }
+            (option as? TimelineDisplayOption.Shown)
+                ?.allTimelinesModel
+                ?.takeIf { isEnabled }
+                ?.let {
+                  it.startTime to it.widthInSeconds
+                }
           }
-          .flatMapLatest { model ->
+          .distinctUntilChanged()
+          .flatMapLatest { window ->
             flow {
-              if (model == null || consumerName != YOU || !isAvailable()) {
+              if (window == null || consumerName != YOU || !isAvailable()) {
                 emit(emptyList())
                 return@flow
               }
+              val (startTime, widthInSeconds) = window
+              val endTime = startTime.plusSeconds(widthInSeconds.toLong())
               while (true) {
                 val values =
                     try {
                       if (isPermissionGranted()) {
-                        read(
-                            model.startTime,
-                            model.startTime.plusSeconds(model.widthInSeconds.toLong()),
-                        )
+                        read(startTime, endTime)
                       } else {
                         emptyList()
                       }
@@ -313,11 +337,12 @@ constructor(
                       emptyList()
                     }
                 emit(values)
-                if (!model.isOngoingAt(Instant.now())) break
+                if (!endTime.isAfter(Instant.now())) break
                 delay(VITALS_REFRESH_INTERVAL.toMillis())
               }
             }
           }
+          .flowOn(Dispatchers.IO)
           .stateInVm(viewModelScope, emptyList<T>())
 
   val heartRateSamplesFlow =

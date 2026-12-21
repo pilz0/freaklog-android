@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.SpanStyle
@@ -91,28 +92,39 @@ fun IngestionRow(
           horizontalArrangement = Arrangement.SpaceBetween,
           modifier = Modifier.fillMaxWidth(),
       ) {
-        val text = buildAnnotatedString {
-          append(ingestionWithCompanionAndCustomUnit.doseDescription)
-          withStyle(style = SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
-            if (customUnit == null) {
-              append(" " + ingestion.administrationRoute.displayText.lowercase())
-            } else {
-              ingestionWithCompanionAndCustomUnit.customUnitDose?.calculatedDoseDescription?.let {
-                append(" = $it ${ingestion.administrationRoute.displayText.lowercase()}")
-              }
-                  ?: run {
-                    append(
-                        " = unknown dose ${ingestion.administrationRoute.displayText.lowercase()}"
-                    )
+        val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
+        val doseDescription = ingestionWithCompanionAndCustomUnit.doseDescription
+        val calculatedDoseDescription =
+            ingestionWithCompanionAndCustomUnit.customUnitDose?.calculatedDoseDescription
+        val hasCustomUnit = customUnit != null
+        val route = ingestion.administrationRoute
+        val site = ingestion.administrationSite
+        val text =
+            remember(
+                doseDescription,
+                hasCustomUnit,
+                calculatedDoseDescription,
+                route,
+                site,
+                secondaryColor,
+            ) {
+              buildAnnotatedString {
+                append(doseDescription)
+                withStyle(style = SpanStyle(color = secondaryColor)) {
+                  val routeText = route.displayText.lowercase()
+                  if (!hasCustomUnit) {
+                    append(" $routeText")
+                  } else if (calculatedDoseDescription != null) {
+                    append(" = $calculatedDoseDescription $routeText")
+                  } else {
+                    append(" = unknown dose $routeText")
                   }
+                  if (site != null) {
+                    append(" ($site)")
+                  }
+                }
+              }
             }
-            if (ingestion.administrationSite != null) {
-              append(" (" + ingestion.administrationSite + ")")
-            } else {
-              append("")
-            }
-          }
-        }
         Text(text = text, style = MaterialTheme.typography.titleSmall)
         val numDots = ingestionElement.numDots
         if (numDots != null && !areDosageDotsHidden) {

@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.SpanStyle
@@ -41,6 +42,7 @@ fun CumulativeDoseRow(
     areDosageDotsHidden: Boolean,
     modifier: Modifier,
 ) {
+  val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
   Column(
       modifier = modifier,
   ) {
@@ -54,12 +56,17 @@ fun CumulativeDoseRow(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
       ) {
-        val text = buildAnnotatedString {
-          append(cumulativeRouteAndDose.doseDescription)
-          withStyle(style = SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
-            append(" " + cumulativeRouteAndDose.route.displayText.lowercase())
-          }
-        }
+        val doseDescription = cumulativeRouteAndDose.doseDescription
+        val route = cumulativeRouteAndDose.route
+        val text =
+            remember(doseDescription, route, secondaryColor) {
+              buildAnnotatedString {
+                append(doseDescription)
+                withStyle(style = SpanStyle(color = secondaryColor)) {
+                  append(" " + route.displayText.lowercase())
+                }
+              }
+            }
         Text(text = text, style = MaterialTheme.typography.titleSmall)
         val numDots = cumulativeRouteAndDose.numDots
         if (numDots != null && !areDosageDotsHidden) {

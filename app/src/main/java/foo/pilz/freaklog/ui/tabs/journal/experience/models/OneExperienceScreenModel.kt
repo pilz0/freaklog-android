@@ -18,12 +18,14 @@
 
 package foo.pilz.freaklog.ui.tabs.journal.experience.models
 
+import androidx.compose.runtime.Immutable
 import foo.pilz.freaklog.data.room.experiences.entities.ShulginRating
 import foo.pilz.freaklog.data.room.experiences.entities.TimedNote
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.interactions.Interaction
 import foo.pilz.freaklog.ui.tabs.journal.experience.components.DataForOneEffectLine
 import java.time.Instant
 
+@Immutable
 data class OneExperienceScreenModel(
     val id: Int,
     val isFavorite: Boolean,

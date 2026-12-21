@@ -1,6 +1,5 @@
 package foo.pilz.freaklog.ui.graph.scene.builders
 
-import foo.pilz.freaklog.ui.utils.getStringOfPattern
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -8,6 +7,8 @@ import java.time.temporal.ChronoUnit
 import kotlin.math.roundToLong
 import kotlin.time.DurationUnit
 import kotlin.time.toDuration
+
+private val HOUR_LABELS = Array(24) { hour -> if (hour < 10) "0$hour" else hour.toString() }
 
 data class AxisLabel(val xFraction: Float, val label: String)
 
@@ -23,15 +24,20 @@ fun buildAxisLabels(
   val minWidthPerHour = 80.0
   var stepSize = (minWidthPerHour / widthPerHour).roundToLong()
   if (stepSize == 0L) stepSize = 1
+  val zone = ZoneId.systemDefault()
   val dates =
       instantsBetween(
           startTime = startTime,
           endTime = startTime.plusSeconds(widthInSeconds.toLong()),
           stepSizeInHours = stepSize,
+          zone = zone,
       )
   return dates.map {
     val distanceInSec = Duration.between(startTime, it).seconds
-    AxisLabel(xFraction = distanceInSec / widthInSeconds, label = it.getStringOfPattern("HH"))
+    AxisLabel(
+        xFraction = distanceInSec / widthInSeconds,
+        label = HOUR_LABELS[it.atZone(zone).hour],
+    )
   }
 }
 
@@ -39,8 +45,9 @@ internal fun instantsBetween(
     startTime: Instant,
     endTime: Instant,
     stepSizeInHours: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
 ): List<Instant> {
-  val firstDate = startTime.nearestFullHourInTheFuture()
+  val firstDate = startTime.nearestFullHourInTheFuture(zone)
   val result = mutableListOf<Instant>()
   var checkTime = firstDate
   while (checkTime.isBefore(endTime)) {
@@ -50,9 +57,9 @@ internal fun instantsBetween(
   return result
 }
 
-private fun Instant.nearestFullHourInTheFuture(): Instant {
+private fun Instant.nearestFullHourInTheFuture(zone: ZoneId): Instant {
   val oneHourInFuture = this.plus(1, ChronoUnit.HOURS)
-  val dateTime = oneHourInFuture.atZone(ZoneId.systemDefault())
+  val dateTime = oneHourInFuture.atZone(zone)
   val seconds = dateTime.second
   val minutes = dateTime.minute
   val newDateTime = dateTime.minusMinutes(minutes.toLong()).minusSeconds(seconds.toLong())

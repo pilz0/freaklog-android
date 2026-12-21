@@ -1,7 +1,10 @@
 package foo.pilz.freaklog.ui.graph.scene
 
-data class Vec2(val x: Float, val y: Float)
+import androidx.compose.runtime.Immutable
 
+@Immutable data class Vec2(val x: Float, val y: Float)
+
+@Immutable
 sealed interface PathOp {
   data class MoveTo(val to: Vec2) : PathOp
 
@@ -45,6 +48,7 @@ enum class TextAnchor {
   End,
 }
 
+@Immutable
 sealed interface GraphPrimitive {
   data class StrokePath(val ops: List<PathOp>, val color: Int, val role: StrokeRole) :
       GraphPrimitive
@@ -78,6 +82,7 @@ sealed interface GraphPrimitive {
       GraphPrimitive
 }
 
+@Immutable
 data class GraphScene(
     val primitives: List<GraphPrimitive>,
     val widthInSeconds: Float,

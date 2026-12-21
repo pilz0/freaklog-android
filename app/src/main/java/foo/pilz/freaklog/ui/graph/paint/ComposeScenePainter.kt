@@ -65,29 +65,41 @@ private class SceneCompileContext(
 ) {
   val strokeWidthPx = with(density) { style.strokeWidth.toPx() }
   val cornerRadiusPx = with(density) { style.cornerRadius.toPx() }
-  val normalStroke =
-      Stroke(
-          width = strokeWidthPx,
-          cap = StrokeCap.Round,
-          pathEffect = PathEffect.cornerPathEffect(cornerRadiusPx),
-      )
-  val dottedStroke =
-      Stroke(
-          width = strokeWidthPx,
-          cap = StrokeCap.Round,
-          pathEffect =
-              PathEffect.dashPathEffect(
-                  floatArrayOf(
-                      strokeWidthPx * style.dashOnMultiplier,
-                      strokeWidthPx * style.dashOffMultiplier,
-                  )
-              ),
-      )
-  val roundRectStroke = Stroke(width = strokeWidthPx)
+  val normalStroke by
+      lazy(LazyThreadSafetyMode.NONE) {
+        Stroke(
+            width = strokeWidthPx,
+            cap = StrokeCap.Round,
+            pathEffect = PathEffect.cornerPathEffect(cornerRadiusPx),
+        )
+      }
+  val dottedStroke by
+      lazy(LazyThreadSafetyMode.NONE) {
+        Stroke(
+            width = strokeWidthPx,
+            cap = StrokeCap.Round,
+            pathEffect =
+                PathEffect.dashPathEffect(
+                    floatArrayOf(
+                        strokeWidthPx * style.dashOnMultiplier,
+                        strokeWidthPx * style.dashOffMultiplier,
+                    )
+                ),
+        )
+      }
+  val roundRectStroke by lazy(LazyThreadSafetyMode.NONE) { Stroke(width = strokeWidthPx) }
   val bandHeight = with(density) { style.timeRangeBandHeight.toPx() }
   val markerStrokeWidth = with(density) { style.markerStrokeWidth.toPx() }
   val ingestionDotRadius = with(density) { style.dotRadius.toPx() }
   val ratingDotRadius = with(density) { style.ratingDotRadius.toPx() }
+  private val textStyleCache = HashMap<Long, TextStyle>()
+
+  fun textStyleFor(role: TextRole, colorArgb: Int): TextStyle {
+    val key = (role.ordinal.toLong() shl 32) or (colorArgb.toLong() and 0xFFFF_FFFFL)
+    return textStyleCache.getOrPut(key) {
+      TextStyle(color = Color(colorArgb), fontSize = textSizeFor(role, style))
+    }
+  }
 }
 
 internal fun compileComposeScene(
@@ -187,11 +199,7 @@ private fun compileTextPrimitive(
     primitive: GraphPrimitive.Text,
     ctx: SceneCompileContext,
 ): CompiledPrimitive.Text {
-  val textStyle =
-      TextStyle(
-          color = Color(primitive.color),
-          fontSize = textSizeFor(primitive.role, ctx.style),
-      )
+  val textStyle = ctx.textStyleFor(primitive.role, primitive.color)
   val measured = ctx.textMeasurer.measure(primitive.text, style = textStyle)
   val anchorOffset =
       when (primitive.anchor) {
@@ -265,27 +273,32 @@ fun DrawScope.paintScene(
 }
 
 private class ComposePaintState(scope: DrawScope, style: GraphStyle) {
-  val reusablePath = Path()
+  val reusablePath by lazy(LazyThreadSafetyMode.NONE) { Path() }
   private val strokeWidthPx = with(scope) { style.strokeWidth.toPx() }
-  val normalStroke =
-      Stroke(
-          width = strokeWidthPx,
-          cap = StrokeCap.Round,
-          pathEffect = PathEffect.cornerPathEffect(with(scope) { style.cornerRadius.toPx() }),
-      )
-  val dottedStroke =
-      Stroke(
-          width = strokeWidthPx,
-          cap = StrokeCap.Round,
-          pathEffect =
-              PathEffect.dashPathEffect(
-                  floatArrayOf(
-                      strokeWidthPx * style.dashOnMultiplier,
-                      strokeWidthPx * style.dashOffMultiplier,
-                  )
-              ),
-      )
-  val roundRectStroke = Stroke(width = strokeWidthPx)
+  private val cornerRadiusPx = with(scope) { style.cornerRadius.toPx() }
+  val normalStroke by
+      lazy(LazyThreadSafetyMode.NONE) {
+        Stroke(
+            width = strokeWidthPx,
+            cap = StrokeCap.Round,
+            pathEffect = PathEffect.cornerPathEffect(cornerRadiusPx),
+        )
+      }
+  val dottedStroke by
+      lazy(LazyThreadSafetyMode.NONE) {
+        Stroke(
+            width = strokeWidthPx,
+            cap = StrokeCap.Round,
+            pathEffect =
+                PathEffect.dashPathEffect(
+                    floatArrayOf(
+                        strokeWidthPx * style.dashOnMultiplier,
+                        strokeWidthPx * style.dashOffMultiplier,
+                    )
+                ),
+        )
+      }
+  val roundRectStroke by lazy(LazyThreadSafetyMode.NONE) { Stroke(width = strokeWidthPx) }
   val bandHeight = with(scope) { style.timeRangeBandHeight.toPx() }
   val markerStrokeWidth = with(scope) { style.markerStrokeWidth.toPx() }
 }
@@ -426,7 +439,7 @@ private fun DrawScope.dotRadiusFor(role: DotRole, style: GraphStyle): Float =
       DotRole.Rating -> style.ratingDotRadius.toPx()
     }
 
-private fun textSizeFor(role: TextRole, style: GraphStyle): TextUnit =
+internal fun textSizeFor(role: TextRole, style: GraphStyle): TextUnit =
     when (role) {
       TextRole.AxisHour,
       TextRole.AxisLabel -> style.axisLabelSize

@@ -44,6 +44,7 @@ private const val TAIL_EPSILON = 0.05
 fun RoaDuration.toIngestionCurve(
     weightedLine: WeightedLine,
     graphStart: Instant,
+    parameterCache: MutableMap<Double, BatemanParameters?>? = null,
 ): IngestionCurve? {
   val ingestionStartSec = Duration.between(graphStart, weightedLine.startTime).seconds.toFloat()
   val ingestionEndSec =
@@ -58,7 +59,12 @@ fun RoaDuration.toIngestionCurve(
       return null
 
   val w = weightedLine.horizontalWeight.coerceIn(0f, 1f).toDouble()
-  val params = resolveParameters(w) ?: return null
+  val params =
+      if (parameterCache != null) {
+        parameterCache.getOrPut(w) { resolveParameters(w) }
+      } else {
+        resolveParameters(w)
+      } ?: return null
 
   val totalSec = total?.interpolatedSec(w)
   val maxLength = totalSec?.let { (it * 1.2).toFloat() } ?: ((params.targetTotal * 1.5).toFloat())
@@ -76,7 +82,7 @@ fun RoaDuration.toIngestionCurve(
   )
 }
 
-private data class BatemanParameters(
+data class BatemanParameters(
     val ka: Double,
     val ke: Double,
     val targetTotal: Double,
