@@ -11,10 +11,12 @@ import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -74,6 +76,24 @@ class BiometricAuthManagerTest {
 
     val pausedAtMs = SystemClock.elapsedRealtime()
     assertTrue(pausedAtMs > 0L)
+  }
+
+  @Test
+  fun `lockState starts loading until preferences emit then transitions to locked or unlocked`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val pendingLockEnabled = MutableSharedFlow<Boolean>(replay = 0, extraBufferCapacity = 1)
+    val prefs = mockk<UserPreferences>()
+    every { prefs.isLockEnabledFlow } returns pendingLockEnabled
+    every { prefs.lockTimeOptionFlow } returns lockOptionFlow
+    val manager = BiometricAuthManager(context, prefs, scope)
+
+    assertEquals(LockScreenState.LOADING, manager.lockState.value)
+
+    assertTrue(pendingLockEnabled.tryEmit(true))
+    assertEquals(LockScreenState.LOCKED, manager.lockState.value)
+
+    assertTrue(pendingLockEnabled.tryEmit(false))
+    assertEquals(LockScreenState.UNLOCKED, manager.lockState.value)
   }
 
   @Test

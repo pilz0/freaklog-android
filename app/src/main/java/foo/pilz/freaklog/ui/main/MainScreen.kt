@@ -32,6 +32,7 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -39,6 +40,7 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
@@ -81,7 +83,6 @@ fun MainScreen(
 ) {
   if (viewModel.isAcceptedFlow.collectAsStateWithLifecycle().value) {
     val navController = rememberNavController()
-    val navBackStackEntry by navController.currentBackStackEntryAsState()
     val isHapticEnabled = viewModel.isHapticFeedbackEnabledFlow.collectAsStateWithLifecycle().value
 
     // Handle navigation to Add Ingestion when triggered from widget
@@ -125,10 +126,15 @@ fun MainScreen(
     val hideSafer = viewModel.activateSaferFlow.collectAsStateWithLifecycle().value
     val hideStats = viewModel.isStatsHiddenFlow.collectAsStateWithLifecycle().value
     val hideDrugs = viewModel.isDrugsHiddenFlow.collectAsStateWithLifecycle().value
+    val routes =
+        remember(hideSafer, hideStats, hideDrugs) {
+          topLevelRoutes(hideSafer, hideStats, hideDrugs)
+        }
 
     HapticFeedbackProvider(isEnabled = isHapticEnabled) {
       // The disguise skins are drawn over the whole app, so everything shares one Box.
       Box(modifier = Modifier.fillMaxSize()) {
+        val navBackStackEntry by navController.currentBackStackEntryAsState()
         val performHaptic = rememberHaptic()
 
         val adaptiveLayout =
@@ -144,7 +150,7 @@ fun MainScreen(
                 else adaptiveLayout,
             navigationSuiteItems = {
               val currentDestination = navBackStackEntry?.destination
-              topLevelRoutes(hideSafer, hideStats, hideDrugs).forEach { topLevelRoute ->
+              routes.forEach { topLevelRoute ->
                 val selected =
                     currentDestination?.hierarchy?.any {
                       it.hasRoute(topLevelRoute.route::class)
@@ -212,36 +218,41 @@ fun MainScreen(
             settingsGraph(navController)
           }
         }
-        val skinHostViewModel: UltraFunSkinHostViewModel = hiltViewModel()
-        val skinController = skinHostViewModel.controller
-        when (val skin = skinController.state.collectAsStateWithLifecycle().value) {
-          is TeamsSkinPayload ->
-              TeamsChatSkin(
-                  ingestions = skin.ingestions,
-                  timelineModel = skin.timelineModel,
-                  timeDisplayOption = skin.timeDisplayOption,
-                  contactName = skin.contactName,
-                  onDismiss = skinController::dismiss,
-              )
-          is ExcelSkinPayload ->
-              ExcelStatsSkin(
-                  statItems = skin.statItems,
-                  fileName = skin.fileName,
-                  onDismiss = skinController::dismiss,
-              )
-          is OutlookSkinPayload ->
-              OutlookInboxSkin(
-                  rows = skin.rows,
-                  onOpenExperience = { experienceId ->
-                    skinController.dismiss()
-                    navController.navigate(ExperienceRoute(experienceId))
-                  },
-                  onDismiss = skinController::dismiss,
-              )
-        }
+        UltraFunSkinOverlay(navController = navController)
       }
     }
   } else {
     AcceptConditionsScreen(onTapAccept = viewModel::accept)
+  }
+}
+
+@Composable
+private fun UltraFunSkinOverlay(navController: NavHostController) {
+  val skinHostViewModel: UltraFunSkinHostViewModel = hiltViewModel()
+  val skinController = skinHostViewModel.controller
+  when (val skin = skinController.state.collectAsStateWithLifecycle().value) {
+    is TeamsSkinPayload ->
+        TeamsChatSkin(
+            ingestions = skin.ingestions,
+            timelineModel = skin.timelineModel,
+            timeDisplayOption = skin.timeDisplayOption,
+            contactName = skin.contactName,
+            onDismiss = skinController::dismiss,
+        )
+    is ExcelSkinPayload ->
+        ExcelStatsSkin(
+            statItems = skin.statItems,
+            fileName = skin.fileName,
+            onDismiss = skinController::dismiss,
+        )
+    is OutlookSkinPayload ->
+        OutlookInboxSkin(
+            rows = skin.rows,
+            onOpenExperience = { experienceId ->
+              skinController.dismiss()
+              navController.navigate(ExperienceRoute(experienceId))
+            },
+            onDismiss = skinController::dismiss,
+        )
   }
 }

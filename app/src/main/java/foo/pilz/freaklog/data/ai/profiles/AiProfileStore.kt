@@ -9,9 +9,12 @@ import foo.pilz.freaklog.data.ai.provider.AiApiStandard
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
@@ -42,16 +45,36 @@ constructor(
     fun newId(): String = UUID.randomUUID().toString()
   }
 
-  val profilesFlow: Flow<List<AiProfile>> = dataStore.data.map { decode(it[PROFILES]) }
+  val profilesFlow: Flow<List<AiProfile>> =
+      dataStore.data.map { it[PROFILES] }.distinctUntilChanged().map { decode(it) }
 
   /** The selected profile's id, falling back to the first profile. */
-  val activeProfileIdFlow: Flow<String?> = dataStore.data.map { activeId(it) }
+  val activeProfileIdFlow: Flow<String?> =
+      dataStore.data
+          .map { it[PROFILES] to it[ACTIVE_PROFILE_ID] }
+          .distinctUntilChanged()
+          .map { (raw, explicit) ->
+            val list = decode(raw)
+            explicit?.takeIf { id -> list.any { it.id == id } } ?: list.firstOrNull()?.id
+          }
+          .distinctUntilChanged()
 
   /** Ids of profiles that have a saved API key. */
   val profilesWithKeyFlow: Flow<Set<String>> =
-      dataStore.data.map { prefs ->
-        decode(prefs[PROFILES]).filter { prefs[keyPref(it.id)] != null }.map { it.id }.toSet()
-      }
+      dataStore.data
+          .map { prefs ->
+            val raw = prefs[PROFILES]
+            val keyPresence =
+                prefs.asMap().keys.mapNotNullTo(HashSet()) { key ->
+                  key.name.takeIf { it.startsWith("ai_profile_key_") }
+                }
+            raw to keyPresence
+          }
+          .distinctUntilChanged()
+          .map { (raw, keyNames) ->
+            decode(raw).filter { "ai_profile_key_${it.id}" in keyNames }.map { it.id }.toSet()
+          }
+          .distinctUntilChanged()
 
   suspend fun activeProfile(): AiProfile? {
     val prefs = dataStore.data.first()
@@ -62,8 +85,10 @@ constructor(
   suspend fun profile(id: String): AiProfile? = profilesFlow.first().firstOrNull { it.id == id }
 
   /** The decrypted API key, or "" when none is saved or it can no longer be decrypted. */
-  suspend fun apiKey(id: String): String =
-      dataStore.data.first()[keyPref(id)]?.let { cipher.decrypt(it) }.orEmpty()
+  suspend fun apiKey(id: String): String {
+    val sealed = dataStore.data.first()[keyPref(id)] ?: return ""
+    return withContext(Dispatchers.IO) { cipher.decrypt(sealed).orEmpty() }
+  }
 
   /**
    * Inserts or replaces [profile]. [apiKey] null keeps the saved key; blank removes it. The first

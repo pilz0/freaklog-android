@@ -9,6 +9,8 @@ object TimelineNotificationChannel {
   const val NOTIFICATION_ID = 9001
 
   fun create(context: Context) {
+    val manager = context.getSystemService(NotificationManager::class.java) ?: return
+    if (manager.getNotificationChannel(CHANNEL_ID) != null) return
     val channel =
         NotificationChannel(
                 CHANNEL_ID,
@@ -19,7 +21,6 @@ object TimelineNotificationChannel {
               description = "Shows your active experience timeline with real-time phase updates"
               setShowBadge(false)
             }
-    val manager = context.getSystemService(NotificationManager::class.java)
     manager.createNotificationChannel(channel)
   }
 }

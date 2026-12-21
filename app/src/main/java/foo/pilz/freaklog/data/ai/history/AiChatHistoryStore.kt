@@ -309,8 +309,8 @@ internal constructor(
   }
 
   private suspend fun writeLocked(sessions: List<SavedAiChatSession>) {
-    val encoded = cipher.encrypt(json.encodeToString(sessions))
     withContext(Dispatchers.IO) {
+      val encoded = cipher.encrypt(json.encodeToString(sessions))
       file.parentFile?.mkdirs()
       val tmp = File(file.parentFile, "${file.name}.tmp")
       tmp.writeText(encoded, Charsets.UTF_8)

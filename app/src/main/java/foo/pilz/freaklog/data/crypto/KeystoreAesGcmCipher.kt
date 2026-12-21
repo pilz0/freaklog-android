@@ -4,6 +4,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.GeneralSecurityException
+import java.security.InvalidKeyException
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -16,29 +17,52 @@ import javax.crypto.spec.GCMParameterSpec
  */
 class KeystoreAesGcmCipher(private val keyAlias: String) {
 
-  private fun getOrCreateKey(): SecretKey =
-      synchronized(this) {
-        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (keyStore.getEntry(keyAlias, null) as? KeyStore.SecretKeyEntry)?.let {
-          return it.secretKey
-        }
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-        generator.init(
-            KeyGenParameterSpec.Builder(
-                    keyAlias,
-                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-                )
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .build()
-        )
-        generator.generateKey()
+  @Volatile private var cachedKey: SecretKey? = null
+
+  private fun getOrCreateKey(): SecretKey {
+    cachedKey?.let {
+      return it
+    }
+    return synchronized(this) {
+      cachedKey?.let {
+        return@synchronized it
       }
+      val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+      val key =
+          (keyStore.getEntry(keyAlias, null) as? KeyStore.SecretKeyEntry)?.secretKey
+              ?: run {
+                val generator =
+                    KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+                generator.init(
+                    KeyGenParameterSpec.Builder(
+                            keyAlias,
+                            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                        )
+                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                        .build()
+                )
+                generator.generateKey()
+              }
+      cachedKey = key
+      key
+    }
+  }
+
+  private fun invalidateKey() {
+    synchronized(this) { cachedKey = null }
+  }
 
   fun encrypt(plain: String): String {
+    val plaintextBytes = plain.toByteArray(Charsets.UTF_8)
     val cipher = Cipher.getInstance(TRANSFORMATION)
-    cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
-    val ciphertext = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
+    try {
+      cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+    } catch (_: InvalidKeyException) {
+      invalidateKey()
+      cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+    }
+    val ciphertext = cipher.doFinal(plaintextBytes)
     return Base64.encodeToString(cipher.iv + ciphertext, Base64.NO_WRAP)
   }
 
@@ -54,6 +78,9 @@ class KeystoreAesGcmCipher(private val keyAlias: String) {
             GCMParameterSpec(TAG_BITS, bytes, 0, IV_LENGTH),
         )
         cipher.doFinal(bytes, IV_LENGTH, bytes.size - IV_LENGTH).decodeToString()
+      } catch (_: InvalidKeyException) {
+        invalidateKey()
+        null
       } catch (_: GeneralSecurityException) {
         null
       } catch (_: IllegalArgumentException) {

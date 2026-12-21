@@ -22,6 +22,7 @@ import android.content.Context
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import java.util.EnumMap
 
 /**
  * Enum representing different types of haptic feedback effects. These are designed to provide
@@ -67,37 +68,42 @@ class HapticFeedbackManager(
     vibrator?.takeIf { it.hasVibrator() }
   }
 
+  private val effectCache = EnumMap<HapticType, VibrationEffect>(HapticType::class.java)
+
   fun performHaptic(type: HapticType) {
     vibrator?.let {
       val effect =
-          when (type) {
-            HapticType.TICK,
-            HapticType.SELECTION -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
-            HapticType.CLICK,
-            HapticType.TOGGLE -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
-            HapticType.DOUBLE_CLICK ->
-                VibrationEffect.createPredefined(VibrationEffect.EFFECT_DOUBLE_CLICK)
-            HapticType.HEAVY_CLICK,
-            HapticType.LONG_PRESS ->
-                VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
-            HapticType.TEXTURE_TICK -> VibrationEffect.createOneShot(5, 50)
-            HapticType.SUCCESS -> {
-              val timings = longArrayOf(0, 30, 50, 30)
-              val amplitudes = intArrayOf(0, 100, 0, 200)
-              VibrationEffect.createWaveform(timings, amplitudes, -1)
-            }
-            HapticType.ERROR -> {
-              val timings = longArrayOf(0, 50, 30, 50, 30, 50)
-              val amplitudes = intArrayOf(0, 150, 0, 150, 0, 150)
-              VibrationEffect.createWaveform(timings, amplitudes, -1)
-            }
-            HapticType.TIMELINE_SCRUB -> {
-              VibrationEffect.startComposition()
-                  .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK)
-                  .compose()
-            }
-          }
+          effectCache[type] ?: createEffect(type).also { created -> effectCache[type] = created }
       it.vibrate(effect)
     }
   }
+
+  private fun createEffect(type: HapticType): VibrationEffect =
+      when (type) {
+        HapticType.TICK,
+        HapticType.SELECTION -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
+        HapticType.CLICK,
+        HapticType.TOGGLE -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
+        HapticType.DOUBLE_CLICK ->
+            VibrationEffect.createPredefined(VibrationEffect.EFFECT_DOUBLE_CLICK)
+        HapticType.HEAVY_CLICK,
+        HapticType.LONG_PRESS ->
+            VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
+        HapticType.TEXTURE_TICK -> VibrationEffect.createOneShot(5, 50)
+        HapticType.SUCCESS -> {
+          val timings = longArrayOf(0, 30, 50, 30)
+          val amplitudes = intArrayOf(0, 100, 0, 200)
+          VibrationEffect.createWaveform(timings, amplitudes, -1)
+        }
+        HapticType.ERROR -> {
+          val timings = longArrayOf(0, 50, 30, 50, 30, 50)
+          val amplitudes = intArrayOf(0, 150, 0, 150, 0, 150)
+          VibrationEffect.createWaveform(timings, amplitudes, -1)
+        }
+        HapticType.TIMELINE_SCRUB -> {
+          VibrationEffect.startComposition()
+              .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK)
+              .compose()
+        }
+      }
 }

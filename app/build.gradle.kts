@@ -78,6 +78,10 @@ android {
     compose = true
   }
 
+  androidResources {
+    localeFilters += listOf("en")
+  }
+
   packaging {
     resources {
       // Several test/runtime dependencies (MockK, Kotlin coroutines, Robolectric, …)
@@ -107,6 +111,12 @@ kotlin {
         "-Xwarning-level=CAN_BE_VAL:disabled",
     )
   }
+}
+
+composeCompiler {
+  stabilityConfigurationFiles.add(
+      rootProject.layout.projectDirectory.file("config/compose/stability.conf")
+  )
 }
 
 val testJavaVersion = providers.gradleProperty("testJavaVersion").getOrElse("17")

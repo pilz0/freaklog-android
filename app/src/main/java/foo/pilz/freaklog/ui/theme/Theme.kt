@@ -27,6 +27,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import foo.pilz.freaklog.ui.graph.style.LocalGraphStyle
@@ -45,7 +46,10 @@ fun JournalTheme(content: @Composable () -> Unit) {
   val isDarkTheme = isSystemInDarkTheme()
   val context = LocalContext.current
   val colorScheme =
-      if (isDarkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+      remember(isDarkTheme, context) {
+        if (isDarkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+      }
+  val graphStyle = remember(colorScheme) { themedGraphStyle(colorScheme) }
   CompositionLocalProvider(LocalSpacing provides DefaultSpacing) {
     MaterialTheme(
         colorScheme = colorScheme,
@@ -54,7 +58,7 @@ fun JournalTheme(content: @Composable () -> Unit) {
     ) {
       SharedTransitionLayout {
         CompositionLocalProvider(
-            LocalGraphStyle provides themedGraphStyle(),
+            LocalGraphStyle provides graphStyle,
             LocalSharedTransitionScope provides this@SharedTransitionLayout,
             content = content,
         )

@@ -51,12 +51,12 @@ fun BiometricAuthWrapper(
     activity: FragmentActivity,
     content: @Composable () -> Unit,
 ) {
-  val locked by manager.shouldLock.collectAsStateWithLifecycle()
+  val lockState by manager.lockState.collectAsStateWithLifecycle()
   val protectedState = rememberSaveableStateHolder()
 
   // Trigger the system prompt automatically when entering the locked state.
-  LaunchedEffect(locked) {
-    if (locked) {
+  LaunchedEffect(lockState) {
+    if (lockState == LockScreenState.LOCKED) {
       manager.authenticate(
           activity = activity,
           onUnlocked = {},
@@ -65,18 +65,23 @@ fun BiometricAuthWrapper(
     }
   }
 
-  if (locked) {
-    LockScreen(
-        // Recompute availability on each composition so the unlock button doesn't
-        // stay disabled if the user enrolls biometrics / device credentials while
-        // the lock screen is showing.
-        availability = manager.availability(),
-        onUnlockClick = {
-          manager.authenticate(activity = activity)
-        },
-    )
-  } else {
-    protectedState.SaveableStateProvider("journal") { content() }
+  when (lockState) {
+    LockScreenState.LOADING ->
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+        ) {}
+    LockScreenState.LOCKED ->
+        LockScreen(
+            // Recompute availability on each composition so the unlock button doesn't
+            // stay disabled if the user enrolls biometrics / device credentials while
+            // the lock screen is showing.
+            availability = manager.availability(),
+            onUnlockClick = {
+              manager.authenticate(activity = activity)
+            },
+        )
+    LockScreenState.UNLOCKED -> protectedState.SaveableStateProvider("journal") { content() }
   }
 }
 

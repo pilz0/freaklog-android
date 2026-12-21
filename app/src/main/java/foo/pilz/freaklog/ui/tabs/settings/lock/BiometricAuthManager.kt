@@ -62,6 +62,12 @@ enum class BiometricAvailability(val message: String) {
   UNSUPPORTED("Strong biometric authentication is not supported on this device."),
 }
 
+enum class LockScreenState {
+  LOADING,
+  LOCKED,
+  UNLOCKED,
+}
+
 /**
  * Singleton that owns the journal's app-lock state.
  *
@@ -115,6 +121,19 @@ constructor(
   private val _isUnlocked = MutableStateFlow(false)
   /** True when the user has authenticated for the current foreground session. */
   val isUnlocked: StateFlow<Boolean> = _isUnlocked
+
+  /**
+   * Three-state lock status for the UI layer so cold start renders a blank surface while DataStore
+   * loads instead of triggering BiometricManager/Keystore IPC before knowing if app lock is on.
+   */
+  val lockState: StateFlow<LockScreenState> =
+      combine(
+              userPreferences.isLockEnabledFlow,
+              _isUnlocked,
+          ) { enabled, unlocked ->
+            if (enabled && !unlocked) LockScreenState.LOCKED else LockScreenState.UNLOCKED
+          }
+          .stateIn(applicationScope, SharingStarted.Eagerly, initialValue = LockScreenState.LOADING)
 
   /**
    * True when the lock screen must be shown over the rest of the UI.

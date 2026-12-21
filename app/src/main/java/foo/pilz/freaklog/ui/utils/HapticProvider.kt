@@ -21,6 +21,7 @@ package foo.pilz.freaklog.ui.utils
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 
 /** CompositionLocal to track whether haptic feedback is enabled. Defaults to true (enabled). */
@@ -42,7 +43,8 @@ fun HapticFeedbackProvider(
     content: @Composable () -> Unit,
 ) {
   val context = LocalContext.current
-  val hapticManager = HapticFeedbackManager(context)
+  val appContext = context.applicationContext ?: context
+  val hapticManager = remember(appContext) { HapticFeedbackManager(appContext) }
 
   CompositionLocalProvider(
       LocalHapticEnabled provides isEnabled,
@@ -61,9 +63,11 @@ fun rememberHaptic(): (HapticType) -> Unit {
   val isEnabled = LocalHapticEnabled.current
   val manager = LocalHapticFeedbackManager.current
 
-  return { type: HapticType ->
-    if (isEnabled) {
-      manager?.performHaptic(type)
+  return remember(isEnabled, manager) {
+    { type: HapticType ->
+      if (isEnabled) {
+        manager?.performHaptic(type)
+      }
     }
   }
 }
