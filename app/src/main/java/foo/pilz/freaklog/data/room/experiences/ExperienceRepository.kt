@@ -56,6 +56,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 
 @Singleton
@@ -142,28 +143,46 @@ constructor(
       }
       insertRecipes(journalExport, validCustomUnitIds)
       // The substance rows were just inserted with new ids; attach each one's details by name.
-      journalExport.customSubstanceDetails.forEach { shared ->
-        val substanceId =
-            experienceDao.getCustomSubstanceWithEverythingByName(shared.name)?.substance?.id
-                ?: return@forEach
-        val expansion = shared.expand()
-        expansion.roas.forEach { experienceDao.insert(it.copy(customSubstanceId = substanceId)) }
-        expansion.doses.forEach { experienceDao.insert(it.copy(customSubstanceId = substanceId)) }
-        expansion.durations.forEach {
-          experienceDao.insert(it.copy(customSubstanceId = substanceId))
-        }
-        expansion.interactions.forEach {
-          experienceDao.insert(it.copy(customSubstanceId = substanceId))
-        }
-        expansion.categories.forEach {
-          experienceDao.insert(it.copy(customSubstanceId = substanceId))
-        }
-        expansion.crossTolerances.forEach {
-          experienceDao.insert(it.copy(customSubstanceId = substanceId))
-        }
-      }
+      val customSubstanceIdByName =
+          experienceDao.getAllCustomSubstances().associate { it.name to it.id }
+      insertCustomSubstanceDetails(journalExport, customSubstanceIdByName)
     }
     notifyJournalChanged()
+  }
+
+  private suspend fun insertCustomSubstanceDetails(
+      journalExport: JournalExport,
+      customSubstanceIdByName: Map<String, Int>,
+  ) {
+    val allRoas = mutableListOf<CustomRoa>()
+    val allDoses = mutableListOf<CustomRoaDose>()
+    val allDurations = mutableListOf<CustomRoaDuration>()
+    val allInteractions =
+        mutableListOf<foo.pilz.freaklog.data.room.experiences.entities.CustomInteraction>()
+    val allCategories =
+        mutableListOf<foo.pilz.freaklog.data.room.experiences.entities.CustomCategoryAssignment>()
+    val allCrossTolerances =
+        mutableListOf<foo.pilz.freaklog.data.room.experiences.entities.CustomCrossTolerance>()
+    journalExport.customSubstanceDetails.forEach { shared ->
+      val substanceId = customSubstanceIdByName[shared.name] ?: return@forEach
+      val expansion = shared.expand()
+      expansion.roas.mapTo(allRoas) { it.copy(customSubstanceId = substanceId) }
+      expansion.doses.mapTo(allDoses) { it.copy(customSubstanceId = substanceId) }
+      expansion.durations.mapTo(allDurations) { it.copy(customSubstanceId = substanceId) }
+      expansion.interactions.mapTo(allInteractions) { it.copy(customSubstanceId = substanceId) }
+      expansion.categories.mapTo(allCategories) { it.copy(customSubstanceId = substanceId) }
+      expansion.crossTolerances.mapTo(allCrossTolerances) {
+        it.copy(customSubstanceId = substanceId)
+      }
+    }
+    if (allRoas.isNotEmpty()) experienceDao.insertAllCustomRoas(allRoas)
+    if (allDoses.isNotEmpty()) experienceDao.insertAllCustomRoaDoses(allDoses)
+    if (allDurations.isNotEmpty()) experienceDao.insertAllCustomRoaDurations(allDurations)
+    if (allInteractions.isNotEmpty()) experienceDao.insertAllCustomInteractions(allInteractions)
+    if (allCategories.isNotEmpty()) experienceDao.insertAllCustomCategoryAssignments(allCategories)
+    if (allCrossTolerances.isNotEmpty()) {
+      experienceDao.insertAllCustomCrossTolerances(allCrossTolerances)
+    }
   }
 
   suspend fun replaceEverything(journalExport: JournalExport) {
@@ -191,24 +210,7 @@ constructor(
       insertRecipes(journalExport, validCustomUnitIds)
       val customSubstanceIdByName =
           experienceDao.getAllCustomSubstances().associate { it.name to it.id }
-      journalExport.customSubstanceDetails.forEach { shared ->
-        val substanceId = customSubstanceIdByName[shared.name] ?: return@forEach
-        val expansion = shared.expand()
-        expansion.roas.forEach { experienceDao.insert(it.copy(customSubstanceId = substanceId)) }
-        expansion.doses.forEach { experienceDao.insert(it.copy(customSubstanceId = substanceId)) }
-        expansion.durations.forEach {
-          experienceDao.insert(it.copy(customSubstanceId = substanceId))
-        }
-        expansion.interactions.forEach {
-          experienceDao.insert(it.copy(customSubstanceId = substanceId))
-        }
-        expansion.categories.forEach {
-          experienceDao.insert(it.copy(customSubstanceId = substanceId))
-        }
-        expansion.crossTolerances.forEach {
-          experienceDao.insert(it.copy(customSubstanceId = substanceId))
-        }
-      }
+      insertCustomSubstanceDetails(journalExport, customSubstanceIdByName)
     }
     notifyJournalChanged()
   }
@@ -334,19 +336,35 @@ constructor(
       experienceDao.getCustomUnitWithIngestions(id)
 
   fun getIngestionFlow(id: Int) =
-      experienceDao.getIngestionFlow(id).flowOn(Dispatchers.IO).conflate()
+      experienceDao.getIngestionFlow(id).flowOn(Dispatchers.IO).conflate().distinctUntilChanged()
 
   fun getIngestionsWithCompanionsFlow(experienceId: Int) =
-      experienceDao.getIngestionsWithCompanionsFlow(experienceId).flowOn(Dispatchers.IO).conflate()
+      experienceDao
+          .getIngestionsWithCompanionsFlow(experienceId)
+          .flowOn(Dispatchers.IO)
+          .conflate()
+          .distinctUntilChanged()
 
   fun getRatingsFlow(experienceId: Int) =
-      experienceDao.getRatingsFlow(experienceId).flowOn(Dispatchers.IO).conflate()
+      experienceDao
+          .getRatingsFlow(experienceId)
+          .flowOn(Dispatchers.IO)
+          .conflate()
+          .distinctUntilChanged()
 
   fun getTimedNotesFlowSorted(experienceId: Int) =
-      experienceDao.getTimedNotesFlowSorted(experienceId).flowOn(Dispatchers.IO).conflate()
+      experienceDao
+          .getTimedNotesFlowSorted(experienceId)
+          .flowOn(Dispatchers.IO)
+          .conflate()
+          .distinctUntilChanged()
 
   fun getExperienceFlow(experienceId: Int) =
-      experienceDao.getExperienceFlow(experienceId).flowOn(Dispatchers.IO).conflate()
+      experienceDao
+          .getExperienceFlow(experienceId)
+          .flowOn(Dispatchers.IO)
+          .conflate()
+          .distinctUntilChanged()
 
   suspend fun getLatestIngestionOfEverySubstanceSinceDate(instant: Instant): List<Ingestion> =
       experienceDao.getLatestIngestionOfEverySubstanceSinceDate(instant)
@@ -541,7 +559,14 @@ constructor(
   fun getBloodPressureReadingsFlow(
       experienceId: Int
   ): Flow<List<foo.pilz.freaklog.data.room.experiences.entities.BloodPressureReading>> =
-      experienceDao.getBloodPressureReadingsFlow(experienceId).flowOn(Dispatchers.IO).conflate()
+      experienceDao
+          .getBloodPressureReadingsFlow(experienceId)
+          .flowOn(Dispatchers.IO)
+          .conflate()
+          .distinctUntilChanged()
+
+  fun getIngestionTimesSinceFlow(since: Instant, limit: Int): Flow<List<IngestionNameAndTime>> =
+      experienceDao.getIngestionTimesSinceFlow(since, limit).flowOn(Dispatchers.IO).conflate()
 
   suspend fun getAllBloodPressureReadings():
       List<foo.pilz.freaklog.data.room.experiences.entities.BloodPressureReading> =
@@ -551,7 +576,7 @@ constructor(
       experienceDao.upsert(substanceCompanion)
 
   fun getCustomSubstanceFlow(name: String): Flow<CustomSubstance?> =
-      experienceDao.getCustomSubstanceFlow(name)
+      experienceDao.getCustomSubstanceFlow(name).flowOn(Dispatchers.IO).conflate()
 
   suspend fun getCustomSubstanceWithDurations(id: Int): CustomSubstanceWithDurations? =
       experienceDao.getCustomSubstanceWithDurations(id)
@@ -560,7 +585,7 @@ constructor(
       experienceDao.getAllCustomRoaDurations()
 
   fun getAllCustomRoaDurationsFlow(): Flow<List<CustomRoaDuration>> =
-      experienceDao.getAllCustomRoaDurationsFlow()
+      experienceDao.getAllCustomRoaDurationsFlow().flowOn(Dispatchers.IO).conflate()
 
   suspend fun getCustomRoaDurations(substanceId: Int): List<CustomRoaDuration> =
       experienceDao.getCustomRoaDurations(substanceId)
@@ -569,7 +594,7 @@ constructor(
       experienceDao.getCustomRoaDurations(substanceName)
 
   fun getCustomRoaDurationsFlow(substanceId: Int): Flow<List<CustomRoaDuration>> =
-      experienceDao.getCustomRoaDurationsFlow(substanceId)
+      experienceDao.getCustomRoaDurationsFlow(substanceId).flowOn(Dispatchers.IO).conflate()
 
   suspend fun getAllIngestionsWithCompanions(): List<IngestionWithCompanion> =
       experienceDao.getAllIngestionsWithCompanions()
@@ -627,10 +652,10 @@ constructor(
       experienceDao.getCustomRoaDoses(substanceName)
 
   fun getCustomRoaDosesFlow(substanceId: Int): Flow<List<CustomRoaDose>> =
-      experienceDao.getCustomRoaDosesFlow(substanceId)
+      experienceDao.getCustomRoaDosesFlow(substanceId).flowOn(Dispatchers.IO).conflate()
 
   fun getAllCustomRoaDosesFlow(): Flow<List<CustomRoaDose>> =
-      experienceDao.getAllCustomRoaDosesFlow()
+      experienceDao.getAllCustomRoaDosesFlow().flowOn(Dispatchers.IO).conflate()
 
   suspend fun getCustomRoaDose(
       substanceId: Int,

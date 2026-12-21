@@ -31,6 +31,11 @@ constructor(private val dao: IngestionWebhookMessageDao) {
 
   suspend fun insert(message: IngestionWebhookMessage): Long = dao.insert(message)
 
+  suspend fun insertMissingForWebhook(
+      webhookId: Int,
+      candidates: List<IngestionWebhookMessage>,
+  ) = dao.insertMissingForWebhook(webhookId, candidates)
+
   suspend fun insertForDestination(message: IngestionWebhookMessage, url: String): Long? =
       dao.insertForDestination(message, url)
 

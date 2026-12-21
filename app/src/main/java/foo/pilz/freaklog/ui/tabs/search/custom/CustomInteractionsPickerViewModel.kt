@@ -14,8 +14,10 @@ import foo.pilz.freaklog.data.substances.repositories.SubstanceRepository
 import foo.pilz.freaklog.ui.main.navigation.graphs.CustomInteractionsPickerRoute
 import foo.pilz.freaklog.ui.utils.stateInVm
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -56,9 +58,13 @@ constructor(
               customSubstancesFlow,
               existingTargetsFlow,
           ) { query, customs, existing ->
-            val needle = query.trim().lowercase()
+            val needle = query.trim()
             fun filter(items: List<String>): List<String> =
-                items.filter { it.lowercase().contains(needle) }.filter { it !in existing }
+                if (needle.isEmpty()) {
+                  items.filter { it !in existing }
+                } else {
+                  items.filter { it !in existing && it.contains(needle, ignoreCase = true) }
+                }
 
             Sections(
                 substances = (filter(allBuiltinSubstances) + filter(customs)).distinct(),
@@ -67,18 +73,14 @@ constructor(
                 common = filter(allCommon).distinct(),
             )
           }
+          .flowOn(Dispatchers.Default)
           .stateInVm(viewModelScope, Sections())
 
   init {
     viewModelScope.launch {
+      val self = customRepo.getWithEverything(customSubstanceId)?.substance?.name
       customSubstancesFlow.value =
-          experienceRepo
-              .getAllCustomSubstanceNames()
-              .filter { name ->
-                val self = customRepo.getWithEverything(customSubstanceId)?.substance?.name
-                name != self
-              }
-              .sorted()
+          experienceRepo.getAllCustomSubstanceNames().filter { name -> name != self }.sorted()
     }
   }
 

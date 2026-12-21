@@ -42,6 +42,23 @@ interface IngestionWebhookMessageDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insert(message: IngestionWebhookMessage): Long
 
+  @Query("SELECT ingestionId FROM ingestion_webhook_message WHERE webhookId = :webhookId")
+  suspend fun getIngestionIdsForWebhook(webhookId: Int): List<Int>
+
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertAll(messages: List<IngestionWebhookMessage>)
+
+  @Transaction
+  suspend fun insertMissingForWebhook(
+      webhookId: Int,
+      candidates: List<IngestionWebhookMessage>,
+  ) {
+    if (candidates.isEmpty()) return
+    val existing = getIngestionIdsForWebhook(webhookId).toHashSet()
+    val missing = candidates.filter { it.ingestionId !in existing }
+    if (missing.isNotEmpty()) insertAll(missing)
+  }
+
   @Query("SELECT url FROM webhook WHERE id = :webhookId")
   suspend fun destination(webhookId: Int): String?
 

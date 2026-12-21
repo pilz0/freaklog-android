@@ -62,7 +62,6 @@ import foo.pilz.freaklog.data.substances.AdministrationRoute
 import java.time.Instant
 import kotlin.enums.enumEntries
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.firstOrNull
 
 /**
  * Escapes the wildcard characters in a parameter being used with a `LIKE ... ESCAPE '\'` clause, so
@@ -171,10 +170,18 @@ interface ExperienceDao {
   )
   fun getSortedIngestionsFlow(substanceName: String, limit: Int): Flow<List<Ingestion>>
 
+  @Query(
+      "SELECT substanceName, time FROM ingestion WHERE time > :since ORDER BY time DESC LIMIT :limit"
+  )
+  fun getIngestionTimesSinceFlow(since: Instant, limit: Int): Flow<List<IngestionNameAndTime>>
+
   @Query("SELECT * FROM customsubstance") fun getCustomSubstancesFlow(): Flow<List<CustomSubstance>>
 
   @Query("SELECT * FROM customsubstance WHERE id = :id")
   fun getCustomSubstanceFlow(id: Int): Flow<CustomSubstance?>
+
+  @Query("SELECT * FROM customsubstance WHERE id = :id")
+  suspend fun getCustomSubstanceById(id: Int): CustomSubstance?
 
   @Query("SELECT * FROM customsubstance WHERE name = :name")
   suspend fun getCustomSubstance(name: String): CustomSubstance?
@@ -380,9 +387,7 @@ interface ExperienceDao {
   @Transaction
   suspend fun deleteExperienceWithIngestions(experienceWithIngestions: ExperienceWithIngestions) {
     delete(experience = experienceWithIngestions.experience)
-    experienceWithIngestions.ingestions.forEach {
-      delete(it)
-    }
+    deleteIngestions(experienceWithIngestions.experience.id)
   }
 
   @Transaction
@@ -892,7 +897,7 @@ interface ExperienceDao {
 
   @Transaction
   suspend fun getCustomSubstanceWithDurations(id: Int): CustomSubstanceWithDurations? {
-    val substance = getCustomSubstanceFlow(id).firstOrNull() ?: return null
+    val substance = getCustomSubstanceById(id) ?: return null
     val durations = getCustomRoaDurations(id)
     return CustomSubstanceWithDurations(substance, durations)
   }
@@ -920,6 +925,9 @@ interface ExperienceDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insert(customRoaDuration: CustomRoaDuration): Long
 
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertAllCustomRoaDurations(durations: List<CustomRoaDuration>)
+
   @Delete suspend fun delete(customRoaDuration: CustomRoaDuration)
 
   @Query(
@@ -931,6 +939,9 @@ interface ExperienceDao {
   )
 
   @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(customRoaDose: CustomRoaDose)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertAllCustomRoaDoses(doses: List<CustomRoaDose>)
 
   @Update(onConflict = OnConflictStrategy.REPLACE) suspend fun update(customRoaDose: CustomRoaDose)
 
@@ -954,6 +965,9 @@ interface ExperienceDao {
 
   @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(customRoa: CustomRoa)
 
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertAllCustomRoas(roas: List<CustomRoa>)
+
   @Update(onConflict = OnConflictStrategy.REPLACE) suspend fun update(customRoa: CustomRoa)
 
   @Delete suspend fun delete(customRoa: CustomRoa)
@@ -974,9 +988,11 @@ interface ExperienceDao {
         enumEntries<AdministrationRoute>().filter { route -> durations.any { it.route == route } },
     )
 
-    for (d in durations) {
-      d.customSubstanceId = substanceId
-      insert(d)
+    if (durations.isNotEmpty()) {
+      for (d in durations) {
+        d.customSubstanceId = substanceId
+      }
+      insertAllCustomRoaDurations(durations)
     }
   }
 
@@ -1001,6 +1017,9 @@ interface ExperienceDao {
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insert(customInteraction: CustomInteraction): Long
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertAllCustomInteractions(interactions: List<CustomInteraction>)
 
   @Update(onConflict = OnConflictStrategy.REPLACE)
   suspend fun update(customInteraction: CustomInteraction)
@@ -1092,6 +1111,9 @@ interface ExperienceDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insert(assignment: CustomCategoryAssignment)
 
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertAllCustomCategoryAssignments(assignments: List<CustomCategoryAssignment>)
+
   @Delete suspend fun delete(assignment: CustomCategoryAssignment)
 
   @Query(
@@ -1112,6 +1134,9 @@ interface ExperienceDao {
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insert(crossTolerance: CustomCrossTolerance)
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertAllCustomCrossTolerances(crossTolerances: List<CustomCrossTolerance>)
 
   @Delete suspend fun delete(crossTolerance: CustomCrossTolerance)
 
@@ -1156,25 +1181,25 @@ interface ExperienceDao {
   ): Int {
     val id = insert(substance).toInt()
     updateCustomSubstanceDurations(id, durations)
-    for (d in doses) {
-      d.customSubstanceId = id
-      insert(d)
+    if (doses.isNotEmpty()) {
+      for (d in doses) d.customSubstanceId = id
+      insertAllCustomRoaDoses(doses)
     }
-    for (r in roas) {
-      r.customSubstanceId = id
-      insert(r)
+    if (roas.isNotEmpty()) {
+      for (r in roas) r.customSubstanceId = id
+      insertAllCustomRoas(roas)
     }
-    for (i in interactions) {
-      i.customSubstanceId = id
-      insert(i)
+    if (interactions.isNotEmpty()) {
+      for (i in interactions) i.customSubstanceId = id
+      insertAllCustomInteractions(interactions)
     }
-    for (c in categories) {
-      c.customSubstanceId = id
-      insert(c)
+    if (categories.isNotEmpty()) {
+      for (c in categories) c.customSubstanceId = id
+      insertAllCustomCategoryAssignments(categories)
     }
-    for (t in crossTolerances) {
-      t.customSubstanceId = id
-      insert(t)
+    if (crossTolerances.isNotEmpty()) {
+      for (t in crossTolerances) t.customSubstanceId = id
+      insertAllCustomCrossTolerances(crossTolerances)
     }
     return id
   }
@@ -1213,6 +1238,8 @@ interface ExperienceDao {
 
   @Insert suspend fun insert(item: SubstanceGroupItem): Long
 
+  @Insert suspend fun insertAllSubstanceGroupItems(items: List<SubstanceGroupItem>)
+
   @Update suspend fun update(group: SubstanceGroup)
 
   @Update suspend fun update(item: SubstanceGroupItem)
@@ -1250,8 +1277,8 @@ interface ExperienceDao {
       items: List<SubstanceGroupItem>,
   ): Int {
     val id = insert(group.copy(id = 0)).toInt()
-    for (i in items) {
-      insert(i.copy(id = 0, groupId = id))
+    if (items.isNotEmpty()) {
+      insertAllSubstanceGroupItems(items.map { it.copy(id = 0, groupId = id) })
     }
     return id
   }

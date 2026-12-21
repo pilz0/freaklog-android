@@ -65,6 +65,26 @@ class WebhookSeederTest {
             it.ingestionId == ingestionId && it.webhookId == webhookId
           }
         }
+    coEvery { dao.getIngestionIdsForWebhook(any()) } answers
+        {
+          val webhookId = firstArg<Int>()
+          ingestionLinks.filter { it.webhookId == webhookId }.map { it.ingestionId }
+        }
+    coEvery { dao.insertAll(any()) } answers
+        {
+          val messages = firstArg<List<IngestionWebhookMessage>>()
+          for (m in messages) {
+            if (
+                ingestionLinks.none {
+                  it.ingestionId == m.ingestionId && it.webhookId == m.webhookId
+                }
+            ) {
+              val newId = ingestionLinks.size + 1
+              ingestionLinks.add(m.copy(id = newId))
+            }
+          }
+        }
+    coEvery { dao.insertMissingForWebhook(any(), any()) } answers { callOriginal() }
     IngestionWebhookMessageRepository(dao)
   }
 

@@ -70,22 +70,16 @@ constructor(
             }
 
     val legacyIngestions = experienceDao.getIngestionsWithLegacyWebhookMessageId()
-    for (ingestion in legacyIngestions) {
-      val msgId = ingestion.webhookMessageId
-      // Skip ingestions without a legacy message id, or ones that
-      // already have a link row (resumed migration after a crash).
-      val alreadyLinked =
-          msgId != null &&
-              ingestionWebhookMessageRepository.getByIngestionAndWebhook(ingestion.id, seededId) !=
-                  null
-      if (msgId == null || alreadyLinked) continue
-      ingestionWebhookMessageRepository.insert(
-          IngestionWebhookMessage(
-              ingestionId = ingestion.id,
-              webhookId = seededId,
-              messageId = msgId,
-          )
+    val candidates = legacyIngestions.mapNotNull { ingestion ->
+      val msgId = ingestion.webhookMessageId ?: return@mapNotNull null
+      IngestionWebhookMessage(
+          ingestionId = ingestion.id,
+          webhookId = seededId,
+          messageId = msgId,
       )
+    }
+    if (candidates.isNotEmpty()) {
+      ingestionWebhookMessageRepository.insertMissingForWebhook(seededId, candidates)
     }
 
     userPreferences.markWebhookSeeded()

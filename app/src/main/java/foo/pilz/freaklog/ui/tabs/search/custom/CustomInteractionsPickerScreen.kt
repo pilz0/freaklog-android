@@ -71,7 +71,7 @@ fun CustomInteractionsPickerScreen(
         modifier = Modifier.fillMaxSize().padding(padding),
         contentPadding = PaddingValues(vertical = spacing.sm),
     ) {
-      item(key = "search") {
+      item(key = "search", contentType = "search") {
         OutlinedTextField(
             value = query,
             onValueChange = { viewModel.queryFlow.value = it },
@@ -107,7 +107,7 @@ fun CustomInteractionsPickerScreen(
               sections.categories.isEmpty() &&
               sections.common.isEmpty()
       ) {
-        item(key = "empty") {
+        item(key = "empty", contentType = "empty") {
           Text(
               text = "No matches.",
               style = MaterialTheme.typography.bodyMedium,
@@ -131,13 +131,17 @@ private fun LazyListScope.pickerSection(
     onPick: (name: String, targetType: CustomInteractionTargetType) -> Unit,
 ) {
   if (names.isEmpty()) return
-  item(key = "header:${targetType.name}") {
+  item(key = "header:${targetType.name}", contentType = "header") {
     Column {
       SectionHeader(title)
       Spacer(modifier = Modifier.height(LocalSpacing.current.sm))
     }
   }
-  itemsIndexed(names, key = { _, name -> "${targetType.name}:$name" }) { index, name ->
+  itemsIndexed(
+      names,
+      key = { _, name -> "${targetType.name}:$name" },
+      contentType = { _, _ -> "row" },
+  ) { index, name ->
     val spacing = LocalSpacing.current
     val isFirst = index == 0
     val isLast = index == names.lastIndex

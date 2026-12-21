@@ -170,44 +170,57 @@ internal constructor(
   private val nutritionWritePermission: String =
       HealthPermission.getWritePermission(NutritionRecord::class)
 
-  suspend fun syncIngestions(ingestions: List<Ingestion>) {
-    for (ingestion in ingestions) {
-      syncIngestion(ingestion)
-    }
-  }
-
   @OptIn(ExperimentalPersonalHealthRecordApi::class)
-  suspend fun syncIngestion(ingestion: Ingestion) {
-    if (ingestion.id <= 0) return
+  suspend fun syncIngestions(ingestions: List<Ingestion>) {
+    val validIngestions = ingestions.filter { it.id > 0 }
+    if (validIngestions.isEmpty()) return
     try {
       val writeNutrition = userPreferences.hcWriteNutritionEnabledFlow.first()
       val writeMedications = userPreferences.hcWriteMedicationsEnabledFlow.first()
       if ((!writeNutrition && !writeMedications) || !gateway.isAvailable()) return
 
       val granted = gateway.getGrantedPermissions()
-      val resolved = resolveDoseAndCategory(ingestion)
-
-      if (writeNutrition && nutritionWritePermission in granted) {
-        syncNutrition(ingestion, resolved.pureDose, resolved.unit)
-      }
-      if (
+      val canWriteNutrition = writeNutrition && nutritionWritePermission in granted
+      val canWriteMedications =
           writeMedications &&
               gateway.isPersonalHealthRecordSupported() &&
               HealthPermission.PERMISSION_WRITE_MEDICAL_DATA in granted
-      ) {
-        syncMedication(
-            ingestion = ingestion,
-            includeRecreational = userPreferences.hcWriteRecreationalMedicationsFlow.first(),
-            category = resolved.category,
-            pureDose = resolved.pureDose,
-            unit = resolved.unit,
-        )
+      if (!canWriteNutrition && !canWriteMedications) return
+      val includeRecreational =
+          if (canWriteMedications) userPreferences.hcWriteRecreationalMedicationsFlow.first()
+          else false
+
+      for (ingestion in validIngestions) {
+        try {
+          val resolved = resolveDoseAndCategory(ingestion)
+          if (canWriteNutrition) {
+            syncNutrition(ingestion, resolved.pureDose, resolved.unit)
+          }
+          if (canWriteMedications) {
+            syncMedication(
+                ingestion = ingestion,
+                includeRecreational = includeRecreational,
+                category = resolved.category,
+                pureDose = resolved.pureDose,
+                unit = resolved.unit,
+            )
+          }
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (e: Exception) {
+          Log.w(TAG, "Failed to sync ingestion ${ingestion.id} to Health Connect", e)
+        }
       }
     } catch (ce: CancellationException) {
       throw ce
     } catch (e: Exception) {
-      Log.w(TAG, "Failed to sync ingestion ${ingestion.id} to Health Connect", e)
+      Log.w(TAG, "Failed to sync ${validIngestions.size} ingestions to Health Connect", e)
     }
+  }
+
+  @OptIn(ExperimentalPersonalHealthRecordApi::class)
+  suspend fun syncIngestion(ingestion: Ingestion) {
+    syncIngestions(listOf(ingestion))
   }
 
   suspend fun deleteIngestion(ingestionId: Int) {

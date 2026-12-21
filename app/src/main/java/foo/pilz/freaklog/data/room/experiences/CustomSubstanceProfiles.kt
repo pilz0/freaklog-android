@@ -27,11 +27,14 @@ import foo.pilz.freaklog.data.substances.classes.InteractionType
 import foo.pilz.freaklog.data.substances.classes.Tolerance
 import foo.pilz.freaklog.data.substances.classes.roa.Roa
 import foo.pilz.freaklog.di.ApplicationScope
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
@@ -49,32 +52,72 @@ constructor(
     dao: ExperienceDao,
     @ApplicationScope scope: CoroutineScope,
 ) {
-  val byNameFlow: StateFlow<Map<String, CustomSubstanceWithEverything>> =
+  private class ProfileIndex(
+      val byName: Map<String, CustomSubstanceWithEverything>,
+      val byNormalizedName: Map<String, CustomSubstanceWithEverything>,
+  )
+
+  private val emptyIndex = ProfileIndex(emptyMap(), emptyMap())
+
+  private val indexFlow: StateFlow<ProfileIndex> =
       dao.getAllCustomSubstancesWithEverythingFlow()
-          .map { all -> all.associateBy { it.substance.name } }
-          .stateIn(scope, SharingStarted.Eagerly, emptyMap())
+          .conflate()
+          .distinctUntilChanged()
+          .map { all ->
+            val byName = HashMap<String, CustomSubstanceWithEverything>(all.size * 2)
+            val byNormalized = HashMap<String, CustomSubstanceWithEverything>(all.size * 2)
+            for (profile in all) {
+              val name = profile.substance.name
+              byName[name] = profile
+              byNormalized.putIfAbsent(normalizeProfileKey(name), profile)
+            }
+            ProfileIndex(byName, byNormalized)
+          }
+          .stateIn(scope, SharingStarted.Eagerly, emptyIndex)
+
+  val byNameFlow: StateFlow<Map<String, CustomSubstanceWithEverything>> =
+      indexFlow.map { it.byName }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
+
+  private fun lookup(substanceName: String): CustomSubstanceWithEverything? {
+    val index = indexFlow.value
+    if (index.byName.isEmpty()) return null
+    val cleaned = substanceName.trim()
+    return index.byName[cleaned] ?: index.byNormalizedName[cleaned.lowercase(Locale.ROOT)]
+  }
 
   fun getRoa(substanceName: String, route: AdministrationRoute): Roa? =
-      findRoa(byNameFlow.value, substanceName, route)
+      lookup(substanceName)?.roasByRoute?.get(route)
 
   fun getEffectiveRoa(
       substanceName: String,
       route: AdministrationRoute,
       useIntranasalForRectal: Boolean = false,
-  ): Roa? = findEffectiveRoa(byNameFlow.value, substanceName, route, useIntranasalForRectal)
+  ): Roa? {
+    val profile = lookup(substanceName) ?: return null
+    val byRoute = profile.roasByRoute
+    return if (useIntranasalForRectal && route == AdministrationRoute.RECTAL) {
+      byRoute[AdministrationRoute.INSUFFLATED] ?: byRoute[route]
+    } else {
+      byRoute[route]
+    }
+  }
 
   fun getInteraction(
       aName: String,
       bName: String,
       categoriesOf: (String) -> List<String>,
-  ): InteractionType? = findCustomInteraction(byNameFlow.value, aName, bName, categoriesOf)
+  ): InteractionType? =
+      findCustomInteraction(lookup(aName), lookup(bName), aName, bName, categoriesOf)
 }
+
+internal fun normalizeProfileKey(name: String): String = name.trim().lowercase(Locale.ROOT)
 
 /** The profile named [substanceName], ignoring case and surrounding spaces. */
 fun findProfile(
     profiles: Map<String, CustomSubstanceWithEverything>,
     substanceName: String,
 ): CustomSubstanceWithEverything? {
+  if (profiles.isEmpty()) return null
   val cleanedName = substanceName.trim()
   return profiles[cleanedName]
       ?: profiles.values.firstOrNull {
@@ -94,7 +137,7 @@ fun findRoa(
     profiles: Map<String, CustomSubstanceWithEverything>,
     substanceName: String,
     route: AdministrationRoute,
-): Roa? = findProfile(profiles, substanceName)?.roaInfos?.firstOrNull { it.route == route }?.toRoa()
+): Roa? = findProfile(profiles, substanceName)?.roasByRoute?.get(route)
 
 fun findEffectiveRoa(
     profiles: Map<String, CustomSubstanceWithEverything>,
@@ -120,9 +163,25 @@ fun findCustomInteraction(
     aName: String,
     bName: String,
     categoriesOf: (String) -> List<String>,
+): InteractionType? =
+    findCustomInteraction(
+        aProfile = findProfile(profiles, aName),
+        bProfile = findProfile(profiles, bName),
+        aName = aName,
+        bName = bName,
+        categoriesOf = categoriesOf,
+    )
+
+internal fun findCustomInteraction(
+    aProfile: CustomSubstanceWithEverything?,
+    bProfile: CustomSubstanceWithEverything?,
+    aName: String,
+    bName: String,
+    categoriesOf: (String) -> List<String>,
 ): InteractionType? {
-  fun declaredBy(owner: String, other: String): List<InteractionType> =
-      findProfile(profiles, owner)
+  if (aProfile == null && bProfile == null) return null
+  fun declaredBy(owner: CustomSubstanceWithEverything?, other: String): List<InteractionType> =
+      owner
           ?.interactions
           .orEmpty()
           .filter { interaction ->
@@ -139,5 +198,5 @@ fun findCustomInteraction(
               CustomInteractionSeverity.UNCERTAIN -> InteractionType.UNCERTAIN
             }
           }
-  return (declaredBy(aName, bName) + declaredBy(bName, aName)).maxByOrNull { it.dangerCount }
+  return (declaredBy(aProfile, bName) + declaredBy(bProfile, aName)).maxByOrNull { it.dangerCount }
 }

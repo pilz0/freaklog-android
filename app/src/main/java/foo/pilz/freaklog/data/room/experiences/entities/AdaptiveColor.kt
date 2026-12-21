@@ -691,8 +691,7 @@ sealed interface AdaptiveColor {
    * Renders identically in light and dark themes (no automatic adaptation).
    */
   data class Custom(val argb: Int) : AdaptiveColor {
-    override val name: String
-      get() = "$CUSTOM_PREFIX${String.format(Locale.ROOT, "%08X", argb)}"
+    override val name: String = "$CUSTOM_PREFIX${String.format(Locale.ROOT, "%08X", argb)}"
 
     override val isPreferred: Boolean = false
 
@@ -758,6 +757,8 @@ sealed interface AdaptiveColor {
             MAROON,
         )
 
+    private val entriesByName: Map<String, AdaptiveColor> = entries.associateBy { it.name }
+
     /**
      * Resolve a preset by [name] or parse a [Custom] color from the `CUSTOM_AARRGGBB` encoding.
      * Throws [IllegalArgumentException] on unknown / malformed input, mirroring the previous enum
@@ -775,7 +776,7 @@ sealed interface AdaptiveColor {
         requireNotNull(parsed) { "Malformed custom AdaptiveColor: $name" }
         return Custom(parsed.toInt())
       }
-      return requireNotNull(entries.firstOrNull { it.name == name }) {
+      return requireNotNull(entriesByName[name]) {
         "Unknown AdaptiveColor: $name"
       }
     }

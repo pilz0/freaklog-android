@@ -54,13 +54,14 @@ import java.time.temporal.ChronoUnit
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -235,14 +236,13 @@ constructor(
         ingestionTimePickerOptionFlow.emit(ingestionTimePickerOption)
       }
 
-  private val sortedExperiencesFlow = experienceRepo.getSortedExperiencesWithIngestionsFlow()
-
   val sortedConsumerNamesFlow =
       experienceRepo
           .getSortedIngestions(limit = 200)
           .map { ingestions ->
             return@map ingestions.mapNotNull { it.consumerName }.distinct()
           }
+          .flowOn(Dispatchers.Default)
           .stateIn(
               initialValue = emptyList(),
               scope = viewModelScope,
@@ -282,12 +282,21 @@ constructor(
     saltForm = value
   }
 
-  val previousNotesFlow: StateFlow<List<String>> =
+  private val recentSubstanceIngestionsFlow =
       experienceRepo
           .getSortedIngestionsFlow(substanceName, limit = 10)
+          .shareIn(
+              scope = viewModelScope,
+              started = SharingStarted.WhileSubscribed(5000),
+              replay = 1,
+          )
+
+  val previousNotesFlow: StateFlow<List<String>> =
+      recentSubstanceIngestionsFlow
           .map { list ->
             list.mapNotNull { it.notes }.filter { it.isNotBlank() }.distinct()
           }
+          .flowOn(Dispatchers.Default)
           .stateIn(
               initialValue = emptyList(),
               scope = viewModelScope,
@@ -295,11 +304,11 @@ constructor(
           )
 
   val previousSaltFormsFlow: StateFlow<List<String>> =
-      experienceRepo
-          .getSortedIngestionsFlow(substanceName, limit = 10)
+      recentSubstanceIngestionsFlow
           .map { list ->
             list.mapNotNull { it.saltForm }.filter { it.isNotBlank() }.distinct()
           }
+          .flowOn(Dispatchers.Default)
           .stateIn(
               initialValue = emptyList(),
               scope = viewModelScope,
@@ -313,6 +322,7 @@ constructor(
           .map { companions ->
             companions.map { it.color }.distinct()
           }
+          .flowOn(Dispatchers.Default)
           .stateIn(
               initialValue = emptyList(),
               scope = viewModelScope,
@@ -322,20 +332,15 @@ constructor(
   val otherColorsFlow: StateFlow<List<AdaptiveColor>> =
       alreadyUsedColorsFlow
           .map { alreadyUsedColors ->
-            AdaptiveColor.entries.filter {
-              !alreadyUsedColors.contains(it)
-            }
+            val usedSet = alreadyUsedColors.toHashSet()
+            AdaptiveColor.entries.filter { it !in usedSet }
           }
+          .flowOn(Dispatchers.Default)
           .stateIn(
               initialValue = emptyList(),
               scope = viewModelScope,
               started = SharingStarted.WhileSubscribed(5000),
           )
-
-  private val newExperienceIdToUseFlow: Flow<Int> = sortedExperiencesFlow.map { experiences ->
-    val previousMax = experiences.maxOfOrNull { it.experience.id } ?: 1
-    return@map previousMax + 1
-  }
 
   fun onChangeOfSelectedExperience(experienceWithIngestions: ExperienceWithIngestions?) =
       viewModelScope.launch {
@@ -477,7 +482,7 @@ constructor(
     val oldIdToUse = selectedExperienceFlow.firstOrNull()?.experience?.id
     var newIngestion: Ingestion
     if (oldIdToUse == null) {
-      val newIdToUse = newExperienceIdToUseFlow.firstOrNull() ?: 1
+      val newIdToUse = (experienceRepo.getMaxExperienceIdFlow().firstOrNull() ?: 1) + 1
       val ingestionTime = localDateTimeStartFlow.first().atZone(ZoneId.systemDefault()).toInstant()
       val newExperience =
           Experience(

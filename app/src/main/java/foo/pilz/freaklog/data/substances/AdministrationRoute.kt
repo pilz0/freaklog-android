@@ -156,7 +156,15 @@ Many substances can be inhaled to achieve an altered state of consciousness, how
 
   /** Returns true if site selection (nostril or injection location) is relevant for this route. */
   val showSiteSelection: Boolean
-    get() = this in listOf(INSUFFLATED, INTRAVENOUS, INTRAMUSCULAR, SUBCUTANEOUS, TRANSDERMAL)
+    get() =
+        when (this) {
+          INSUFFLATED,
+          INTRAVENOUS,
+          INTRAMUSCULAR,
+          SUBCUTANEOUS,
+          TRANSDERMAL -> true
+          else -> false
+        }
 
   /**
    * Returns the appropriate site options for this administration route. For insufflated: nostril

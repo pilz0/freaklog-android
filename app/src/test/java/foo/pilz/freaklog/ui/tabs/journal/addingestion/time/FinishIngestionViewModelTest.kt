@@ -51,7 +51,7 @@ class FinishIngestionViewModelTest {
     Dispatchers.setMain(dispatcher)
     every { experienceRepo.getSubstanceCompanionFlow(any()) } returns flowOf(null)
     every { experienceRepo.getAllSubstanceCompanionsFlow() } returns flowOf(emptyList())
-    every { experienceRepo.getSortedExperiencesWithIngestionsFlow() } returns flowOf(emptyList())
+    every { experienceRepo.getMaxExperienceIdFlow() } returns flowOf(null)
     every { experienceRepo.getSortedIngestions(any()) } returns flowOf(emptyList())
     every { experienceRepo.getSortedIngestionsFlow(any(), any()) } returns flowOf(emptyList())
     coEvery {
