@@ -83,6 +83,12 @@ class SearchViewModel(
 
   private val isShowingCustomSubstancesFlow = MutableStateFlow(false)
 
+  private val substanceModelCache =
+      java.util.concurrent.ConcurrentHashMap<
+          foo.pilz.freaklog.data.substances.classes.SubstanceWithCategories,
+          SubstanceModel,
+      >()
+
   val chipCategoriesFlow: StateFlow<List<CategoryChipModel>> =
       filtersFlow
           .map { filters ->
@@ -107,6 +113,7 @@ class SearchViewModel(
             )
             return@combine newChips
           }
+          .flowOn(defaultDispatcher)
           .stateIn(
               initialValue = emptyList(),
               scope = viewModelScope,
@@ -125,7 +132,7 @@ class SearchViewModel(
                     filterCategories = filters,
                     recentlyUsedSubstanceNamesSorted = recents,
                 )
-                .map { it.toSubstanceModel() }
+                .map { item -> substanceModelCache.getOrPut(item) { item.toSubstanceModel() } }
           }
           .flowOn(defaultDispatcher)
           .stateIn(

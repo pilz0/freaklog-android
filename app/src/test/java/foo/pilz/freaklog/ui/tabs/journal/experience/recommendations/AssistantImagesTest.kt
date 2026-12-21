@@ -33,7 +33,7 @@ class AssistantImagesTest {
           }
       assertEquals(0, server.requestCount)
     } finally {
-      loader.shutdown()
+      clearAssistantImageLoaderForTest()
       server.shutdown()
     }
   }

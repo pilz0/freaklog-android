@@ -5,11 +5,9 @@ import foo.pilz.freaklog.data.room.experiences.CustomSubstanceProfiles
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.data.room.experiences.entities.AdaptiveColor
 import foo.pilz.freaklog.data.room.experiences.entities.SubstanceCompanion
-import foo.pilz.freaklog.data.room.experiences.relations.IngestionWithCompanionAndCustomUnit
 import foo.pilz.freaklog.data.substances.classes.Substance
 import foo.pilz.freaklog.data.substances.classes.Tolerance
 import foo.pilz.freaklog.data.substances.repositories.SubstanceRepository
-import foo.pilz.freaklog.testing.EntityBuilders
 import io.mockk.every
 import io.mockk.mockk
 import java.time.Instant
@@ -88,31 +86,18 @@ class ToleranceChartViewModelTest {
             substance("Alcohol", "2 days", "5 days")
         every { substanceRepo.getSubstance("Caffeine") } returns substance("Caffeine", null, null)
 
-        every { experienceRepo.getSortedIngestionsWithSubstanceCompanionsFlow(1000) } returns
-            flowOf(
-                listOf(
-                    IngestionWithCompanionAndCustomUnit(
-                        EntityBuilders.ingestion(1, "Psilocybin", recentL),
-                        lsdComp,
-                        null,
-                    ),
-                    IngestionWithCompanionAndCustomUnit(
-                        EntityBuilders.ingestion(2, "Alcohol", recentA),
-                        alcComp,
-                        null,
-                    ),
-                    IngestionWithCompanionAndCustomUnit(
-                        EntityBuilders.ingestion(3, "Caffeine", recentL),
-                        null,
-                        null,
-                    ),
-                    IngestionWithCompanionAndCustomUnit(
-                        EntityBuilders.ingestion(4, "MDMA", oldTime),
-                        null,
-                        null,
-                    ),
-                )
+        val allTimes =
+            listOf(
+                foo.pilz.freaklog.data.room.experiences.IngestionNameAndTime("Psilocybin", recentL),
+                foo.pilz.freaklog.data.room.experiences.IngestionNameAndTime("Alcohol", recentA),
+                foo.pilz.freaklog.data.room.experiences.IngestionNameAndTime("Caffeine", recentL),
+                foo.pilz.freaklog.data.room.experiences.IngestionNameAndTime("MDMA", oldTime),
             )
+        every { experienceRepo.getIngestionTimesSinceFlow(any(), 1000) } answers
+            {
+              val since = firstArg<Instant>()
+              flowOf(allTimes.filter { it.time > since })
+            }
         every { experienceRepo.getAllSubstanceCompanionsFlow() } returns
             flowOf(listOf(lsdComp, alcComp))
 

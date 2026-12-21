@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -18,6 +20,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val MAX_STRUCTURE_HEIGHT = 180.dp
 private val VERTICAL_PADDING = 8.dp
@@ -29,11 +33,19 @@ fun MoleculeStructureView(
     substanceName: String,
     modifier: Modifier = Modifier,
 ) {
-  val drawing = remember(svg) { MoleculeDrawing.parse(svg) } ?: return
+  val initial = remember(svg) { MoleculeDrawing.getCached(svg) }
+  val drawingState by
+      produceState<MoleculeDrawing?>(initialValue = initial, key1 = svg) {
+        if (value == null) {
+          value = withContext(Dispatchers.Default) { MoleculeDrawing.parse(svg) }
+        }
+      }
+  val drawing = drawingState ?: return
   val vbWidth = drawing.viewBox.width
   val vbHeight = drawing.viewBox.height
   if (vbWidth <= 0f || vbHeight <= 0f) return
   val foregroundColor = MaterialTheme.colorScheme.onSurface
+  val strokesByWidth = remember(drawing) { buildStrokesByWidth(drawing) }
 
   Canvas(
       modifier =
@@ -83,15 +95,30 @@ fun MoleculeStructureView(
         )
       }
       shape.stroke?.let { strokePaint ->
+        val stroke =
+            strokesByWidth[shape.lineWidth]
+                ?: Stroke(width = shape.lineWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
         drawPath(
             path = shape.path,
             color = strokePaint.resolve(foregroundColor),
-            // CDK always draws round caps and joins; butt caps leave notches where bonds meet.
-            style = Stroke(width = shape.lineWidth, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            style = stroke,
         )
       }
     }
 
     drawContext.canvas.restore()
   }
+}
+
+private fun buildStrokesByWidth(drawing: MoleculeDrawing): Map<Float, Stroke> {
+  val map = HashMap<Float, Stroke>()
+  for (shape in drawing.shapes) {
+    if (shape.stroke != null) {
+      map.getOrPut(shape.lineWidth) {
+        // CDK always draws round caps and joins; butt caps leave notches where bonds meet.
+        Stroke(width = shape.lineWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+      }
+    }
+  }
+  return map
 }

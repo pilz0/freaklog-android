@@ -18,8 +18,10 @@
 
 package foo.pilz.freaklog.ui.tabs.journal.allingestions
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,7 +45,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -176,10 +177,14 @@ private fun IngestionsSectionList(
 ) {
   LazyColumn(modifier = Modifier.fillMaxSize()) {
     sections.forEach { section ->
-      item(key = "header_${section.date}") {
+      item(key = "header_${section.date}", contentType = "header") {
         SectionHeader(date = section.date)
       }
-      items(section.ingestions, key = { it.ingestion.id }) { ingestionWithCompanion ->
+      items(
+          section.ingestions,
+          key = { it.ingestion.id },
+          contentType = { "ingestion" },
+      ) { ingestionWithCompanion ->
         IngestionItem(
             ingestionWithCompanion = ingestionWithCompanion,
             isTimeRelative = isTimeRelative,
@@ -217,8 +222,9 @@ private fun DeleteIngestionDialog(
 
 @Composable
 fun SectionHeader(date: LocalDate) {
+  val dateText = remember(date) { date.getMediumDateText() }
   Text(
-      text = date.getMediumDateText(),
+      text = dateText,
       style = MaterialTheme.typography.titleMedium,
       fontWeight = FontWeight.Bold,
       modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 8.dp),
@@ -238,6 +244,14 @@ fun IngestionItem(
       (ingestionWithCompanion.substanceCompanion?.color ?: AdaptiveColor.RED).getComposeColor(
           isDarkTheme
       )
+  val timeText =
+      remember(ingestion.time, isTimeRelative) {
+        if (isTimeRelative) {
+          getRelativeTimeString(ingestion.time)
+        } else {
+          ingestion.time.getShortTimeText()
+        }
+      }
 
   Row(
       modifier =
@@ -246,11 +260,10 @@ fun IngestionItem(
               .padding(horizontal = horizontalPadding, vertical = 5.dp),
       verticalAlignment = Alignment.CenterVertically,
   ) {
-    Surface(
-        shape = RoundedCornerShape(4.dp),
-        color = color,
-        modifier = Modifier.size(8.dp, 40.dp),
-    ) {}
+    Box(
+        modifier =
+            Modifier.size(8.dp, 40.dp).background(color = color, shape = RoundedCornerShape(4.dp))
+    )
 
     Spacer(modifier = Modifier.width(12.dp))
 
@@ -270,12 +283,7 @@ fun IngestionItem(
     }
 
     Text(
-        text =
-            if (isTimeRelative) {
-              getRelativeTimeString(ingestion.time)
-            } else {
-              ingestion.time.getShortTimeText()
-            },
+        text = timeText,
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

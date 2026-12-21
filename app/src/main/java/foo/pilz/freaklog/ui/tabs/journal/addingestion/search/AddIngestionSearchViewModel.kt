@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -65,20 +66,35 @@ constructor(
     }
   }
 
-  val filteredSubstancesFlow =
+  private val substanceModelCache =
+      java.util.concurrent.ConcurrentHashMap<
+          foo.pilz.freaklog.data.substances.classes.SubstanceWithCategories,
+          foo.pilz.freaklog.ui.tabs.search.SubstanceModel,
+      >()
+
+  private val searchMatchFlow =
       combine(
               searchTextFlow,
               experienceRepo.getSortedLastUsedSubstanceNamesFlow(limit = 200),
           ) { searchText, recents ->
-            return@combine searchRepo
-                .getMatchingSubstances(
+            val matching =
+                searchRepo.getMatchingSubstances(
                     searchText = searchText,
                     filterCategories = emptyList(),
                     recentlyUsedSubstanceNamesSorted = recents,
                 )
-                .map { it.toSubstanceModel() }
+            val models = matching.map { item ->
+              substanceModelCache.getOrPut(item) { item.toSubstanceModel() }
+            }
+            val nameSet = matching.mapTo(HashSet(matching.size * 2)) { it.substance.name }
+            models to nameSet
           }
           .flowOn(Dispatchers.Default)
+          .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5000), replay = 1)
+
+  val filteredSubstancesFlow =
+      searchMatchFlow
+          .map { it.first }
           .stateIn(
               initialValue = emptyList(),
               scope = viewModelScope,
@@ -106,10 +122,9 @@ constructor(
   val filteredCustomUnitsFlow =
       combine(
               customUnitsFlow,
-              filteredSubstancesFlow,
+              searchMatchFlow,
               searchTextFlow,
-          ) { customUnit, filteredSubstances, searchText ->
-            val filteredSubstanceNames = filteredSubstances.mapTo(HashSet()) { it.name }
+          ) { customUnit, (_, filteredSubstanceNames), searchText ->
             customUnit.filter { custom ->
               custom.substanceName in filteredSubstanceNames ||
                   custom.name.contains(
@@ -170,10 +185,9 @@ constructor(
   val filteredSuggestions: StateFlow<List<Suggestion>> =
       combine(
               allSuggestionsFlow,
-              filteredSubstancesFlow,
+              searchMatchFlow,
               searchTextFlow,
-          ) { suggestions, filteredSubstances, searchText ->
-            val substanceNamesSet = filteredSubstances.mapTo(HashSet()) { it.name }
+          ) { suggestions, (_, substanceNamesSet), searchText ->
             suggestions.filter { sug ->
               sug.isInSearch(
                   searchText = searchText,

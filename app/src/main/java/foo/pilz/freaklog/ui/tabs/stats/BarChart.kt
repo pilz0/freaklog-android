@@ -18,7 +18,6 @@
 
 package foo.pilz.freaklog.ui.tabs.stats
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -28,10 +27,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -40,7 +39,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -48,7 +46,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import foo.pilz.freaklog.ui.tabs.stats.substancecompanion.formatSiValue
 import kotlin.math.ceil
@@ -161,13 +158,15 @@ fun BarChart(
   val labelStyle = MaterialTheme.typography.labelSmall
   val colorScheme = MaterialTheme.colorScheme
   val colors =
-      StatsBarChartColors(
-          labelColor = colorScheme.onSurfaceVariant,
-          gridColor = colorScheme.outlineVariant.copy(alpha = 0.55f),
-          axisColor = colorScheme.outlineVariant,
-          selectionColumnColor = colorScheme.onSurface.copy(alpha = 0.06f),
-          emptyStubColor = colorScheme.outlineVariant.copy(alpha = 0.35f),
-      )
+      remember(colorScheme) {
+        StatsBarChartColors(
+            labelColor = colorScheme.onSurfaceVariant,
+            gridColor = colorScheme.outlineVariant.copy(alpha = 0.55f),
+            axisColor = colorScheme.outlineVariant,
+            selectionColumnColor = colorScheme.onSurface.copy(alpha = 0.06f),
+            emptyStubColor = colorScheme.outlineVariant.copy(alpha = 0.35f),
+        )
+      }
 
   val yScale =
       remember(buckets) {
@@ -197,7 +196,6 @@ fun BarChart(
         textMeasurer.measure("0", labelStyle).size.height.toFloat()
       }
 
-  var canvasSize by remember { mutableStateOf(IntSize.Zero) }
   val totalIngestions = remember(buckets) { buckets.sumOf { it.totalCount } }
 
   StatsBarChartCanvas(
@@ -213,8 +211,6 @@ fun BarChart(
       selectedIndex = selectedIndex,
       isDarkTheme = isDarkTheme,
       colors = colors,
-      canvasSize = canvasSize,
-      onCanvasSizeChanged = { canvasSize = it },
       onBarTapped = onBarTapped,
       modifier = modifier,
   )
@@ -235,59 +231,83 @@ private fun StatsBarChartCanvas(
     selectedIndex: Int?,
     isDarkTheme: Boolean,
     colors: StatsBarChartColors,
-    canvasSize: IntSize,
-    onCanvasSizeChanged: (IntSize) -> Unit,
     onBarTapped: ((Int) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
   val reusablePath = remember { Path() }
+  val currentOnBarTapped by rememberUpdatedState(onBarTapped)
   Box(
       modifier =
           modifier.fillMaxWidth().height(height).semantics {
             contentDescription = "Ingestions chart showing $totalIngestions ingestions"
           }
   ) {
-    Canvas(
+    Box(
         modifier =
             Modifier.fillMaxSize()
-                .onSizeChanged(onCanvasSizeChanged)
-                .tapToSelectStatsBucket(buckets.size, yAxisLabelWidth, canvasSize, onBarTapped)
-    ) {
-      val topPad = 2.dp.toPx()
-      val bottomPad = labelHeight + 4.dp.toPx()
-      val bounds =
-          StatsPlotBounds(
-              yAxisLabelWidth = yAxisLabelWidth,
-              totalWidth = size.width,
-              plotTop = topPad,
-              plotBottom = (size.height - bottomPad).coerceAtLeast(topPad + 1f),
-          )
-      drawStatsGrid(bounds, yScale, tickLayouts, colors)
-      drawStatsStackedBars(
-          buckets = buckets,
-          yMax = yScale.yMax.toDouble(),
-          selectedIndex = selectedIndex,
-          isDarkTheme = isDarkTheme,
-          bounds = bounds,
-          xLabelLayouts = xLabelLayouts,
-          xLabelWidths = xLabelWidths,
-          colors = colors,
-          path = reusablePath,
-      )
-    }
+                .tapToSelectStatsBucket(
+                    bucketCount = buckets.size,
+                    yAxisLabelWidth = yAxisLabelWidth,
+                    enabled = onBarTapped != null,
+                    onBarTapped = { currentOnBarTapped?.invoke(it) },
+                )
+                .drawWithCache {
+                  val topPad = 2.dp.toPx()
+                  val bottomPad = labelHeight + 4.dp.toPx()
+                  val bounds =
+                      StatsPlotBounds(
+                          yAxisLabelWidth = yAxisLabelWidth,
+                          totalWidth = size.width,
+                          plotTop = topPad,
+                          plotBottom = (size.height - bottomPad).coerceAtLeast(topPad + 1f),
+                      )
+                  val barGeometry =
+                      computeStatsBarGeometry(
+                          plotWidth = bounds.plotWidth,
+                          bucketCount = buckets.size,
+                          minBarWidthPx = 2.5.dp.toPx(),
+                      )
+                  val xPlacements =
+                      placeStatsXAxisLabels(
+                          labelWidths = xLabelWidths,
+                          plotLeft = bounds.yAxisLabelWidth,
+                          totalWidth = bounds.totalWidth,
+                          barSpacing = barGeometry.barSpacing,
+                          targetGapPx = 8.dp.toPx(),
+                          minGapPx = 4.dp.toPx(),
+                      )
+                  val labelTopY = bounds.plotBottom + 4.dp.toPx()
+                  onDrawBehind {
+                    drawStatsGrid(bounds, yScale, tickLayouts, colors)
+                    drawStatsStackedBars(
+                        buckets = buckets,
+                        yMax = yScale.yMax.toDouble(),
+                        selectedIndex = selectedIndex,
+                        isDarkTheme = isDarkTheme,
+                        bounds = bounds,
+                        barGeometry = barGeometry,
+                        xLabelLayouts = xLabelLayouts,
+                        xPlacements = xPlacements,
+                        labelTopY = labelTopY,
+                        colors = colors,
+                        path = reusablePath,
+                    )
+                  }
+                }
+    )
   }
 }
 
 private fun Modifier.tapToSelectStatsBucket(
     bucketCount: Int,
     yAxisLabelWidth: Float,
-    canvasSize: IntSize,
-    onBarTapped: ((Int) -> Unit)?,
+    enabled: Boolean,
+    onBarTapped: (Int) -> Unit,
 ): Modifier {
-  if (onBarTapped == null) return this
-  return pointerInput(bucketCount, yAxisLabelWidth, canvasSize.width) {
+  if (!enabled) return this
+  return pointerInput(bucketCount, yAxisLabelWidth) {
     detectTapGestures { tap ->
-      val chartW = canvasSize.width.toFloat() - yAxisLabelWidth
+      val chartW = size.width.toFloat() - yAxisLabelWidth
       val spacing = if (bucketCount > 0) chartW / bucketCount else 0f
       if (spacing > 0f && tap.x >= yAxisLabelWidth) {
         val idx = ((tap.x - yAxisLabelWidth) / spacing).toInt().coerceIn(0, bucketCount - 1)
@@ -336,17 +356,13 @@ private fun DrawScope.drawStatsStackedBars(
     selectedIndex: Int?,
     isDarkTheme: Boolean,
     bounds: StatsPlotBounds,
+    barGeometry: StatsBarGeometry,
     xLabelLayouts: List<TextLayoutResult>,
-    xLabelWidths: List<Int>,
+    xPlacements: List<PlacedXAxisLabel>,
+    labelTopY: Float,
     colors: StatsBarChartColors,
     path: Path,
 ) {
-  val barGeometry =
-      computeStatsBarGeometry(
-          plotWidth = bounds.plotWidth,
-          bucketCount = buckets.size,
-          minBarWidthPx = 2.5.dp.toPx(),
-      )
   val minTotalBarHeight = 3.dp.toPx()
   val stubHeight = 2.dp.toPx()
   val radius = (barGeometry.barWidth * 0.22f).coerceAtMost(4.dp.toPx())
@@ -369,31 +385,7 @@ private fun DrawScope.drawStatsStackedBars(
         path = path,
     )
   }
-  drawStatsXAxisLabels(
-      barSpacing = barGeometry.barSpacing,
-      bounds = bounds,
-      xLabelLayouts = xLabelLayouts,
-      xLabelWidths = xLabelWidths,
-  )
-}
-
-private fun DrawScope.drawStatsXAxisLabels(
-    barSpacing: Float,
-    bounds: StatsPlotBounds,
-    xLabelLayouts: List<TextLayoutResult>,
-    xLabelWidths: List<Int>,
-) {
-  val placements =
-      placeStatsXAxisLabels(
-          labelWidths = xLabelWidths,
-          plotLeft = bounds.yAxisLabelWidth,
-          totalWidth = bounds.totalWidth,
-          barSpacing = barSpacing,
-          targetGapPx = 8.dp.toPx(),
-          minGapPx = 4.dp.toPx(),
-      )
-  val labelTopY = bounds.plotBottom + 4.dp.toPx()
-  for (placed in placements) {
+  for (placed in xPlacements) {
     drawText(xLabelLayouts[placed.bucketIndex], topLeft = Offset(placed.leftX, labelTopY))
   }
 }

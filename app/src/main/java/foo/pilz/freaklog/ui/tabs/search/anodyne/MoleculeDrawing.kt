@@ -42,7 +42,19 @@ data class MoleculeDrawing(
 
     /** rx, ry, x-axis-rotation, large-arc-flag, sweep-flag. */
     private const val ARC_FLAG_PARAMS = 5
-    private val cache = mutableMapOf<String, MoleculeDrawing>()
+    private const val MAX_CACHE_ENTRIES = 32
+    private val SPLIT_COORDS_REGEX = Regex("[ ,]+")
+    private val PATH_TOKEN_REGEX =
+        Regex("""[MmLlHhVvCcSsQqTtAaZz]|-?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?""")
+    private val cacheLock = Any()
+    private val cache =
+        object : LinkedHashMap<String, MoleculeDrawing>(MAX_CACHE_ENTRIES, 0.75f, true) {
+          override fun removeEldestEntry(
+              eldest: MutableMap.MutableEntry<String, MoleculeDrawing>
+          ): Boolean = size > MAX_CACHE_ENTRIES
+        }
+
+    fun getCached(svg: String): MoleculeDrawing? = synchronized(cacheLock) { cache[svg] }
 
     data class Style(
         val fill: MoleculePaint? = MoleculePaint.Foreground,
@@ -51,7 +63,7 @@ data class MoleculeDrawing(
     )
 
     fun parse(svg: String): MoleculeDrawing? {
-      cache[svg]?.let {
+      getCached(svg)?.let {
         return it
       }
       return try {
@@ -78,7 +90,7 @@ data class MoleculeDrawing(
 
         val vb = viewBox ?: Rect(0f, 0f, DEFAULT_SIZE, DEFAULT_SIZE)
         val drawing = MoleculeDrawing(vb, shapes)
-        cache[svg] = drawing
+        synchronized(cacheLock) { cache[svg] = drawing }
         drawing
       } catch (e: Exception) {
         Log.w("MoleculeDrawing", "Failed to parse SVG", e)
@@ -128,7 +140,7 @@ data class MoleculeDrawing(
 
     private fun parseSvgViewBox(parser: XmlPullParser): Rect? {
       val vb = parser.getAttributeValue(null, "viewBox") ?: return null
-      val nums = vb.split(Regex("[ ,]+")).mapNotNull { it.toFloatOrNull() }
+      val nums = vb.split(SPLIT_COORDS_REGEX).mapNotNull { it.toFloatOrNull() }
       if (nums.size == 4 && nums[2] > 0 && nums[3] > 0) {
         return Rect(nums[0], nums[1], nums[0] + nums[2], nums[1] + nums[3])
       }
@@ -194,7 +206,7 @@ data class MoleculeDrawing(
         lineWidth: Float,
     ): MoleculeShape? {
       val pts =
-          parser.getAttributeValue(null, "points")?.split(Regex("[ ,]+"))?.mapNotNull {
+          parser.getAttributeValue(null, "points")?.split(SPLIT_COORDS_REGEX)?.mapNotNull {
             it.toFloatOrNull()
           }
       if (pts == null || pts.size < 4) return null
@@ -271,11 +283,7 @@ data class MoleculeDrawing(
 
     private fun parseSvgPath(d: String): Path? {
       return try {
-        val tokens =
-            Regex("""[MmLlHhVvCcSsQqTtAaZz]|-?(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?""")
-                .findAll(d)
-                .map { it.value }
-                .toList()
+        val tokens = PATH_TOKEN_REGEX.findAll(d).map { it.value }.toList()
 
         val cursor = PathCursor(tokens)
         val state = PathState()

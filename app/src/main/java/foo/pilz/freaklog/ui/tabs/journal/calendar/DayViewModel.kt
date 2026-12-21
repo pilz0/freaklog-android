@@ -31,6 +31,8 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,6 +46,10 @@ constructor(
     val experienceRepo: ExperienceRepository,
 ) : ViewModel() {
 
+  companion object {
+    private const val MAX_CACHED_MONTHS = 36
+  }
+
   private val _monthData =
       MutableStateFlow<Map<YearMonth, Map<LocalDate, ExperienceInfo>>>(emptyMap())
   val monthData: StateFlow<Map<YearMonth, Map<LocalDate, ExperienceInfo>>> =
@@ -52,18 +58,53 @@ constructor(
   private val requestedMonths = ConcurrentHashMap.newKeySet<YearMonth>()
 
   fun ensureMonthLoaded(yearMonth: YearMonth) {
-    if (!requestedMonths.add(yearMonth)) return
+    ensureMonthsLoaded(listOf(yearMonth))
+  }
+
+  fun ensureMonthsLoaded(months: Collection<YearMonth>) {
+    val missing = months.distinct().filter { requestedMonths.add(it) }
+    if (missing.isEmpty()) return
     viewModelScope.launch(Dispatchers.IO) {
-      try {
-        val loaded = loadMonthInfo(yearMonth)
-        _monthData.update { it + (yearMonth to loaded) }
-      } catch (ce: CancellationException) {
-        requestedMonths.remove(yearMonth)
-        throw ce
-      } catch (e: Exception) {
-        requestedMonths.remove(yearMonth)
-        android.util.Log.w("DayViewModel", "Failed to load month $yearMonth", e)
+      val loadedPairs =
+          missing
+              .map { ym ->
+                async {
+                  try {
+                    ym to loadMonthInfo(ym)
+                  } catch (ce: CancellationException) {
+                    requestedMonths.remove(ym)
+                    throw ce
+                  } catch (e: Exception) {
+                    requestedMonths.remove(ym)
+                    android.util.Log.w("DayViewModel", "Failed to load month $ym", e)
+                    null
+                  }
+                }
+              }
+              .awaitAll()
+              .filterNotNull()
+      if (loadedPairs.isEmpty()) return@launch
+      val evicted = mutableListOf<YearMonth>()
+      _monthData.update { current ->
+        val updated =
+            LinkedHashMap<YearMonth, Map<LocalDate, ExperienceInfo>>(
+                current.size + loadedPairs.size
+            )
+        for ((key, value) in current) {
+          updated[key] = value
+        }
+        for ((ym, info) in loadedPairs) {
+          updated.remove(ym)
+          updated[ym] = info
+        }
+        while (updated.size > MAX_CACHED_MONTHS) {
+          val eldestKey = updated.entries.first().key
+          updated.remove(eldestKey)
+          evicted.add(eldestKey)
+        }
+        updated
       }
+      requestedMonths.removeAll(evicted.toSet())
     }
   }
 

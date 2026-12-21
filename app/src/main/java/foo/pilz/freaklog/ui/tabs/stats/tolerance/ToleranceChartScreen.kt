@@ -18,7 +18,6 @@
 
 package foo.pilz.freaklog.ui.tabs.stats.tolerance
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -293,14 +293,21 @@ fun ToleranceChart(
 
   if (toleranceWindows.isEmpty()) return
 
-  val now = Instant.now()
+  val bounds =
+      remember(toleranceWindows, sinceDate) {
+        val currentNow = Instant.now()
+        val maxInWindows = toleranceWindows.maxOfOrNull { it.end } ?: currentNow
+        val resolvedMax = if (maxInWindows > currentNow) maxInWindows else currentNow
+        val duration = Duration.between(sinceDate, resolvedMax).toMillis().coerceAtLeast(1L)
+        ToleranceChartBounds(
+            maxTime = resolvedMax,
+            totalDuration = duration,
+            nowMillis = currentNow.toEpochMilli(),
+            minTimeMillis = sinceDate.toEpochMilli(),
+            maxTimeMillis = resolvedMax.toEpochMilli(),
+        )
+      }
   val minTime = sinceDate
-  val maxTimeInWindows = toleranceWindows.maxOfOrNull { it.end } ?: now
-  val maxTime = if (maxTimeInWindows > now) maxTimeInWindows else now
-
-  val totalDuration = Duration.between(minTime, maxTime).toMillis().coerceAtLeast(1L)
-  val nowMillis = now.toEpochMilli()
-  val minTimeMillis = minTime.toEpochMilli()
 
   // Distinct substances, sorted if needed. The input list toleranceWindows contains all windows.
   // We need to know which substance goes to which row.
@@ -344,66 +351,77 @@ fun ToleranceChart(
       val nowLineColor = MaterialTheme.colorScheme.onSurface
       val gridColor =
           if (isDarkTheme) Color.White.copy(alpha = 0.1f) else Color.Black.copy(alpha = 0.1f)
-      val maxTimeMillis = maxTime.toEpochMilli()
-      val oneWeekMillis = Duration.ofDays(7).toMillis()
-      Box(modifier = Modifier.weight(1f).height(chartHeight)) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-          val canvasWidth = size.width
-          val canvasHeight = size.height
-          val singleRowHeight = canvasHeight / numberOfRows
-          val cornerRadiusPx = 4.dp.toPx()
-          val cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx)
-          val barHeight = singleRowHeight * 0.6f
-          val barTopOffset = (singleRowHeight - barHeight) / 2f
+      val gridStepMillis =
+          remember(bounds.totalDuration) { adaptiveGridStepMillis(bounds.totalDuration) }
+      Box(
+          modifier =
+              Modifier.weight(1f).height(chartHeight).drawWithCache {
+                val canvasWidth = size.width
+                val canvasHeight = size.height
+                val singleRowHeight = canvasHeight / numberOfRows
+                val cornerRadiusPx = 4.dp.toPx()
+                val cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx)
+                val barHeight = singleRowHeight * 0.6f
+                val barTopOffset = (singleRowHeight - barHeight) / 2f
+                onDrawBehind {
+                  var currentGridTime = bounds.minTimeMillis
+                  while (currentGridTime <= bounds.maxTimeMillis) {
+                    val gridX =
+                        ((currentGridTime - bounds.minTimeMillis).toFloat() /
+                            bounds.totalDuration) * canvasWidth
+                    if (gridX in 0f..canvasWidth) {
+                      drawLine(
+                          color = gridColor,
+                          start = Offset(gridX, 0f),
+                          end = Offset(gridX, canvasHeight),
+                          strokeWidth = 1f,
+                      )
+                    }
+                    currentGridTime += gridStepMillis
+                  }
 
-          var currentGridTime = minTimeMillis
-          while (currentGridTime <= maxTimeMillis) {
-            val gridX = ((currentGridTime - minTimeMillis).toFloat() / totalDuration) * canvasWidth
-            if (gridX in 0f..canvasWidth) {
-              drawLine(
-                  color = gridColor,
-                  start = Offset(gridX, 0f),
-                  end = Offset(gridX, canvasHeight),
-                  strokeWidth = 1f,
-              )
-            }
-            currentGridTime += oneWeekMillis
-          }
+                  toleranceWindows.forEach { window ->
+                    val substanceIndex = substanceIndexByName[window.substanceName] ?: -1
+                    if (substanceIndex >= 0) {
+                      val startMillis =
+                          window.start.toEpochMilli().coerceAtLeast(bounds.minTimeMillis)
+                      val endMillis = window.end.toEpochMilli()
 
-          toleranceWindows.forEach { window ->
-            val substanceIndex = substanceIndexByName[window.substanceName] ?: -1
-            if (substanceIndex >= 0) {
-              val startMillis = window.start.toEpochMilli().coerceAtLeast(minTimeMillis)
-              val endMillis = window.end.toEpochMilli()
+                      if (endMillis > bounds.minTimeMillis) {
+                        val startX =
+                            ((startMillis - bounds.minTimeMillis).toFloat() /
+                                bounds.totalDuration) * canvasWidth
+                        val endX =
+                            ((endMillis - bounds.minTimeMillis).toFloat() / bounds.totalDuration) *
+                                canvasWidth
+                        val topY = substanceIndex * singleRowHeight
+                        val barWidth = (endX - startX).coerceAtLeast(2f)
 
-              if (endMillis > minTimeMillis) {
-                val startX = ((startMillis - minTimeMillis).toFloat() / totalDuration) * canvasWidth
-                val endX = ((endMillis - minTimeMillis).toFloat() / totalDuration) * canvasWidth
-                val topY = substanceIndex * singleRowHeight
-                val barWidth = (endX - startX).coerceAtLeast(2f) // Minimum visible width
+                        drawRoundRect(
+                            color = window.barColor(isDarkTheme),
+                            topLeft = Offset(startX, topY + barTopOffset),
+                            size = Size(barWidth, barHeight),
+                            cornerRadius = cornerRadius,
+                        )
+                      }
+                    }
+                  }
 
-                drawRoundRect(
-                    color = window.barColor(isDarkTheme),
-                    topLeft = Offset(startX, topY + barTopOffset),
-                    size = Size(barWidth, barHeight),
-                    cornerRadius = cornerRadius,
-                )
+                  // Draw current time line
+                  val nowX =
+                      ((bounds.nowMillis - bounds.minTimeMillis).toFloat() / bounds.totalDuration) *
+                          canvasWidth
+                  if (nowX in 0f..canvasWidth) {
+                    drawLine(
+                        color = nowLineColor,
+                        start = Offset(nowX, 0f),
+                        end = Offset(nowX, canvasHeight),
+                        strokeWidth = 2f,
+                    )
+                  }
+                }
               }
-            }
-          }
-
-          // Draw current time line
-          val nowX = ((nowMillis - minTimeMillis).toFloat() / totalDuration) * canvasWidth
-          if (nowX in 0f..canvasWidth) {
-            drawLine(
-                color = nowLineColor,
-                start = Offset(nowX, 0f),
-                end = Offset(nowX, canvasHeight),
-                strokeWidth = 2f,
-            )
-          }
-        }
-      }
+      )
     }
 
     // Time labels below chart
@@ -424,8 +442,8 @@ fun ToleranceChart(
 
         Text(
             text =
-                if (isTimeRelative) getRelativeTimeLabel(maxTime)
-                else maxTime.getStringOfPattern("MMM d"),
+                if (isTimeRelative) getRelativeTimeLabel(bounds.maxTime)
+                else bounds.maxTime.getStringOfPattern("MMM d"),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.align(Alignment.CenterEnd),
@@ -514,3 +532,22 @@ internal fun datePickerUtcMillisToInstant(
         .toLocalDate()
         .atStartOfDay(zoneId)
         .toInstant()
+
+private data class ToleranceChartBounds(
+    val maxTime: Instant,
+    val totalDuration: Long,
+    val nowMillis: Long,
+    val minTimeMillis: Long,
+    val maxTimeMillis: Long,
+)
+
+private val GRID_STEP_DAYS = longArrayOf(7L, 14L, 30L, 90L, 180L, 365L)
+
+private fun adaptiveGridStepMillis(totalDurationMillis: Long): Long {
+  val dayMillis = Duration.ofDays(1).toMillis()
+  for (days in GRID_STEP_DAYS) {
+    val step = days * dayMillis
+    if (totalDurationMillis / step <= 30L) return step
+  }
+  return (totalDurationMillis / 30L).coerceAtLeast(dayMillis)
+}

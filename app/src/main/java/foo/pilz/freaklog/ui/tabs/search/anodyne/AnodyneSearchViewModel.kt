@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import foo.pilz.freaklog.data.anodyne.AnodyneRepository
 import foo.pilz.freaklog.data.anodyne.model.AnodyneIndexEntry
+import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -31,12 +32,19 @@ constructor(
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
+  private class IndexedEntry(
+      val entry: AnodyneIndexEntry,
+      val titleLower: String,
+      val abbrevLowers: List<String>,
+      val classLowers: List<String>,
+  )
+
   private val initialQuery: String = savedStateHandle.get<String>("query") ?: ""
   private val _searchQuery = MutableStateFlow(initialQuery)
   val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
   val queryFlow: StateFlow<String> = _searchQuery.asStateFlow()
 
-  private val allEntriesFlow = MutableStateFlow<List<AnodyneIndexEntry>>(emptyList())
+  private var indexedEntries: List<IndexedEntry> = emptyList()
   private val isLoadingFlow = MutableStateFlow(true)
   private val errorMessageFlow = MutableStateFlow<String?>(null)
 
@@ -65,7 +73,7 @@ constructor(
 
   fun onSearchQueryChange(newQuery: String) {
     _searchQuery.value = newQuery
-    _filteredEntries.value = filterAndRank(allEntriesFlow.value, newQuery)
+    _filteredEntries.value = filterAndRankIndexed(indexedEntries, newQuery)
   }
 
   fun onQueryChange(newQuery: String) {
@@ -83,8 +91,9 @@ constructor(
       val result = repository.getIndexEntries()
       result.fold(
           onSuccess = { entries ->
-            allEntriesFlow.value = entries
-            _filteredEntries.value = filterAndRank(entries, _searchQuery.value)
+            val indexed = entries.map(::toIndexedEntry).sortedBy { it.titleLower }
+            indexedEntries = indexed
+            _filteredEntries.value = filterAndRankIndexed(indexed, _searchQuery.value)
           },
           onFailure = { error ->
             errorMessageFlow.value = error.message ?: "Failed to load index"
@@ -94,36 +103,47 @@ constructor(
     }
   }
 
+  private fun toIndexedEntry(entry: AnodyneIndexEntry): IndexedEntry =
+      IndexedEntry(
+          entry = entry,
+          titleLower = entry.title.lowercase(Locale.ROOT),
+          abbrevLowers = entry.abbreviations.map { it.lowercase(Locale.ROOT) },
+          classLowers = entry.classes.map { it.lowercase(Locale.ROOT) },
+      )
+
+  private fun filterAndRankIndexed(
+      entries: List<IndexedEntry>,
+      query: String,
+  ): List<AnodyneIndexEntry> {
+    val q = query.trim().lowercase(Locale.ROOT)
+    if (q.isEmpty()) {
+      return entries.map { it.entry }
+    }
+    return entries
+        .mapNotNull { item ->
+          val score =
+              when {
+                item.titleLower == q -> 0
+                item.abbrevLowers.any { it == q } -> 1
+                item.titleLower.startsWith(q) -> 2
+                item.abbrevLowers.any { it.startsWith(q) } -> 3
+                item.titleLower.contains(q) -> 4
+                item.abbrevLowers.any { it.contains(q) } -> 5
+                item.classLowers.any { it.contains(q) } -> 6
+                else -> -1
+              }
+          if (score >= 0) score to item else null
+        }
+        .sortedWith(compareBy({ it.first }, { it.second.titleLower }))
+        .map { it.second.entry }
+  }
+
   internal fun filterAndRank(
       entries: List<AnodyneIndexEntry>,
       query: String,
-  ): List<AnodyneIndexEntry> {
-    val q = query.trim().lowercase()
-    if (q.isEmpty()) {
-      return entries.sortedBy { it.title.lowercase() }
-    }
-
-    return entries
-        .mapNotNull { entry ->
-          val titleLower = entry.title.lowercase()
-          val abbrevLowers = entry.abbreviations.map { it.lowercase() }
-          val classLowers = entry.classes.map { it.lowercase() }
-
-          val score =
-              when {
-                titleLower == q -> 0
-                abbrevLowers.any { it == q } -> 1
-                titleLower.startsWith(q) -> 2
-                abbrevLowers.any { it.startsWith(q) } -> 3
-                titleLower.contains(q) -> 4
-                abbrevLowers.any { it.contains(q) } -> 5
-                classLowers.any { it.contains(q) } -> 6
-                else -> -1
-              }
-
-          if (score >= 0) score to entry else null
-        }
-        .sortedWith(compareBy({ it.first }, { it.second.title.lowercase() }))
-        .map { it.second }
-  }
+  ): List<AnodyneIndexEntry> =
+      filterAndRankIndexed(
+          entries.map(::toIndexedEntry).sortedBy { it.titleLower },
+          query,
+      )
 }

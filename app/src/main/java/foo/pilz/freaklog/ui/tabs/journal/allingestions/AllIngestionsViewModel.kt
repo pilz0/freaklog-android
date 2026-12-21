@@ -89,17 +89,25 @@ constructor(
       ingestions: List<IngestionWithCompanionAndCustomUnit>
   ): List<IngestionSection> {
     val zone = ZoneId.systemDefault()
-    return ingestions
-        .groupBy { ingestionWithCompanion ->
-          ingestionWithCompanion.ingestion.time.atZone(zone).toLocalDate()
+    val alreadySorted =
+        (1 until ingestions.size).all { i ->
+          ingestions[i - 1].ingestion.time >= ingestions[i].ingestion.time
         }
-        .map { (date, ingestionList) ->
-          IngestionSection(
-              date = date,
-              ingestions = ingestionList.sortedByDescending { it.ingestion.time },
-          )
-        }
-        .sortedByDescending { it.date }
+    val sorted =
+        if (alreadySorted) ingestions else ingestions.sortedByDescending { it.ingestion.time }
+    val sections =
+        sorted
+            .groupBy { ingestionWithCompanion ->
+              ingestionWithCompanion.ingestion.time.atZone(zone).toLocalDate()
+            }
+            .map { (date, ingestionList) ->
+              IngestionSection(
+                  date = date,
+                  ingestions = ingestionList,
+              )
+            }
+    val datesSorted = (1 until sections.size).all { i -> sections[i - 1].date >= sections[i].date }
+    return if (datesSorted) sections else sections.sortedByDescending { it.date }
   }
 
   fun setSearchText(text: String) {

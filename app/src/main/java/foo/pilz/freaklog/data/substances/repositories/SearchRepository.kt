@@ -110,12 +110,14 @@ class SearchRepository @Inject constructor(val substanceRepo: SubstanceRepositor
     return sortMatchingEntries(
         matchingEntries = matchingEntries,
         recentlyUsedSubstanceNamesSorted = recentlyUsedSubstanceNamesSorted,
+        precomputedByName = if (matchingEntries === index.entries) index.byName else null,
     )
   }
 
   private fun sortMatchingEntries(
       matchingEntries: List<IndexedSubstance>,
       recentlyUsedSubstanceNamesSorted: List<String>,
+      precomputedByName: Map<String, IndexedSubstance>? = null,
   ): List<SubstanceWithCategories> {
     if (matchingEntries.isEmpty()) return emptyList()
 
@@ -123,7 +125,7 @@ class SearchRepository @Inject constructor(val substanceRepo: SubstanceRepositor
     val emitted = HashSet<String>(matchingEntries.size * 2)
 
     if (recentlyUsedSubstanceNamesSorted.isNotEmpty()) {
-      val matchingByName = matchingEntries.associateBy { it.name }
+      val matchingByName = precomputedByName ?: matchingEntries.associateBy { it.name }
       for (recentName in recentlyUsedSubstanceNamesSorted) {
         val entry = matchingByName[recentName]
         if (entry != null && emitted.add(recentName)) {

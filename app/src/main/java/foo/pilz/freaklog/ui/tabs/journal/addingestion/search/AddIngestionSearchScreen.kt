@@ -222,10 +222,14 @@ fun AddIngestionSearchScreen(
       )
       LazyColumn {
         if (filteredSubstanceGroups.isNotEmpty()) {
-          stickyHeader {
+          stickyHeader(key = "header_groups", contentType = "header") {
             SectionHeader(title = "Substance groups")
           }
-          items(filteredSubstanceGroups, key = { "sg_${it.group.id}" }) { group ->
+          items(
+              filteredSubstanceGroups,
+              key = { "sg_${it.group.id}" },
+              contentType = { "substance_group" },
+          ) { group ->
             SubstanceGroupRow(
                 group = group,
                 onTap = { navigateToSubstanceGroupFinish(group.group.id) },
@@ -234,7 +238,7 @@ fun AddIngestionSearchScreen(
           }
         }
         if (suggestions.isNotEmpty()) {
-          stickyHeader {
+          stickyHeader(key = "header_suggestions", contentType = "header") {
             SectionHeader(title = "Quick logging")
           }
         }
@@ -249,6 +253,7 @@ fun AddIngestionSearchScreen(
                     "custom:${suggestion.customSubstance.id}:${suggestion.administrationRoute}"
               }
             },
+            contentType = { _, _ -> "suggestion" },
         ) { index, suggestion ->
           SuggestionRow(
               suggestion = suggestion,
@@ -262,23 +267,26 @@ fun AddIngestionSearchScreen(
           }
         }
         if (filteredCustomSubstances.isNotEmpty()) {
-          stickyHeader {
+          stickyHeader(key = "header_custom_substances", contentType = "header") {
             SectionHeader(title = "Custom substances")
           }
         }
         itemsIndexed(
             filteredCustomSubstances,
             key = { _, customSubstance -> "customSubstance:${customSubstance.id}" },
+            contentType = { _, _ -> "substance" },
         ) { index, customSubstance ->
           SubstanceRowAddIngestion(
               substanceModel =
-                  SubstanceModel(
-                      name = customSubstance.name,
-                      commonNames = emptyList(),
-                      categories = emptyList(),
-                      hasSaferUse = false,
-                      hasInteractions = false,
-                  ),
+                  remember(customSubstance.name) {
+                    SubstanceModel(
+                        name = customSubstance.name,
+                        commonNames = emptyList(),
+                        categories = emptyList(),
+                        hasSaferUse = false,
+                        hasInteractions = false,
+                    )
+                  },
               onTap = {
                 navigateToCustomSubstanceChooseRoute(customSubstance.name)
               },
@@ -288,13 +296,14 @@ fun AddIngestionSearchScreen(
           }
         }
         if (filteredCustomUnits.isNotEmpty()) {
-          stickyHeader {
+          stickyHeader(key = "header_custom_units", contentType = "header") {
             SectionHeader(title = "Custom units")
           }
         }
         itemsIndexed(
             filteredCustomUnits,
             key = { _, customUnit -> "customUnit:${customUnit.id}" },
+            contentType = { _, _ -> "custom_unit" },
         ) { index, customUnit ->
           CustomUnitRowAddIngestion(
               customUnit = customUnit,
@@ -305,11 +314,15 @@ fun AddIngestionSearchScreen(
           }
         }
         if (filteredSubstances.isNotEmpty()) {
-          stickyHeader {
+          stickyHeader(key = "header_substances", contentType = "header") {
             SectionHeader(title = "Substances")
           }
         }
-        items(filteredSubstances, key = { it.name }) { substance ->
+        items(
+            filteredSubstances,
+            key = { it.name },
+            contentType = { "substance" },
+        ) { substance ->
           SubstanceRowAddIngestion(
               substanceModel = substance,
               onTap = {
@@ -324,7 +337,7 @@ fun AddIngestionSearchScreen(
           )
           HorizontalDivider()
         }
-        item {
+        item(key = "add_custom_substance", contentType = "footer") {
           HorizontalDivider()
           TextButton(
               onClick = navigateToAddCustomSubstanceScreen,
@@ -339,7 +352,7 @@ fun AddIngestionSearchScreen(
           }
           HorizontalDivider()
         }
-        item {
+        item(key = "empty_message", contentType = "empty") {
           if (filteredSubstances.isEmpty() && filteredCustomSubstances.isEmpty()) {
             Text("No matching substance found", modifier = Modifier.padding(10.dp))
           }

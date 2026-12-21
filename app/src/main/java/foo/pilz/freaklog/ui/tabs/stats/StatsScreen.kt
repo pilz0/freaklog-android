@@ -201,14 +201,6 @@ private fun StatsLoadedContent(
   val spacing = LocalSpacing.current
   val performHaptic = rememberHaptic()
   val isDarkTheme = isSystemInDarkTheme()
-  var selectedBucketIndex by
-      remember(
-          statsModel.selectedOption,
-          statsModel.consumerName,
-          statsModel.chartBuckets,
-      ) {
-        mutableStateOf<Int?>(null)
-      }
   LazyColumn(
       modifier = Modifier.fillMaxSize(),
       contentPadding =
@@ -220,26 +212,26 @@ private fun StatsLoadedContent(
           ),
       verticalArrangement = Arrangement.spacedBy(spacing.md),
   ) {
-    item(key = "overview_row") { StatsOverviewRow(statsModel = statsModel) }
-    item(key = "activity_chart") {
+    item(key = "overview_row", contentType = "overview") {
+      StatsOverviewRow(statsModel = statsModel)
+    }
+    item(key = "activity_chart", contentType = "activity_chart") {
       StatsActivityChartCard(
           statsModel = statsModel,
-          selectedBucketIndex = selectedBucketIndex,
           isDarkTheme = isDarkTheme,
-          onSelectBucket = { idx ->
-            performHaptic(HapticType.TICK)
-            selectedBucketIndex = if (selectedBucketIndex == idx) null else idx
-          },
-          onClearSelection = { selectedBucketIndex = null },
       )
     }
-    item(key = "substances_header") {
+    item(key = "substances_header", contentType = "section_header") {
       SubstancesSectionHeader(
           sortOption = statsModel.sortOption,
           onChangeSortOption = callbacks.onChangeSortOption,
       )
     }
-    items(statsModel.statItems, key = { it.substanceName }) { subStat ->
+    items(
+        statsModel.statItems,
+        key = { it.substanceName },
+        contentType = { "substance_stat" },
+    ) { subStat ->
       SubstanceStatCard(
           stat = subStat,
           isDarkTheme = isDarkTheme,
@@ -389,12 +381,18 @@ private fun OverviewMetricItem(
 @Composable
 private fun StatsActivityChartCard(
     statsModel: StatsModel,
-    selectedBucketIndex: Int?,
     isDarkTheme: Boolean,
-    onSelectBucket: (Int) -> Unit,
-    onClearSelection: () -> Unit,
 ) {
   val spacing = LocalSpacing.current
+  val performHaptic = rememberHaptic()
+  var selectedBucketIndex by
+      remember(
+          statsModel.selectedOption,
+          statsModel.consumerName,
+          statsModel.chartBuckets,
+      ) {
+        mutableStateOf<Int?>(null)
+      }
 
   ElevatedCard(modifier = Modifier.fillMaxWidth()) {
     Column(
@@ -410,13 +408,16 @@ private fun StatsActivityChartCard(
         SelectedStatsBucketStrip(
             bucket = selectedBucket,
             isDarkTheme = isDarkTheme,
-            onDismiss = onClearSelection,
+            onDismiss = { selectedBucketIndex = null },
         )
       }
       BarChart(
           buckets = statsModel.chartBuckets,
           selectedIndex = selectedBucketIndex,
-          onBarTapped = onSelectBucket,
+          onBarTapped = { idx ->
+            performHaptic(HapticType.TICK)
+            selectedBucketIndex = if (selectedBucketIndex == idx) null else idx
+          },
       )
     }
   }

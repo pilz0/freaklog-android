@@ -271,9 +271,11 @@ private fun SubstanceCompanionContent(
       verticalArrangement = Arrangement.spacedBy(spacing.md),
       horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    item(key = "summary_section") { SubstanceSummarySection(state = state) }
+    item(key = "summary_section", contentType = "summary") {
+      SubstanceSummarySection(state = state)
+    }
 
-    item(key = "dosage_chart") {
+    item(key = "dosage_chart", contentType = "dosage_chart") {
       DosageChartCard(
           state = state,
           substanceColor = substanceColor,
@@ -281,7 +283,7 @@ private fun SubstanceCompanionContent(
       )
     }
 
-    item(key = "frequency_section") {
+    item(key = "frequency_section", contentType = "frequency") {
       SubstanceFrequencySection(
           frequency = state.frequency,
           barColor = substanceColor,
@@ -289,17 +291,17 @@ private fun SubstanceCompanionContent(
     }
 
     if (state.tolerance != null || state.crossTolerances.isNotEmpty()) {
-      item(key = "tolerance_section") {
+      item(key = "tolerance_section", contentType = "tolerance") {
         ToleranceCard(tolerance = state.tolerance, crossTolerances = state.crossTolerances)
       }
     }
 
     if (bursts != null) {
-      item(key = "history_header") {
+      item(key = "history_header", contentType = "history_header") {
         HistoryHeader(burstCount = bursts.size, substanceColor = substanceColor)
       }
       if (bursts.isEmpty()) {
-        item(key = "history_empty") {
+        item(key = "history_empty", contentType = "history_empty") {
           EmptyScreenDisclaimer(
               title = "No ingestions logged",
               description =
@@ -307,7 +309,7 @@ private fun SubstanceCompanionContent(
           )
         }
       } else {
-        items(bursts, key = { it.experience.id }) { burst ->
+        items(bursts, key = { it.experience.id }, contentType = { "burst" }) { burst ->
           Column(
               modifier = Modifier.fillMaxWidth(),
               horizontalAlignment = Alignment.CenterHorizontally,
@@ -992,6 +994,8 @@ private fun ExperienceBurstCard(
     onClick: () -> Unit,
 ) {
   val spacing = LocalSpacing.current
+  val formattedDate =
+      remember(burst.experience.sortDate) { burst.experience.sortDate.getDateWithWeekdayText() }
   ElevatedCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
     Column(modifier = Modifier.padding(horizontal = spacing.lg, vertical = spacing.md)) {
       Row(
@@ -1007,7 +1011,7 @@ private fun ExperienceBurstCard(
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            text = burst.experience.sortDate.getDateWithWeekdayText(),
+            text = formattedDate,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -1036,21 +1040,33 @@ fun IngestionRowOnSubstanceCompanionScreen(
 ) {
   val locales = LocalConfiguration.current.locales
   val locale = if (locales.isEmpty) Locale.ROOT else locales[0]
+  val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
+  val text =
+      remember(ingestionAndCustomUnit, locale, secondaryColor) {
+        buildAnnotatedString {
+          append(ingestionAndCustomUnit.doseDescription)
+          ingestionAndCustomUnit.customUnit?.name?.takeIf(String::isNotBlank)?.let {
+            append(" $it")
+          }
+          withStyle(style = SpanStyle(color = secondaryColor)) {
+            val routeText =
+                ingestionAndCustomUnit.ingestion.administrationRoute.displayText.lowercase(locale)
+            ingestionAndCustomUnit.customUnitDose?.calculatedDoseDescription?.let {
+              append(" = $it")
+            }
+            append(" · $routeText")
+          }
+        }
+      }
+  val timeText =
+      remember(ingestionAndCustomUnit.ingestion.time) {
+        ingestionAndCustomUnit.ingestion.time.getShortTimeText()
+      }
   Row(
       modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
   ) {
-    val text = buildAnnotatedString {
-      append(ingestionAndCustomUnit.doseDescription)
-      ingestionAndCustomUnit.customUnit?.name?.takeIf(String::isNotBlank)?.let { append(" $it") }
-      withStyle(style = SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
-        val routeText =
-            ingestionAndCustomUnit.ingestion.administrationRoute.displayText.lowercase(locale)
-        ingestionAndCustomUnit.customUnitDose?.calculatedDoseDescription?.let { append(" = $it") }
-        append(" · $routeText")
-      }
-    }
     Text(
         text = text,
         style = MaterialTheme.typography.bodyMedium,
@@ -1058,9 +1074,9 @@ fun IngestionRowOnSubstanceCompanionScreen(
         modifier = Modifier.weight(1f),
     )
     Text(
-        text = ingestionAndCustomUnit.ingestion.time.getShortTimeText(),
+        text = timeText,
         style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = secondaryColor,
         modifier = Modifier.padding(start = 12.dp),
         maxLines = 1,
     )

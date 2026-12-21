@@ -1,6 +1,5 @@
 package foo.pilz.freaklog.ui.tabs.stats.substancecompanion
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -18,11 +17,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -33,7 +32,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -43,7 +41,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import foo.pilz.freaklog.data.substances.AdministrationRoute
 import foo.pilz.freaklog.data.substances.classes.roa.DoseClass
@@ -306,7 +303,7 @@ private fun DosageBarChartCanvas(
       remember(density) {
         with(density) { PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx()), 0f) }
       }
-  var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+  val currentOnBarTapped by rememberUpdatedState(onBarTapped)
 
   Box(
       modifier =
@@ -314,94 +311,155 @@ private fun DosageBarChartCanvas(
             contentDescription = geometry.chartDescription
           }
   ) {
-    Canvas(
+    Box(
         modifier =
             Modifier.fillMaxSize()
-                .onSizeChanged { canvasSize = it }
-                .tapToSelectBar(buckets.size, geometry.yAxisLabelWidth, canvasSize, onBarTapped)
-    ) {
-      val topPad = (geometry.labelHeight / 2f + 4.dp.toPx()).coerceAtLeast(10.dp.toPx())
-      val bottomPad = geometry.labelHeight + 10.dp.toPx()
-      val bounds =
-          ChartPlotBounds(
-              yAxisLabelWidth = geometry.yAxisLabelWidth,
-              totalWidth = size.width,
-              plotTop = topPad,
-              plotBottom = (size.height - bottomPad).coerceAtLeast(topPad + 1f),
-          )
-      drawYAxisGrid(
-          bounds = bounds,
-          yScale = geometry.yScale,
-          tickLayouts = geometry.tickLayouts,
-          colors = colors,
-      )
-      drawDosageBars(
-          buckets = buckets,
-          yValues = yValues,
-          yMax = geometry.yScale.yMax,
-          selectedIndex = config.selectedIndex,
-          bounds = bounds,
-          bucketLabelLayouts = geometry.bucketLabelLayouts,
-          widestLabel = geometry.widestBucketLabel,
-          colors = colors,
-          path = reusablePath,
-      )
-      drawThresholds(
-          thresholds = geometry.convertedThresholds,
-          yMax = geometry.yScale.yMax,
-          bounds = bounds,
-          labelHeight = geometry.labelHeight,
-          thresholdLayouts = geometry.thresholdLayouts,
-          dash = thresholdDash,
-          colors = colors,
-      )
-      drawAverageAndTrendLines(
-          bucketCount = yValues.size,
-          yMax = geometry.yScale.yMax,
-          summaryStats = geometry.summaryStats,
-          showAverage = config.showAverage,
-          showTrendLine = config.showTrendLine,
-          averageDash = averageDash,
-          bounds = bounds,
-          colors = colors,
-      )
-    }
+                .tapToSelectBar(
+                    bucketCount = buckets.size,
+                    yAxisLabelWidth = geometry.yAxisLabelWidth,
+                    enabled = onBarTapped != null,
+                    onBarTapped = { currentOnBarTapped?.invoke(it) },
+                )
+                .drawWithCache {
+                  val topPad = (geometry.labelHeight / 2f + 4.dp.toPx()).coerceAtLeast(10.dp.toPx())
+                  val bottomPad = geometry.labelHeight + 10.dp.toPx()
+                  val bounds =
+                      ChartPlotBounds(
+                          yAxisLabelWidth = geometry.yAxisLabelWidth,
+                          totalWidth = size.width,
+                          plotTop = topPad,
+                          plotBottom = (size.height - bottomPad).coerceAtLeast(topPad + 1f),
+                      )
+                  val placedThresholds =
+                      geometry.convertedThresholds?.let {
+                        placeChartThresholds(it, geometry, bounds, 3.dp.toPx())
+                      }
+                  onDrawBehind {
+                    drawDosageChartLayers(
+                        buckets = buckets,
+                        yValues = yValues,
+                        config = config,
+                        geometry = geometry,
+                        bounds = bounds,
+                        placedThresholds = placedThresholds,
+                        colors = colors,
+                        reusablePath = reusablePath,
+                        thresholdDash = thresholdDash,
+                        averageDash = averageDash,
+                    )
+                  }
+                }
+    )
   }
+}
+
+private fun placeChartThresholds(
+    thresholds: DoseThresholds,
+    geometry: DosageChartGeometry,
+    bounds: ChartPlotBounds,
+    minGapPx: Float,
+): List<PlacedThresholdLabel> =
+    placeThresholdLabels(
+        levels =
+            listOf(
+                "light" to thresholds.lightMin,
+                "common" to thresholds.commonMin,
+                "strong" to thresholds.strongMin,
+                "heavy" to thresholds.heavyMin,
+            ),
+        yMax = geometry.yScale.yMax,
+        plotTop = bounds.plotTop,
+        plotBottom = bounds.plotBottom,
+        labelHeight = geometry.labelHeight,
+        minGapPx = minGapPx,
+    )
+
+@Suppress("LongParameterList")
+private fun DrawScope.drawDosageChartLayers(
+    buckets: List<DosageBucket>,
+    yValues: List<Double>,
+    config: DosageBarChartConfig,
+    geometry: DosageChartGeometry,
+    bounds: ChartPlotBounds,
+    placedThresholds: List<PlacedThresholdLabel>?,
+    colors: ChartColors,
+    reusablePath: Path,
+    thresholdDash: PathEffect,
+    averageDash: PathEffect,
+) {
+  drawYAxisGrid(
+      bounds = bounds,
+      yScale = geometry.yScale,
+      tickLayouts = geometry.tickLayouts,
+      colors = colors,
+  )
+  drawDosageBars(
+      buckets = buckets,
+      yValues = yValues,
+      yMax = geometry.yScale.yMax,
+      selectedIndex = config.selectedIndex,
+      bounds = bounds,
+      bucketLabelLayouts = geometry.bucketLabelLayouts,
+      widestLabel = geometry.widestBucketLabel,
+      colors = colors,
+      path = reusablePath,
+  )
+  if (placedThresholds != null) {
+    drawThresholds(
+        placed = placedThresholds,
+        bounds = bounds,
+        thresholdLayouts = geometry.thresholdLayouts,
+        dash = thresholdDash,
+        colors = colors,
+    )
+  }
+  drawAverageAndTrendLines(
+      bucketCount = yValues.size,
+      yMax = geometry.yScale.yMax,
+      summaryStats = geometry.summaryStats,
+      showAverage = config.showAverage,
+      showTrendLine = config.showTrendLine,
+      averageDash = averageDash,
+      bounds = bounds,
+      colors = colors,
+  )
 }
 
 @Composable
 private fun rememberChartColors(barColor: Color, isDarkTheme: Boolean): ChartColors {
   val colorScheme = MaterialTheme.colorScheme
-  return ChartColors(
-      barColor = barColor,
-      labelColor = colorScheme.onSurfaceVariant,
-      labelBackgroundColor = colorScheme.surfaceContainerLow,
-      gridColor = colorScheme.outlineVariant.copy(alpha = 0.55f),
-      axisColor = colorScheme.outlineVariant,
-      selectionColumnColor = colorScheme.onSurface.copy(alpha = 0.06f),
-      averageLineColor = colorScheme.primary,
-      trendLineColor = colorScheme.tertiary,
-      emptyStubColor = colorScheme.outlineVariant.copy(alpha = 0.35f),
-      thresholdColors =
-          listOf(
-              DoseClass.LIGHT.getComposeColor(isDarkTheme),
-              DoseClass.COMMON.getComposeColor(isDarkTheme),
-              DoseClass.STRONG.getComposeColor(isDarkTheme),
-              DoseClass.HEAVY.getComposeColor(isDarkTheme),
-          ),
-  )
+  return remember(barColor, isDarkTheme, colorScheme) {
+    ChartColors(
+        barColor = barColor,
+        labelColor = colorScheme.onSurfaceVariant,
+        labelBackgroundColor = colorScheme.surfaceContainerLow,
+        gridColor = colorScheme.outlineVariant.copy(alpha = 0.55f),
+        axisColor = colorScheme.outlineVariant,
+        selectionColumnColor = colorScheme.onSurface.copy(alpha = 0.06f),
+        averageLineColor = colorScheme.primary,
+        trendLineColor = colorScheme.tertiary,
+        emptyStubColor = colorScheme.outlineVariant.copy(alpha = 0.35f),
+        thresholdColors =
+            listOf(
+                DoseClass.LIGHT.getComposeColor(isDarkTheme),
+                DoseClass.COMMON.getComposeColor(isDarkTheme),
+                DoseClass.STRONG.getComposeColor(isDarkTheme),
+                DoseClass.HEAVY.getComposeColor(isDarkTheme),
+            ),
+    )
+  }
 }
 
 private fun Modifier.tapToSelectBar(
     bucketCount: Int,
     yAxisLabelWidth: Float,
-    canvasSize: IntSize,
-    onBarTapped: ((Int) -> Unit)?,
+    enabled: Boolean,
+    onBarTapped: (Int) -> Unit,
 ): Modifier {
-  if (onBarTapped == null) return this
-  return pointerInput(bucketCount, yAxisLabelWidth, canvasSize.width) {
+  if (!enabled) return this
+  return pointerInput(bucketCount, yAxisLabelWidth) {
     detectTapGestures { tap ->
-      val chartW = canvasSize.width.toFloat() - yAxisLabelWidth
+      val chartW = size.width.toFloat() - yAxisLabelWidth
       val spacing = if (bucketCount > 0) chartW / bucketCount else 0f
       if (spacing > 0f && tap.x >= yAxisLabelWidth) {
         val idx = ((tap.x - yAxisLabelWidth) / spacing).toInt().coerceIn(0, bucketCount - 1)
@@ -536,31 +594,12 @@ private fun DrawScope.drawTopRoundedBar(
 
 @Suppress("LongParameterList")
 private fun DrawScope.drawThresholds(
-    thresholds: DoseThresholds?,
-    yMax: Double,
+    placed: List<PlacedThresholdLabel>,
     bounds: ChartPlotBounds,
-    labelHeight: Float,
     thresholdLayouts: List<TextLayoutResult>,
     dash: PathEffect,
     colors: ChartColors,
 ) {
-  if (thresholds == null) return
-  val levels =
-      listOf(
-          "light" to thresholds.lightMin,
-          "common" to thresholds.commonMin,
-          "strong" to thresholds.strongMin,
-          "heavy" to thresholds.heavyMin,
-      )
-  val placed =
-      placeThresholdLabels(
-          levels = levels,
-          yMax = yMax,
-          plotTop = bounds.plotTop,
-          plotBottom = bounds.plotBottom,
-          labelHeight = labelHeight,
-          minGapPx = 3.dp.toPx(),
-      )
   val padX = 3.dp.toPx()
   val rightMargin = 2.dp.toPx()
   val bgCorner = CornerRadius(3.dp.toPx(), 3.dp.toPx())

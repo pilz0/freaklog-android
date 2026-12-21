@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -166,7 +167,7 @@ private fun AnodyneSearchContent(
         }
       } else {
         LazyColumn(modifier = Modifier.fillMaxSize()) {
-          items(state.entries, key = { it.title }) { entry ->
+          items(state.entries, key = { it.title }, contentType = { "entry" }) { entry ->
             AnodyneIndexEntryRow(
                 entry = entry,
                 onClick = { onSelectEntry(entry) },
@@ -196,20 +197,21 @@ private fun AnodyneIndexEntryRow(
         style = MaterialTheme.typography.titleMedium,
     )
     if (entry.abbreviations.isNotEmpty()) {
+      val abbrevText = remember(entry.abbreviations) { entry.abbreviations.joinToString(" · ") }
       Text(
-          text = entry.abbreviations.joinToString(" · "),
+          text = abbrevText,
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
-    val classes = entry.classes.distinct()
+    val classes = remember(entry.classes) { entry.classes.distinct().take(4) }
     if (classes.isNotEmpty()) {
       Spacer(Modifier.height(4.dp))
       FlowRow(
           horizontalArrangement = Arrangement.spacedBy(4.dp),
           verticalArrangement = Arrangement.spacedBy(2.dp),
       ) {
-        classes.take(4).forEach { tag ->
+        classes.forEach { tag ->
           SuggestionChip(
               onClick = onClick,
               label = {

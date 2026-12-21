@@ -192,15 +192,16 @@ private fun ActiveFiltersRow(
       horizontalArrangement = Arrangement.spacedBy(2.dp),
       modifier = Modifier.padding(vertical = 6.dp),
   ) {
-    item(key = "start_spacer") {
+    item(key = "start_spacer", contentType = "spacer") {
       Spacer(modifier = Modifier.width(4.dp))
     }
-    items(activeFilters, key = { it.chipName }) { categoryChipModel ->
+    items(activeFilters, key = { it.chipName }, contentType = { "filter_chip" }) { categoryChipModel
+      ->
       CategoryChipDelete(categoryChipModel = categoryChipModel) {
         onFilterTapped(categoryChipModel.chipName)
       }
     }
-    item(key = "end_spacer") {
+    item(key = "end_spacer", contentType = "spacer") {
       Spacer(modifier = Modifier.width(4.dp))
     }
   }
@@ -258,7 +259,11 @@ private fun SearchResultsList(
     onSearchAnodyne: (String) -> Unit,
 ) {
   LazyColumn {
-    items(filteredCustomSubstances, key = { "custom_${it.id}" }) { customSubstance ->
+    items(
+        filteredCustomSubstances,
+        key = { "custom_${it.id}" },
+        contentType = { "substance" },
+    ) { customSubstance ->
       val substanceModel =
           remember(customSubstance.id, customSubstance.name) {
             SubstanceModel(
@@ -281,7 +286,7 @@ private fun SearchResultsList(
       )
       HorizontalDivider()
     }
-    items(filteredSubstances, key = { it.name }) { substance ->
+    items(filteredSubstances, key = { it.name }, contentType = { "substance" }) { substance ->
       SubstanceRow(
           substanceModel = substance,
           onTap = { onSubstanceTap(substance) },
@@ -289,7 +294,7 @@ private fun SearchResultsList(
       HorizontalDivider()
     }
 
-    item(key = "add_custom_substance") {
+    item(key = "add_custom_substance", contentType = "footer") {
       val addCustomSubstanceText = "Add custom substance"
       TextButton(
           onClick = onAddCustomSubstance,

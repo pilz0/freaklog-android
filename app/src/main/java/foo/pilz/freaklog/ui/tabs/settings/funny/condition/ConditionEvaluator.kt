@@ -30,22 +30,52 @@ internal sealed interface Value {
 }
 
 internal class EvaluationBudget(private val checkActive: () -> Unit = {}) {
-  private var remaining = 2_000_000
+  private var remaining = INITIAL_BUDGET
   private val deadline = System.nanoTime() + 1_000_000_000L
 
   fun step() {
-    checkActive()
-    check(--remaining >= 0 && System.nanoTime() <= deadline) {
-      "Achievement evaluation budget exceeded"
+    val next = --remaining
+    if (next == INITIAL_BUDGET - 1 || (next and 1023) == 0) {
+      checkActive()
+      check(next >= 0 && System.nanoTime() <= deadline) {
+        "Achievement evaluation budget exceeded"
+      }
+    } else if (next < 0) {
+      error("Achievement evaluation budget exceeded")
     }
+  }
+
+  private companion object {
+    const val INITIAL_BUDGET = 2_000_000
   }
 }
 
 internal class Frame(
     val ctx: EvalContext,
-    val env: Map<String, Value>,
+    val env: MutableMap<String, Value> = HashMap(),
     val budget: EvaluationBudget = EvaluationBudget(),
-)
+) {
+  val ingestionsColl: Value.Coll by
+      lazy(LazyThreadSafetyMode.NONE) { Value.Coll(ctx.ingestions.map { Value.IngestionV(it) }) }
+
+  val experiencesColl: Value.Coll by
+      lazy(LazyThreadSafetyMode.NONE) {
+        Value.Coll(ctx.experiences.map { Value.ExperienceV(it) })
+      }
+
+  inline fun <T> withBinding(name: String, value: Value, block: () -> T): T {
+    val previous = env.put(name, value)
+    return try {
+      block()
+    } finally {
+      if (previous != null) {
+        env[name] = previous
+      } else {
+        env.remove(name)
+      }
+    }
+  }
+}
 
 internal typealias Compiled = (Frame) -> Value
 
@@ -95,13 +125,11 @@ internal class Compiler {
   private fun compileIdent(name: String): Compiled =
       when (name) {
         "ingestions" -> { f ->
-          f.env[name] ?: Value.Coll(f.ctx.ingestions.map { Value.IngestionV(it) })
+          f.env[name] ?: f.ingestionsColl
         }
-
         "experiences" -> { f ->
-          f.env[name] ?: Value.Coll(f.ctx.experiences.map { Value.ExperienceV(it) })
+          f.env[name] ?: f.experiencesColl
         }
-
         else -> { f ->
           f.env[name] ?: Value.Sym(name)
         }
@@ -196,19 +224,19 @@ internal class Compiler {
       "any" -> { f ->
         val c = coll(f)
         require(c is Value.Coll) { "$name expects a collection" }
-        Value.Bool(c.items.any { asBool(body(Frame(f.ctx, f.env + (param to it), f.budget))) })
+        Value.Bool(c.items.any { f.withBinding(param, it) { asBool(body(f)) } })
       }
 
       "all" -> { f ->
         val c = coll(f)
         require(c is Value.Coll) { "$name expects a collection" }
-        Value.Bool(c.items.all { asBool(body(Frame(f.ctx, f.env + (param to it), f.budget))) })
+        Value.Bool(c.items.all { f.withBinding(param, it) { asBool(body(f)) } })
       }
 
       "none" -> { f ->
         val c = coll(f)
         require(c is Value.Coll) { "$name expects a collection" }
-        Value.Bool(c.items.none { asBool(body(Frame(f.ctx, f.env + (param to it), f.budget))) })
+        Value.Bool(c.items.none { f.withBinding(param, it) { asBool(body(f)) } })
       }
 
       else -> { _ ->
@@ -230,23 +258,13 @@ internal class Compiler {
         recv is Value.Coll && name == "count" -> {
           val b = body ?: error("count {} requires a lambda")
           val p = param ?: error("count {} requires a parameter")
-          Value.Num(
-              recv.items
-                  .count {
-                    asBool(b(Frame(f.ctx, f.env + (p to it), f.budget)))
-                  }
-                  .toDouble()
-          )
+          Value.Num(recv.items.count { f.withBinding(p, it) { asBool(b(f)) } }.toDouble())
         }
 
         recv is Value.Coll && name == "filter" -> {
           val b = body ?: error("filter {} requires a lambda")
           val p = param ?: error("filter {} requires a parameter")
-          Value.Coll(
-              recv.items.filter {
-                asBool(b(Frame(f.ctx, f.env + (p to it), f.budget)))
-              }
-          )
+          Value.Coll(recv.items.filter { f.withBinding(p, it) { asBool(b(f)) } })
         }
 
         recv is Value.ExperienceV && name == "has" -> {

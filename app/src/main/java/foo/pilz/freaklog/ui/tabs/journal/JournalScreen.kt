@@ -385,11 +385,15 @@ fun JournalScreen(
               state = listState,
           ) {
             if (experiences.isNotEmpty()) {
-              item {
+              item(key = "top_divider", contentType = "divider") {
                 HorizontalDivider()
               }
             }
-            items(experiences, key = { it.experience.id }) { experienceWithIngestions ->
+            items(
+                experiences,
+                key = { it.experience.id },
+                contentType = { "experience" },
+            ) { experienceWithIngestions ->
               ExperienceRow(
                   experienceWithIngestions,
                   navigateToExperienceScreen = {

@@ -2,6 +2,7 @@ package foo.pilz.freaklog.data.ai
 
 import android.os.SystemClock
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -18,16 +19,19 @@ import foo.pilz.freaklog.data.ai.provider.AiTurnEvent
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** A single bubble shown in the chat transcript. */
+@Immutable
 sealed interface ChatItem {
   val id: String
 
@@ -64,6 +68,7 @@ sealed interface ChatItem {
   }
 }
 
+@Immutable
 data class SavedChatSummary(
     val id: String,
     val title: String,
@@ -72,6 +77,7 @@ data class SavedChatSummary(
     val experienceId: Int?,
 )
 
+@Immutable
 data class AiChatUiState(
     val items: List<ChatItem> = emptyList(),
     /** Set when the assistant can't start until something is configured in Settings. */
@@ -126,7 +132,7 @@ constructor(
     private const val TAG = "AiChatViewModel"
 
     /** Minimum time between transcript updates while text streams in. */
-    private const val STREAM_UPDATE_INTERVAL_MS = 50L
+    private const val STREAM_UPDATE_INTERVAL_MS = 100L
 
     private const val WELCOME_TEXT =
         "Hi! I'm your in-app journal assistant. I can search your past " +
@@ -190,6 +196,7 @@ constructor(
               }
             }
           }
+          .flowOn(Dispatchers.Default)
           .collect { summaries -> _uiState.update { it.copy(savedSessions = summaries) } }
     }
   }
@@ -525,8 +532,7 @@ constructor(
           val now = SystemClock.elapsedRealtime()
           if (now - lastFlush >= STREAM_UPDATE_INTERVAL_MS) {
             lastFlush = now
-            flush(streaming = false, thinkingActive = true)
-            _uiState.update { it.copy(statusMessage = "Reasoning…") }
+            flush(streaming = false, thinkingActive = true, statusMessage = "Reasoning…")
           }
         }
         is AiTurnEvent.TextDelta -> {
@@ -534,8 +540,7 @@ constructor(
           val now = SystemClock.elapsedRealtime()
           if (now - lastFlush >= STREAM_UPDATE_INTERVAL_MS) {
             lastFlush = now
-            flush(streaming = true, thinkingActive = false)
-            _uiState.update { it.copy(statusMessage = "Writing…") }
+            flush(streaming = true, thinkingActive = false, statusMessage = "Writing…")
           }
         }
         is AiTurnEvent.ToolStarted -> handleToolStarted(event)
@@ -636,10 +641,14 @@ constructor(
       persistCurrentSession()
     }
 
-    private fun flush(streaming: Boolean, thinkingActive: Boolean) {
+    private fun flush(
+        streaming: Boolean,
+        thinkingActive: Boolean,
+        statusMessage: String? = null,
+    ) {
       val currentText = text.toString()
       val currentThinking = thinking.toString()
-      replaceMessage(bubbleId) {
+      replaceMessage(bubbleId, statusMessage) {
         it.copy(
             text = currentText,
             thinking = currentThinking,
@@ -651,29 +660,43 @@ constructor(
     }
   }
 
-  internal fun replaceMessage(id: String, transform: (ChatItem.Message) -> ChatItem.Message) {
+  internal fun replaceMessage(
+      id: String,
+      statusMessage: String? = null,
+      transform: (ChatItem.Message) -> ChatItem.Message,
+  ) {
     _uiState.update { state ->
-      val newItems =
-          state.items.map { item ->
-            if (item is ChatItem.Message && item.id == id) transform(item) else item
-          }
-      state.copy(items = newItems)
+      val idx = state.items.indexOfLast { it is ChatItem.Message && it.id == id }
+      if (idx < 0) {
+        if (statusMessage != null) state.copy(statusMessage = statusMessage) else state
+      } else {
+        val current = state.items[idx] as ChatItem.Message
+        val newItems = state.items.toMutableList().apply { set(idx, transform(current)) }
+        if (statusMessage != null) {
+          state.copy(items = newItems, statusMessage = statusMessage)
+        } else {
+          state.copy(items = newItems)
+        }
+      }
     }
   }
 
   internal fun updateToolEvent(id: String, transform: (ChatItem.ToolEvent) -> ChatItem.ToolEvent) {
     _uiState.update { state ->
-      val newItems =
-          state.items.map { item ->
-            if (item is ChatItem.ToolEvent && item.id == id) transform(item) else item
-          }
-      state.copy(items = newItems)
+      val idx = state.items.indexOfLast { it is ChatItem.ToolEvent && it.id == id }
+      if (idx < 0) {
+        state
+      } else {
+        val current = state.items[idx] as ChatItem.ToolEvent
+        val newItems = state.items.toMutableList().apply { set(idx, transform(current)) }
+        state.copy(items = newItems)
+      }
     }
   }
 
   internal fun insertBefore(targetId: String, item: ChatItem) {
     _uiState.update { state ->
-      val idx = state.items.indexOfFirst { it.id == targetId }
+      val idx = state.items.indexOfLast { it.id == targetId }
       val newItems =
           if (idx == -1) state.items + item
           else state.items.toMutableList().apply { add(idx, item) }

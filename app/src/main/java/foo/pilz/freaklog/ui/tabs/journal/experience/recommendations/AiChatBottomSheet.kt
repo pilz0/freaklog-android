@@ -80,6 +80,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -98,10 +99,8 @@ import foo.pilz.freaklog.data.ai.AiChatViewModel
 import foo.pilz.freaklog.data.ai.ChatItem
 import foo.pilz.freaklog.data.ai.SavedChatSummary
 import foo.pilz.freaklog.data.ai.profiles.AiProfile
+import foo.pilz.freaklog.ui.utils.getStringOfPattern
 import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -467,41 +466,25 @@ private fun Transcript(
           (lastVisible.offset + lastVisible.size) <= (info.viewportEndOffset + 80)
     }
   }
-  var autoScrollEnabled by remember { mutableStateOf(true) }
-  LaunchedEffect(listState.isScrollInProgress) {
-    if (listState.isScrollInProgress) {
-      autoScrollEnabled = isAtBottom
-    }
-  }
-  val lastItem = items.lastOrNull()
-  val lastMsgId = (lastItem as? ChatItem.Message)?.id
-  val lastText = (lastItem as? ChatItem.Message)?.text?.length ?: 0
-  val lastThinking = (lastItem as? ChatItem.Message)?.thinking?.length ?: 0
-  LaunchedEffect(lastMsgId) {
-    if (lastItem is ChatItem.Message && (lastItem.isUser || lastItem.isLoading)) {
-      autoScrollEnabled = true
-    }
-  }
-  LaunchedEffect(items.size, lastText, lastThinking, autoScrollEnabled) {
-    if (autoScrollEnabled && items.isNotEmpty()) {
-      listState.animateScrollToItem(items.lastIndex)
-    }
-  }
+  val autoScrollEnabled = rememberTranscriptAutoScroll(listState, isAtBottom, items)
   // Only the reply to the latest user message can be retried.
-  val firstUserIndex = items.indexOfFirst { it is ChatItem.Message && it.isUser }
-  val lastUserIndex = items.indexOfLast { it is ChatItem.Message && it.isUser }
-  val lastReplyId =
-      items
-          .lastOrNull { it is ChatItem.Message && !it.isUser }
-          ?.takeIf { lastUserIndex >= 0 && items.indexOf(it) > lastUserIndex }
-          ?.id
+  val (firstUserIndex, lastReplyId) = remember(items) { computeTranscriptAnchors(items) }
   Box(modifier = modifier.fillMaxWidth()) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         state = listState,
         contentPadding = PaddingValues(vertical = 8.dp),
     ) {
-      itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
+      itemsIndexed(
+          items,
+          key = { _, item -> item.id },
+          contentType = { _, item ->
+            when (item) {
+              is ChatItem.Message -> "message"
+              is ChatItem.ToolEvent -> "tool_event"
+            }
+          },
+      ) { index, item ->
         when (item) {
           is ChatItem.Message ->
               MessageBubble(
@@ -518,7 +501,7 @@ private fun Transcript(
     if (!isAtBottom && items.isNotEmpty()) {
       FilledTonalIconButton(
           onClick = {
-            autoScrollEnabled = true
+            autoScrollEnabled.value = true
             scope.launch { listState.animateScrollToItem(items.lastIndex) }
           },
           modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).size(36.dp),
@@ -527,6 +510,46 @@ private fun Transcript(
       }
     }
   }
+}
+
+@Composable
+private fun rememberTranscriptAutoScroll(
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    isAtBottom: Boolean,
+    items: List<ChatItem>,
+): androidx.compose.runtime.MutableState<Boolean> {
+  val autoScrollEnabled = remember { mutableStateOf(true) }
+  LaunchedEffect(listState.isScrollInProgress) {
+    if (listState.isScrollInProgress) {
+      autoScrollEnabled.value = isAtBottom
+    }
+  }
+  val lastMsg = items.lastOrNull() as? ChatItem.Message
+  LaunchedEffect(lastMsg?.id) {
+    if (lastMsg != null && (lastMsg.isUser || lastMsg.isLoading)) {
+      autoScrollEnabled.value = true
+    }
+  }
+  LaunchedEffect(items.size, autoScrollEnabled.value) {
+    if (autoScrollEnabled.value && items.isNotEmpty()) {
+      listState.animateScrollToItem(items.lastIndex)
+    }
+  }
+  val lastContentLen = (lastMsg?.text?.length ?: 0) + (lastMsg?.thinking?.length ?: 0)
+  LaunchedEffect(lastContentLen, autoScrollEnabled.value) {
+    if (autoScrollEnabled.value && items.isNotEmpty() && lastContentLen > 0) {
+      listState.scrollToItem(items.lastIndex, Int.MAX_VALUE)
+    }
+  }
+  return autoScrollEnabled
+}
+
+private fun computeTranscriptAnchors(items: List<ChatItem>): Pair<Int, String?> {
+  val firstUser = items.indexOfFirst { it is ChatItem.Message && it.isUser }
+  val lastUser = items.indexOfLast { it is ChatItem.Message && it.isUser }
+  val replyIndex = items.indexOfLast { it is ChatItem.Message && !it.isUser }
+  val replyId = if (lastUser >= 0 && replyIndex > lastUser) items[replyIndex].id else null
+  return firstUser to replyId
 }
 
 internal data class MarkdownBubblePalette(
@@ -575,12 +598,16 @@ private fun MessageBubble(
 ) {
   val context = LocalContext.current
   val images = remember(context) { assistantImageLoader(context) }
+  val colorScheme = MaterialTheme.colorScheme
   val palette =
-      markdownBubblePalette(
-          colorScheme = MaterialTheme.colorScheme,
-          isUser = message.isUser,
-          isError = message.isError,
-      )
+      remember(colorScheme, message.isUser, message.isError) {
+        markdownBubblePalette(
+            colorScheme = colorScheme,
+            isUser = message.isUser,
+            isError = message.isError,
+        )
+      }
+  val sanitizedMarkdown = remember(message.text) { sanitizeMarkdownTables(message.text) }
   val alignment = if (message.isUser) Alignment.End else Alignment.Start
 
   Column(
@@ -617,7 +644,7 @@ private fun MessageBubble(
           message.text.isNotBlank() ->
               key(palette.codeBackgroundColor, palette.codeTextColor, palette.linkColor) {
                 MarkdownText(
-                    markdown = sanitizeMarkdownTables(message.text),
+                    markdown = sanitizedMarkdown,
                     imageLoader = images,
                     linkColor = palette.linkColor,
                     syntaxHighlightColor = palette.codeBackgroundColor,
@@ -768,11 +795,6 @@ private fun EditMessageDialog(
   )
 }
 
-private fun formatHistoryTimestamp(epochMs: Long): String =
-    DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.getDefault())
-        .withZone(ZoneId.systemDefault())
-        .format(Instant.ofEpochMilli(epochMs))
-
 @Composable
 private fun ChatHistoryDialog(
     sessions: List<SavedChatSummary>,
@@ -797,7 +819,7 @@ private fun ChatHistoryDialog(
               modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
               verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            items(sessions, key = { it.id }) { session ->
+            items(sessions, key = { it.id }, contentType = { "session" }) { session ->
               ChatHistoryRow(
                   session = session,
                   isCurrent = session.id == currentSessionId,
@@ -824,6 +846,10 @@ private fun ChatHistoryRow(
     onSelect: () -> Unit,
     onDelete: () -> Unit,
 ) {
+  val formattedTimestamp =
+      remember(session.updatedAtEpochMs) {
+        Instant.ofEpochMilli(session.updatedAtEpochMs).getStringOfPattern("MMM d, HH:mm")
+      }
   Surface(
       color =
           if (isCurrent) MaterialTheme.colorScheme.secondaryContainer
@@ -843,7 +869,7 @@ private fun ChatHistoryRow(
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            text = "${session.contextLabel} · ${formatHistoryTimestamp(session.updatedAtEpochMs)}",
+            text = "${session.contextLabel} · $formattedTimestamp",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -920,8 +946,8 @@ private fun TypingIndicator(color: Color) {
       Text(
           text = "•",
           style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-          color = color.copy(alpha = alpha),
-          modifier = Modifier.padding(horizontal = 2.dp),
+          color = color,
+          modifier = Modifier.padding(horizontal = 2.dp).graphicsLayer { this.alpha = alpha },
       )
     }
   }

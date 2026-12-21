@@ -42,6 +42,7 @@ import java.time.ZoneId
 import javax.inject.Inject
 import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,9 +50,13 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -69,6 +74,11 @@ constructor(
     private val skinEligibility: UltraFunSkinEligibility,
     private val skinController: UltraFunSkinController,
 ) : ViewModel() {
+
+  private val sortedExperiencesFlow =
+      experienceRepo
+          .getSortedExperienceWithIngestionsCompanionsAndRatingsFlow()
+          .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5000), replay = 1)
 
   /**
    * Runs while the journal is on screen: while ultra fun mode is eligible, maybe shows the Outlook
@@ -95,10 +105,13 @@ constructor(
   private fun showOutlookSkin() {
     skinController.show(
         viewModelScope,
-        experienceRepo.getSortedExperienceWithIngestionsCompanionsAndRatingsFlow().map { experiences
-          ->
-          OutlookSkinPayload(buildOutlookRows(experiences, Instant.now(), ZoneId.systemDefault()))
-        },
+        sortedExperiencesFlow
+            .map { experiences ->
+              OutlookSkinPayload(
+                  buildOutlookRows(experiences, Instant.now(), ZoneId.systemDefault())
+              )
+            }
+            .flowOn(Dispatchers.Default),
     )
   }
 
@@ -165,14 +178,24 @@ constructor(
     }
   }
 
-  @OptIn(FlowPreview::class)
+  @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+  private val debouncedSearchTextFlow = searchTextFlow.debounce(200).distinctUntilChanged()
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  private val searchWithCustomSubstancesFlow = debouncedSearchTextFlow.flatMapLatest { searchText ->
+    if (searchText.isEmpty()) {
+      flowOf(searchText to emptyList())
+    } else {
+      experienceRepo.getCustomSubstancesFlow().map { custom -> searchText to custom }
+    }
+  }
+
   val experiences =
       combine(
-              experienceRepo.getSortedExperienceWithIngestionsCompanionsAndRatingsFlow(),
-              searchTextFlow.debounce(200),
-              experienceRepo.getCustomSubstancesFlow(),
+              sortedExperiencesFlow,
+              searchWithCustomSubstancesFlow,
               isFavoriteEnabledFlow,
-          ) { experiencesWithIngestionsRaw, searchText, customSubstances, isFavoriteEnabled ->
+          ) { experiencesWithIngestionsRaw, (searchText, customSubstances), isFavoriteEnabled ->
             var experiencesWithIngestions = experiencesWithIngestionsRaw
 
             if (isFavoriteEnabled) {

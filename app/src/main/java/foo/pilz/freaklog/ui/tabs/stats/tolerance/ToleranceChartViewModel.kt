@@ -29,11 +29,13 @@ import java.time.Duration
 import java.time.Instant
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 
@@ -60,22 +62,23 @@ constructor(
 
   private val _additionalSubstanceDays = MutableStateFlow<List<SubstanceAndDay>>(emptyList())
 
+  @OptIn(ExperimentalCoroutinesApi::class)
   val toleranceDataFlow: StateFlow<ToleranceData> =
       combine(
-              experienceRepository.getSortedIngestionsWithSubstanceCompanionsFlow(
-                  MAX_INGESTIONS_TO_LOAD
-              ),
+              _sinceDate.flatMapLatest { since ->
+                experienceRepository.getIngestionTimesSinceFlow(
+                    since = since,
+                    limit = MAX_INGESTIONS_TO_LOAD,
+                )
+              },
               experienceRepository.getAllSubstanceCompanionsFlow(),
-              _sinceDate,
               _additionalSubstanceDays,
               customProfiles.byNameFlow,
-          ) { ingestions, companions, since, additionalDays, profiles ->
-            val relevantIngestions = ingestions.filter { it.ingestion.time > since }
-
+          ) { relevantIngestions, companions, additionalDays, profiles ->
             val persistedSubstanceDays = relevantIngestions.map { ingestion ->
               SubstanceAndDay(
-                  substanceName = ingestion.ingestion.substanceName,
-                  day = ingestion.ingestion.time,
+                  substanceName = ingestion.substanceName,
+                  day = ingestion.time,
               )
             }
 
@@ -90,8 +93,7 @@ constructor(
                     )
                     .sortedBy { it.substanceName }
 
-            val substanceNamesInIngestions =
-                relevantIngestions.map { it.ingestion.substanceName }.toSet()
+            val substanceNamesInIngestions = relevantIngestions.map { it.substanceName }.toSet()
             val substanceNamesInToleranceWindows = toleranceWindows.map { it.substanceName }.toSet()
             val substancesWithoutToleranceWindows =
                 (substanceNamesInIngestions - substanceNamesInToleranceWindows).sorted()

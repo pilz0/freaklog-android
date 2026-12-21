@@ -111,13 +111,17 @@ fun CalendarJournalScreen(
     snapshotFlow { state.layoutInfo.visibleMonthsInfo.map { it.month.yearMonth } }
         .distinctUntilChanged()
         .collect { visibleMonths ->
+          val candidates = LinkedHashSet<YearMonth>()
           for (ym in visibleMonths) {
             for (offset in -1L..1L) {
               val candidate = ym.plusMonths(offset)
               if (candidate in startMonth..endMonth) {
-                dayViewModel.ensureMonthLoaded(candidate)
+                candidates.add(candidate)
               }
             }
+          }
+          if (candidates.isNotEmpty()) {
+            dayViewModel.ensureMonthsLoaded(candidates)
           }
         }
   }
@@ -205,7 +209,7 @@ fun SheetContent(
     dismissSheet: () -> Unit,
 ) {
   LazyColumn {
-    items(experienceIds, key = { it }) { experienceId ->
+    items(experienceIds, key = { it }, contentType = { "experience" }) { experienceId ->
       ExperienceRowWithFetch(
           experienceId = experienceId,
           navigateToExperiencePopNothing,

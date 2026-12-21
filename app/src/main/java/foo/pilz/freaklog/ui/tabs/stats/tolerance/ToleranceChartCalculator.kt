@@ -51,16 +51,18 @@ object ToleranceChartCalculator {
   private fun removeMultipleSubstancesInADay(
       substanceAndDays: List<SubstanceAndDay>
   ): List<SubstanceAndDay> {
+    if (substanceAndDays.isEmpty()) return emptyList()
     val zoneId = ZoneId.systemDefault()
-    return substanceAndDays
-        .groupBy { it.day.atZone(zoneId).toLocalDate() }
-        .flatMap { (_, daySubstances) ->
-          daySubstances
-              .groupBy { it.substanceName }
-              .map { (_, sameSubstanceList) ->
-                sameSubstanceList.minBy { it.day }
-              }
-        }
+    val earliestByDayAndSubstance =
+        LinkedHashMap<Pair<java.time.LocalDate, String>, SubstanceAndDay>(substanceAndDays.size)
+    for (item in substanceAndDays) {
+      val key = item.day.atZone(zoneId).toLocalDate() to item.substanceName
+      val existing = earliestByDayAndSubstance[key]
+      if (existing == null || item.day < existing.day) {
+        earliestByDayAndSubstance[key] = item
+      }
+    }
+    return ArrayList(earliestByDayAndSubstance.values)
   }
 
   private data class SubstanceInterval(

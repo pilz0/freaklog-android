@@ -10,5 +10,5 @@ class AchievementEngine {
       }
 
   fun evaluate(condition: String, context: EvalContext, checkActive: () -> Unit = {}): Boolean =
-      asBool(compiled(condition)(Frame(context, emptyMap(), EvaluationBudget(checkActive))))
+      asBool(compiled(condition)(Frame(context, budget = EvaluationBudget(checkActive))))
 }

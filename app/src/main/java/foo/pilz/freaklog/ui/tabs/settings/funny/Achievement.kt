@@ -82,6 +82,8 @@ data class AchievementContext(
     val substanceRepo: SubstanceRepositoryInterface,
     val interactionChecker: InteractionChecker,
     val checkActive: () -> Unit = {},
+    private val interactionsByExperience: ConcurrentHashMap<Int, List<Interaction>> =
+        ConcurrentHashMap(),
 ) {
   internal val substanceCounts: Map<String, Int> by lazy {
     allIngestions.groupingBy { it.substanceName }.eachCount()
@@ -107,7 +109,26 @@ data class AchievementContext(
     allIngestions.count { !it.notes.isNullOrBlank() }
   }
 
-  private val interactionsByExperience = ConcurrentHashMap<Int, List<Interaction>>()
+  internal val longestStreak: Int by lazy {
+    longestConsecutiveDayStreakFromDates(sortedIngestionDates)
+  }
+
+  internal val longestSoberStreak: Int by lazy {
+    longestSoberStreakFromDates(sortedIngestionDates)
+  }
+
+  internal val journalSpanDaysValue: Long by lazy { journalSpanDays(allIngestions) }
+
+  internal fun forSingleExperience(
+      exp: ExperienceWithIngestionsTimedNotesAndRatings
+  ): AchievementContext =
+      copy(
+          experiences = listOf(exp),
+          allIngestions = exp.ingestions,
+          allTimedNotes = exp.timedNotes,
+          allRatings = exp.ratings,
+          interactionsByExperience = interactionsByExperience,
+      )
 
   internal fun interactionsForExperience(
       exp: ExperienceWithIngestionsTimedNotesAndRatings
@@ -228,9 +249,9 @@ private val COUNT_THRESHOLD_METRICS: Map<String, (AchievementContext) -> Long> =
         "min_ratings" to { it.allRatings.size.toLong() },
         "min_timed_notes" to { it.allTimedNotes.size.toLong() },
         "min_custom_units" to { it.customUnits.size.toLong() },
-        "streak" to { longestConsecutiveDayStreakFromDates(it.sortedIngestionDates).toLong() },
-        "sober_streak" to { longestSoberStreakFromDates(it.sortedIngestionDates).toLong() },
-        "journal_span_days" to { journalSpanDays(it.allIngestions) },
+        "streak" to { it.longestStreak.toLong() },
+        "sober_streak" to { it.longestSoberStreak.toLong() },
+        "journal_span_days" to { it.journalSpanDaysValue },
     )
 
 private val BOOLEAN_PREDICATES: Map<String, (AchievementContext) -> Boolean> =
@@ -304,12 +325,7 @@ private fun evaluateCombinator(condition: String, ctx: AchievementContext): Bool
     return ctx.experiences.any { exp ->
       evaluateAchievement(
           inner,
-          ctx.copy(
-              experiences = listOf(exp),
-              allIngestions = exp.ingestions,
-              allTimedNotes = exp.timedNotes,
-              allRatings = exp.ratings,
-          ),
+          ctx.forSingleExperience(exp),
       )
     }
   }
@@ -436,7 +452,7 @@ internal fun computeSortedIngestionDates(ingestions: List<Ingestion>): List<Loca
 internal fun longestConsecutiveDayStreak(ingestions: List<Ingestion>): Int =
     longestConsecutiveDayStreakFromDates(computeSortedIngestionDates(ingestions))
 
-private fun longestConsecutiveDayStreakFromDates(dates: List<LocalDate>): Int {
+internal fun longestConsecutiveDayStreakFromDates(dates: List<LocalDate>): Int {
   if (dates.isEmpty()) return 0
   var longest = 1
   var current = 1
@@ -457,7 +473,7 @@ private fun longestConsecutiveDayStreakFromDates(dates: List<LocalDate>): Int {
 internal fun longestSoberStreak(ingestions: List<Ingestion>): Int =
     longestSoberStreakFromDates(computeSortedIngestionDates(ingestions))
 
-private fun longestSoberStreakFromDates(dates: List<LocalDate>): Int {
+internal fun longestSoberStreakFromDates(dates: List<LocalDate>): Int {
   if (dates.size < 2) return 0
   var longest = 0L
   for (i in 1 until dates.size) {

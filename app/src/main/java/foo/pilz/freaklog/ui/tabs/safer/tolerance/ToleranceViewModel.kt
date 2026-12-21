@@ -12,7 +12,9 @@ import foo.pilz.freaklog.data.substances.repositories.SubstanceRepository
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -41,17 +43,53 @@ constructor(
 
   private val builtInSubstanceNames by lazy { substanceRepo.getAllSubstances().map { it.name } }
 
-  // Custom profiles load asynchronously and can change, so they are read on every lookup.
-  private val allSubstanceNames: Sequence<String>
-    get() =
-        (builtInSubstanceNames.asSequence() + customProfiles.byNameFlow.value.keys.asSequence())
-            .distinctBy { it.trim().lowercase() }
+  private var lastProfilesRef: Map<String, *>? = null
+  private var cachedAllNames: List<String> = emptyList()
+  private var lastSuggestionsQuery: String? = null
+  private var lastSuggestionsProfilesRef: Map<String, *>? = null
+  private var cachedSuggestions: List<String> = emptyList()
+  private var selectJob: Job? = null
+
+  private fun allSubstanceNames(profiles: Map<String, *>): List<String> {
+    if (profiles !== lastProfilesRef) {
+      val seen = HashSet<String>()
+      val merged = ArrayList<String>(builtInSubstanceNames.size + profiles.size)
+      for (name in builtInSubstanceNames) {
+        if (seen.add(name.trim().lowercase(Locale.ROOT))) {
+          merged.add(name)
+        }
+      }
+      for (name in profiles.keys) {
+        if (seen.add(name.trim().lowercase(Locale.ROOT))) {
+          merged.add(name)
+        }
+      }
+      cachedAllNames = merged
+      lastProfilesRef = profiles
+    }
+    return cachedAllNames
+  }
 
   val searchSuggestions: List<String>
     get() {
-      if (searchText.isBlank()) return emptyList()
-      val lower = searchText.lowercase()
-      return allSubstanceNames.filter { it.contains(lower, ignoreCase = true) }.take(5).toList()
+      val query = searchText
+      if (query.isBlank()) return emptyList()
+      val profiles = customProfiles.byNameFlow.value
+      if (query == lastSuggestionsQuery && profiles === lastSuggestionsProfilesRef) {
+        return cachedSuggestions
+      }
+      val lower = query.lowercase(Locale.ROOT)
+      val results = ArrayList<String>(5)
+      for (name in allSubstanceNames(profiles)) {
+        if (name.contains(lower, ignoreCase = true)) {
+          results.add(name)
+          if (results.size == 5) break
+        }
+      }
+      lastSuggestionsQuery = query
+      lastSuggestionsProfilesRef = profiles
+      cachedSuggestions = results
+      return results
     }
 
   init {
@@ -85,7 +123,8 @@ constructor(
 
   fun onSelectSubstance(substanceName: String) {
     searchText = substanceName
-    viewModelScope.launch {
+    selectJob?.cancel()
+    selectJob = viewModelScope.launch {
       _searchedTolerance.value = toleranceCalculator.calculate(substanceName)
     }
   }

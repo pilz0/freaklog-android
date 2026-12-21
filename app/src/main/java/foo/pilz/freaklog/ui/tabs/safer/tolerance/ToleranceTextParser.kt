@@ -10,12 +10,8 @@ object ToleranceTextParser {
   // `(?<!\d)` only lets a number start at the beginning of a digit run, so a long run of
   // digits without a unit is matched in linear rather than quadratic time.
   private val RANGE_PATTERN =
-      Regex(
-          """(?<!\d)(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*(day|week|hour|month)s?""",
-          RegexOption.IGNORE_CASE,
-      )
-  private val SINGLE_PATTERN =
-      Regex("""(?<!\d)(\d+(?:\.\d+)?)\s*(day|week|hour|month)s?""", RegexOption.IGNORE_CASE)
+      Regex("""(?<!\d)(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*(day|week|hour|month)s?""")
+  private val SINGLE_PATTERN = Regex("""(?<!\d)(\d+(?:\.\d+)?)\s*(day|week|hour|month)s?""")
 
   private val DESCRIPTIVE_MAP =
       mapOf(
@@ -31,7 +27,7 @@ object ToleranceTextParser {
 
   fun parseDurationText(text: String?): Float? {
     if (text == null || text.length > MAX_TEXT_LENGTH) return null
-    val trimmed = text.trim().lowercase()
+    val trimmed = text.trim().lowercase(java.util.Locale.ROOT)
 
     return DESCRIPTIVE_MAP[trimmed] ?: parseRangeDuration(trimmed) ?: parseSingleDuration(trimmed)
   }
@@ -39,10 +35,10 @@ object ToleranceTextParser {
   private fun parseRangeDuration(trimmed: String): Float? {
     val match = RANGE_PATTERN.find(trimmed) ?: return null
     val low =
-        match.groupValues[1].toFloatOrNull()?.takeIf { it.isFinite() && it > 0f } ?: return null
+        match.groups[1]?.value?.toFloatOrNull()?.takeIf { it.isFinite() && it > 0f } ?: return null
     val high =
-        match.groupValues[2].toFloatOrNull()?.takeIf { it.isFinite() && it > 0f } ?: return null
-    val unit = match.groupValues[3].lowercase()
+        match.groups[2]?.value?.toFloatOrNull()?.takeIf { it.isFinite() && it > 0f } ?: return null
+    val unit = match.groups[3]?.value ?: return null
     val result = (low + high) / 2f * unitMultiplier(unit)
     return result.takeIf { it.isFinite() && it > 0f }
   }
@@ -50,8 +46,8 @@ object ToleranceTextParser {
   private fun parseSingleDuration(trimmed: String): Float? {
     val match = SINGLE_PATTERN.find(trimmed) ?: return null
     val value =
-        match.groupValues[1].toFloatOrNull()?.takeIf { it.isFinite() && it > 0f } ?: return null
-    val unit = match.groupValues[2].lowercase()
+        match.groups[1]?.value?.toFloatOrNull()?.takeIf { it.isFinite() && it > 0f } ?: return null
+    val unit = match.groups[2]?.value ?: return null
     val result = value * unitMultiplier(unit)
     return result.takeIf { it.isFinite() && it > 0f }
   }

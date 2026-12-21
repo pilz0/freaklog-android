@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -241,6 +242,7 @@ constructor(
               )
             }
           }
+          .flowOn(Dispatchers.Default)
           .stateIn(
               initialValue = null,
               scope = viewModelScope,
@@ -269,9 +271,24 @@ constructor(
               started = SharingStarted.WhileSubscribed(5000),
           )
 
-  val ingestionBurstsFlow: StateFlow<List<IngestionsBurst>?> =
+  private class StaticBurst(
+      val experience: Experience,
+      val ingestions: List<IngestionsBurst.IngestionAndCustomUnit>,
+      val experienceStart: Instant,
+      val experienceEnd: Instant,
+      val staticDiffFromPrevious: String,
+  )
+
+  private val staticBurstsFlow: Flow<List<StaticBurst>> =
       allIngestionsFlow
-          .combine(currentTimeFlow, ::buildIngestionBursts)
+          .map { entries -> buildStaticBursts(entries) }
+          .flowOn(Dispatchers.Default)
+          .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5000), replay = 1)
+
+  val ingestionBurstsFlow: StateFlow<List<IngestionsBurst>?> =
+      staticBurstsFlow
+          .combine(currentTimeFlow, ::materializeBursts)
+          .distinctUntilChanged()
           .flowOn(Dispatchers.Default)
           .stateIn(
               initialValue = null,
@@ -279,10 +296,9 @@ constructor(
               started = SharingStarted.WhileSubscribed(5000),
           )
 
-  private fun buildIngestionBursts(
+  private fun buildStaticBursts(
       sortedIngestionsWithExperiences: List<IngestionWithExperienceAndCustomUnit>,
-      currentTime: Instant,
-  ): List<IngestionsBurst> {
+  ): List<StaticBurst> {
     val sortedExperiences =
         sortedIngestionsWithExperiences
             .groupBy { it.ingestion.experienceId }
@@ -296,34 +312,67 @@ constructor(
               experience to ingestionsSorted
             }
             .sortedByDescending { (_, ingestionsSorted) -> ingestionsSorted.last().ingestion.time }
-    var lastDate = currentTime
-    val allIngestionBursts = mutableListOf<IngestionsBurst>()
+    val result = ArrayList<StaticBurst>(sortedExperiences.size)
+    var prevStart: Instant? = null
     for ((experience, ingestionsSorted) in sortedExperiences) {
       val experienceStart = ingestionsSorted.first().ingestion.time
       val experienceEnd = ingestionsSorted.last().ingestion.time
-      val diffText =
-          if (experienceEnd > currentTime && experienceEnd > lastDate) {
-            "in " +
-                getTimeDifferenceText(
-                    fromInstant = lastDate,
-                    toInstant = experienceEnd,
-                )
+      val staticDiff =
+          if (prevStart != null) {
+            getTimeDifferenceText(fromInstant = experienceEnd, toInstant = prevStart)
           } else {
-            getTimeDifferenceText(
-                fromInstant = experienceEnd,
-                toInstant = lastDate,
-            )
+            ""
           }
-      allIngestionBursts.add(
-          IngestionsBurst(
-              timeUntil = diffText,
+      result.add(
+          StaticBurst(
               experience = experience,
               ingestions = ingestionsSorted,
+              experienceStart = experienceStart,
+              experienceEnd = experienceEnd,
+              staticDiffFromPrevious = staticDiff,
           )
       )
-      lastDate = experienceStart
+      prevStart = experienceStart
     }
-    return allIngestionBursts
+    return result
+  }
+
+  private fun materializeBursts(
+      staticBursts: List<StaticBurst>,
+      currentTime: Instant,
+  ): List<IngestionsBurst> {
+    if (staticBursts.isEmpty()) return emptyList()
+    val result = ArrayList<IngestionsBurst>(staticBursts.size)
+    var lastDate = currentTime
+    for (i in staticBursts.indices) {
+      val burst = staticBursts[i]
+      val diffText =
+          if (i == 0 || (burst.experienceEnd > currentTime && burst.experienceEnd > lastDate)) {
+            if (burst.experienceEnd > currentTime && burst.experienceEnd > lastDate) {
+              "in " +
+                  getTimeDifferenceText(
+                      fromInstant = lastDate,
+                      toInstant = burst.experienceEnd,
+                  )
+            } else {
+              getTimeDifferenceText(
+                  fromInstant = burst.experienceEnd,
+                  toInstant = lastDate,
+              )
+            }
+          } else {
+            burst.staticDiffFromPrevious
+          }
+      result.add(
+          IngestionsBurst(
+              timeUntil = diffText,
+              experience = burst.experience,
+              ingestions = burst.ingestions,
+          )
+      )
+      lastDate = burst.experienceStart
+    }
+    return result
   }
 
   /**

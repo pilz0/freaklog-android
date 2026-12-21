@@ -84,10 +84,11 @@ val AvatarPalette =
 
 private val BubbleShape = RoundedCornerShape(12.dp)
 
+private val SHORT_TIME_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
+
 private fun shortTime(instant: Instant): String =
-    DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
-        .withZone(ZoneId.systemDefault())
-        .format(instant)
+    SHORT_TIME_FORMATTER.withZone(ZoneId.systemDefault()).format(instant)
 
 private data class FakeMessage(val fromContact: Boolean, val text: String, val time: String)
 
@@ -191,27 +192,8 @@ private fun TeamsChatContent(
                 .padding(horizontal = 12.dp, vertical = 12.dp)
     ) {
       val items =
-          buildList<ChatItem> {
-            LINKEDIN_OPENERS.forEach { add(ChatTextItem(it.fromContact, it.text, it.time)) }
-            ingestions
-                .sortedBy { it.ingestion.time }
-                .forEach { iwc ->
-                  add(
-                      ChatIngestionItem(
-                          iwc.ingestion.substanceName,
-                          doseLine(iwc),
-                          shortTime(iwc.ingestion.time),
-                      )
-                  )
-                  iwc.ingestion.notes
-                      ?.takeIf { it.isNotBlank() }
-                      ?.let { note ->
-                        add(ChatTextItem(false, note, shortTime(iwc.ingestion.time)))
-                      }
-                }
-            if (timelineModel != null) {
-              add(ChatGraphItem(timelineModel, timeDisplayOption, shortTime(Instant.now())))
-            }
+          remember(ingestions, timelineModel, timeDisplayOption) {
+            buildTeamsChatItems(ingestions, timelineModel, timeDisplayOption)
           }
       DatePill("Today")
       items.forEachIndexed { index, item ->
@@ -247,6 +229,31 @@ private fun TeamsChatContent(
       }
     }
     TeamsComposeBar()
+  }
+}
+
+private fun buildTeamsChatItems(
+    ingestions: List<IngestionWithCompanionAndCustomUnit>,
+    timelineModel: AllTimelinesModel?,
+    timeDisplayOption: TimeDisplayOption,
+): List<ChatItem> = buildList {
+  LINKEDIN_OPENERS.forEach { add(ChatTextItem(it.fromContact, it.text, it.time)) }
+  ingestions
+      .sortedBy { it.ingestion.time }
+      .forEach { iwc ->
+        add(
+            ChatIngestionItem(
+                iwc.ingestion.substanceName,
+                doseLine(iwc),
+                shortTime(iwc.ingestion.time),
+            )
+        )
+        iwc.ingestion.notes
+            ?.takeIf { it.isNotBlank() }
+            ?.let { note -> add(ChatTextItem(false, note, shortTime(iwc.ingestion.time))) }
+      }
+  if (timelineModel != null) {
+    add(ChatGraphItem(timelineModel, timeDisplayOption, shortTime(Instant.now())))
   }
 }
 

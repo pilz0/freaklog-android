@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
@@ -59,7 +60,10 @@ fun SubstanceRowAddIngestion(
         style = MaterialTheme.typography.titleMedium,
     )
     if (substanceModel.commonNames.isNotEmpty()) {
-      val commaSeparatedNames = substanceModel.commonNames.joinToString(separator = ", ")
+      val commaSeparatedNames =
+          remember(substanceModel.commonNames) {
+            substanceModel.commonNames.joinToString(separator = ", ")
+          }
       Text(text = commaSeparatedNames, style = MaterialTheme.typography.bodySmall)
     }
   }

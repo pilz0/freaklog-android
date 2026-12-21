@@ -1,5 +1,6 @@
 package foo.pilz.freaklog.ui.tabs.safer.tolerance
 
+import androidx.compose.runtime.Immutable
 import java.time.Duration
 import java.time.Instant
 
@@ -9,6 +10,7 @@ data class ParsedTolerance(
     val zeroDays: Float,
 )
 
+@Immutable
 data class ToleranceEstimate(
     val toleranceLevel: Float,
     val substanceName: String,
