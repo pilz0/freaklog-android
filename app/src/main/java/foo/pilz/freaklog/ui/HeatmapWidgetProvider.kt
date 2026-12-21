@@ -24,6 +24,7 @@ import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.background
 import androidx.glance.currentState
@@ -57,6 +58,7 @@ private object HeatmapWidgetKeys {
   val HEATMAP_IMAGE_PATH = stringPreferencesKey("heatmap_imagePath")
   val IS_LOADING = booleanPreferencesKey("heatmap_isLoading")
   val INGESTION_COUNT = stringPreferencesKey("heatmap_ingestionCount")
+  val HEATMAP_FINGERPRINT = stringPreferencesKey("heatmap_fingerprint")
 }
 
 private object HeatmapWorkerInput {
@@ -191,30 +193,21 @@ class HeatmapWidgetWorker(
       val experienceDao = database.experienceDao()
 
       // Get all ingestions from the last year
-      val oneYearAgo = Instant.now().minus(365, ChronoUnit.DAYS)
       val now = Instant.now()
+      val oneYearAgo = now.minus(365, ChronoUnit.DAYS)
 
       val ingestionTimes =
           experienceDao.getIngestionTimesBetween(
               fromInstant = oneYearAgo,
               toInstant = now,
           )
-
-      val (hasData, imagePath, ingestionCount) =
-          if (ingestionTimes.isNotEmpty()) {
-            val path =
-                generateHeatmapGraph(
-                    applicationContext,
-                    ingestionTimes,
-                    appWidgetId,
-                )
-            Triple(true, path, ingestionTimes.size.toString())
-          } else {
-            File(applicationContext.cacheDir, "widget_heatmap_$appWidgetId.png")
-                .takeIf { it.exists() }
-                ?.delete()
-            Triple(false, null, "0")
-          }
+      val zone = ZoneId.systemDefault()
+      val today = LocalDate.now(zone)
+      val nightModeFlags =
+          applicationContext.resources.configuration.uiMode and
+              android.content.res.Configuration.UI_MODE_NIGHT_MASK
+      val isDarkMode = nightModeFlags == android.content.res.Configuration.UI_MODE_NIGHT_YES
+      val fingerprint = computeFingerprint(today, isDarkMode, ingestionTimes)
 
       WidgetPrivacy.mutex.withLock {
         if (entryPoint.userPreferences().isLockEnabledFlow.first()) {
@@ -224,6 +217,18 @@ class HeatmapWidgetWorker(
 
         val manager = GlanceAppWidgetManager(applicationContext)
         val glanceId = manager.getGlanceIdBy(appWidgetId)
+        val currentPrefs =
+            getAppWidgetState(
+                context = applicationContext,
+                definition = PreferencesGlanceStateDefinition,
+                glanceId = glanceId,
+            )
+        if (isCachedHeatmapValid(currentPrefs, fingerprint, ingestionTimes.isEmpty())) {
+          return Result.success()
+        }
+
+        val (hasData, imagePath, ingestionCount) =
+            renderOrDeleteHeatmap(ingestionTimes, today, zone, isDarkMode, appWidgetId)
 
         updateAppWidgetState(
             context = applicationContext,
@@ -234,6 +239,7 @@ class HeatmapWidgetWorker(
             this[HeatmapWidgetKeys.HAS_DATA] = hasData
             this[HeatmapWidgetKeys.IS_LOADING] = false
             this[HeatmapWidgetKeys.INGESTION_COUNT] = ingestionCount
+            this[HeatmapWidgetKeys.HEATMAP_FINGERPRINT] = fingerprint
             if (imagePath != null) {
               this[HeatmapWidgetKeys.HEATMAP_IMAGE_PATH] = imagePath
             } else {
@@ -253,19 +259,69 @@ class HeatmapWidgetWorker(
     }
   }
 
+  private fun isCachedHeatmapValid(
+      currentPrefs: androidx.datastore.preferences.core.Preferences,
+      fingerprint: String,
+      isEmpty: Boolean,
+  ): Boolean {
+    val existingLoading = currentPrefs[HeatmapWidgetKeys.IS_LOADING] ?: true
+    if (existingLoading || currentPrefs[HeatmapWidgetKeys.HEATMAP_FINGERPRINT] != fingerprint) {
+      return false
+    }
+    val existingPath = currentPrefs[HeatmapWidgetKeys.HEATMAP_IMAGE_PATH]
+    val existingHasData = currentPrefs[HeatmapWidgetKeys.HAS_DATA] ?: false
+    return if (isEmpty) {
+      !existingHasData && existingPath == null
+    } else {
+      existingHasData && existingPath != null && File(existingPath).exists()
+    }
+  }
+
+  private fun renderOrDeleteHeatmap(
+      ingestionTimes: List<Instant>,
+      today: LocalDate,
+      zone: ZoneId,
+      isDarkMode: Boolean,
+      appWidgetId: Int,
+  ): Triple<Boolean, String?, String> =
+      if (ingestionTimes.isNotEmpty()) {
+        val path =
+            generateHeatmapGraph(
+                applicationContext,
+                ingestionTimes,
+                today,
+                zone,
+                isDarkMode,
+                appWidgetId,
+            )
+        Triple(true, path, ingestionTimes.size.toString())
+      } else {
+        File(applicationContext.cacheDir, "widget_heatmap_$appWidgetId.png")
+            .takeIf { it.exists() }
+            ?.delete()
+        Triple(false, null, "0")
+      }
+
+  private fun computeFingerprint(
+      today: LocalDate,
+      isDarkMode: Boolean,
+      ingestionTimes: List<Instant>,
+  ): String {
+    var hash = 1125899906842597L
+    for (time in ingestionTimes) {
+      hash = hash * 31L + time.toEpochMilli()
+    }
+    return "${today}_${isDarkMode}_${ingestionTimes.size}_$hash"
+  }
+
   private fun generateHeatmapGraph(
       context: Context,
       ingestionTimes: List<Instant>,
+      today: LocalDate,
+      zone: ZoneId,
+      isDarkMode: Boolean,
       appWidgetId: Int,
   ): String {
-    // Detect dark mode
-    val nightModeFlags =
-        context.resources.configuration.uiMode and
-            android.content.res.Configuration.UI_MODE_NIGHT_MASK
-    val isDarkMode = nightModeFlags == android.content.res.Configuration.UI_MODE_NIGHT_YES
-
-    val zone = ZoneId.systemDefault()
-    val today = LocalDate.now(zone)
     val model =
         WidgetHeatmapModel.build(
             today = today,
@@ -273,37 +329,23 @@ class HeatmapWidgetWorker(
             weeks = 53,
         )
 
-    // Render at higher resolution; Glance scales to widget size.
-    val monthLabelHeight = 28f
-    val cellSize = 22f
-    val cellGap = 4f
-    val leftPadding = 12f
-    val rightPadding = 12f
-    val topPadding = monthLabelHeight + 4f
+    // Render at compact resolution suited to home-screen widget bounds.
+    val monthLabelHeight = 16f
+    val cellSize = 12f
+    val cellGap = 2f
+    val leftPadding = 8f
+    val rightPadding = 8f
+    val topPadding = monthLabelHeight + 2f
     val gridWidth = model.weeks * cellSize + (model.weeks - 1).coerceAtLeast(0) * cellGap
     val width = kotlin.math.ceil((leftPadding + gridWidth + rightPadding).toDouble()).toInt()
-    val gridHeight = topPadding + 7 * cellSize + 6 * cellGap + 8f
-    val height = gridHeight.toInt().coerceAtLeast(180)
+    val gridHeight = topPadding + 7 * cellSize + 6 * cellGap + 4f
+    val height = gridHeight.toInt().coerceAtLeast(100)
     val bitmap = createBitmap(width, height)
     val canvas = Canvas(bitmap)
 
     // Color palette: empty + INTENSITY_BUCKETS shades of green (GitHub-style).
     val emptyColor = if (isDarkMode) Color.rgb(22, 27, 34) else Color.rgb(235, 237, 240)
-    val palette =
-        if (isDarkMode)
-            intArrayOf(
-                Color.rgb(14, 68, 41),
-                Color.rgb(0, 109, 50),
-                Color.rgb(38, 166, 65),
-                Color.rgb(57, 211, 83),
-            )
-        else
-            intArrayOf(
-                Color.rgb(155, 233, 168),
-                Color.rgb(64, 196, 99),
-                Color.rgb(48, 161, 78),
-                Color.rgb(33, 110, 57),
-            )
+    val palette = heatmapPalette(isDarkMode)
 
     val paint =
         Paint().apply {
@@ -323,14 +365,14 @@ class HeatmapWidgetWorker(
             palette[(cell.intensity - 1).coerceIn(0, palette.size - 1)]
           }
       cellRect.set(x, y, x + cellSize, y + cellSize)
-      canvas.drawRoundRect(cellRect, 3f, 3f, paint)
+      canvas.drawRoundRect(cellRect, 2f, 2f, paint)
     }
 
     // Draw month labels along the top.
     val monthPaint =
         Paint().apply {
           color = if (isDarkMode) Color.argb(200, 255, 255, 255) else Color.argb(200, 0, 0, 0)
-          textSize = 22f
+          textSize = 13f
           isAntiAlias = true
           textAlign = Paint.Align.LEFT
         }
@@ -341,19 +383,47 @@ class HeatmapWidgetWorker(
               java.time.format.TextStyle.SHORT,
               java.util.Locale.getDefault(),
           )
-      canvas.drawText(text, x, monthLabelHeight - 4f, monthPaint)
+      canvas.drawText(text, x, monthLabelHeight - 2f, monthPaint)
     }
 
-    // Save bitmap
+    return saveHeatmapBitmapAtomically(context, appWidgetId, bitmap)
+  }
+
+  private fun heatmapPalette(isDarkMode: Boolean): IntArray =
+      if (isDarkMode) {
+        intArrayOf(
+            Color.rgb(14, 68, 41),
+            Color.rgb(0, 109, 50),
+            Color.rgb(38, 166, 65),
+            Color.rgb(57, 211, 83),
+        )
+      } else {
+        intArrayOf(
+            Color.rgb(155, 233, 168),
+            Color.rgb(64, 196, 99),
+            Color.rgb(48, 161, 78),
+            Color.rgb(33, 110, 57),
+        )
+      }
+
+  private fun saveHeatmapBitmapAtomically(
+      context: Context,
+      appWidgetId: Int,
+      bitmap: Bitmap,
+  ): String {
     val file = File(context.cacheDir, "widget_heatmap_$appWidgetId.png")
+    val tmpFile = File(context.cacheDir, "widget_heatmap_${appWidgetId}_tmp.png")
     try {
-      FileOutputStream(file).use { out ->
+      FileOutputStream(tmpFile).use { out ->
         bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+      }
+      if (!tmpFile.renameTo(file)) {
+        tmpFile.copyTo(file, overwrite = true)
+        tmpFile.delete()
       }
     } finally {
       bitmap.recycle()
     }
-
     return file.absolutePath
   }
 }

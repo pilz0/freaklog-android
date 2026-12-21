@@ -137,7 +137,7 @@ object FreakQuery {
             ?.substringAfter("=")
             ?.trim()
 
-    val filtered: Rows = Filters.apply(data.toList(), plan, ctx)
+    val filtered: Rows = Filters.apply(data, plan, ctx)
     val grouped: Any = Grouping.apply(filtered, plan, ctx)
     var rows: Any = Selectors.apply(grouped, plan, ctx)
 

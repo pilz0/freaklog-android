@@ -80,6 +80,7 @@ data class WidgetHeatmapModel(
       }
 
       val maxCount = counts.values.maxOrNull() ?: 0
+      val sqrtMax = if (maxCount > 0) sqrt(maxCount.toDouble()) else 0.0
 
       val cells = ArrayList<Cell>(weeks * 7)
       var date = startDate
@@ -94,7 +95,7 @@ data class WidgetHeatmapModel(
                   column = column,
                   row = row,
                   count = count,
-                  intensity = bucketFor(count, maxCount),
+                  intensity = bucketForWithSqrtMax(count, sqrtMax),
               )
           )
           date = date.plusDays(1)
@@ -130,8 +131,13 @@ data class WidgetHeatmapModel(
      */
     internal fun bucketFor(count: Int, maxCount: Int): Int {
       if (count <= 0 || maxCount <= 0) return 0
+      return bucketForWithSqrtMax(count, sqrt(maxCount.toDouble()))
+    }
+
+    private fun bucketForWithSqrtMax(count: Int, sqrtMax: Double): Int {
+      if (count <= 0 || sqrtMax <= 0.0) return 0
       // sqrt-scaled ratio in [0..1].
-      val ratio = sqrt(count.toDouble()) / sqrt(maxCount.toDouble())
+      val ratio = sqrt(count.toDouble()) / sqrtMax
       // Map to 1..INTENSITY_BUCKETS.
       val bucket = (ratio * INTENSITY_BUCKETS).toInt() + 1
       return bucket.coerceIn(1, INTENSITY_BUCKETS)

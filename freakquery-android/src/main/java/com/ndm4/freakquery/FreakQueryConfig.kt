@@ -39,5 +39,17 @@ data class FreakQueryConfig(
         ),
     val aliases: Map<String, Map<String, String>> = DefaultAliases.all,
 ) {
+  internal val fieldKeysByNorm: Map<String, List<String>> by lazy {
+    val index = HashMap<String, List<String>>()
+    for ((canonical, values) in fieldNames) {
+      val names = if (canonical in values) values else listOf(canonical) + values
+      for (name in names) {
+        val key = Aliases.computeNorm(name)
+        if (!index.containsKey(key)) index[key] = names
+      }
+    }
+    index
+  }
+
   fun limit(key: String): Int? = limits[key]
 }

@@ -133,4 +133,33 @@ class RenderTest {
     val streaks = FreakQuery.query("streaks | group_count", rows)
     org.junit.Assert.assertTrue(streaks.toInt() >= 1)
   }
+
+  @Test
+  fun textRenderer_formatsMultipleRowsWithTimeEnabled() {
+    val tz = java.util.TimeZone.getDefault()
+    java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+    try {
+      val rows =
+          listOf(
+              mapOf(
+                  "substance" to "LSD",
+                  "dose" to 100.0,
+                  "unit" to "ug",
+                  "time" to 1_700_000_000_000L,
+              ),
+              mapOf(
+                  "substance" to "MDMA",
+                  "dose" to 120,
+                  "unit" to "mg",
+                  "time" to "1700003600000",
+              ),
+          )
+      assertEquals(
+          "22:13 LSD (100 ug)\n23:13 MDMA (120 mg)",
+          FreakQuery.query("timeline | time=true", rows),
+      )
+    } finally {
+      java.util.TimeZone.setDefault(tz)
+    }
+  }
 }

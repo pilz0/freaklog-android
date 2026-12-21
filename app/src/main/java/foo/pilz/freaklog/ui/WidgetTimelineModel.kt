@@ -481,23 +481,34 @@ internal fun sampleSummedCurve(
     samples: Int,
 ): List<WidgetTimelineModel.SamplePoint> {
   if (segments.isEmpty() || toSeconds <= fromSeconds) return emptyList()
-  val xs = sortedSetOf<Float>()
-  xs.add(fromSeconds)
-  xs.add(toSeconds)
+  val sampleCount = (samples - 1).coerceAtLeast(0)
+  val raw = FloatArray(2 + sampleCount + segments.size * 2)
+  var len = 0
+  raw[len++] = fromSeconds
+  raw[len++] = toSeconds
   if (samples > 1) {
     val step = (toSeconds - fromSeconds) / samples
     var i = 1
     while (i < samples) {
-      xs.add(fromSeconds + step * i)
+      raw[len++] = fromSeconds + step * i
       i++
     }
   }
   // Include corner x-coordinates so peaks/plateaus stay sharp.
   for (s in segments) {
-    if (s.x0 in fromSeconds..toSeconds) xs.add(s.x0)
-    if (s.x1 in fromSeconds..toSeconds) xs.add(s.x1)
+    if (s.x0 in fromSeconds..toSeconds) raw[len++] = s.x0
+    if (s.x1 in fromSeconds..toSeconds) raw[len++] = s.x1
   }
-  val positions = xs.toList()
+  raw.sort(0, len)
+  val positions = ArrayList<Float>(len)
+  var prev = Float.NaN
+  for (i in 0 until len) {
+    val value = raw[i]
+    if (i == 0 || value != prev) {
+      positions.add(value)
+      prev = value
+    }
+  }
   val pieces = segments.map { seg ->
     val slope = (seg.y1.toDouble() - seg.y0) / (seg.x1.toDouble() - seg.x0)
     LinearPiece(seg.x0, seg.x1, slope, seg.y0 - slope * seg.x0)

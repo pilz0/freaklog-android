@@ -2,7 +2,7 @@ package com.ndm4.freakquery
 
 object DefaultAliases {
   private fun normalized(entries: Map<String, String>): Map<String, String> = entries.mapKeys {
-    Aliases.norm(it.key)
+    Aliases.computeNorm(it.key)
   }
 
   val route: Map<String, String> =
@@ -185,13 +185,14 @@ object DefaultAliases {
           )
       )
 
-  val substance: Map<String, String> = GeneratedSubstanceAliases.map
+  val substance: Map<String, String> by lazy { GeneratedSubstanceAliases.map }
 
-  val all: Map<String, Map<String, String>> =
-      mapOf(
-          "route" to route,
-          "site" to site,
-          "unit" to unit,
-          "substance" to substance,
-      )
+  val all: Map<String, Map<String, String>> by lazy {
+    mapOf(
+        "route" to route,
+        "site" to site,
+        "unit" to unit,
+        "substance" to substance,
+    )
+  }
 }

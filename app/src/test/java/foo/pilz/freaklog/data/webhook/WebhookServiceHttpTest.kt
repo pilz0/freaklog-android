@@ -99,6 +99,12 @@ class WebhookServiceHttpTest {
         {
           render(firstArg(), secondArg())
         }
+    coEvery { repo.renderTags(any(), any()) } coAnswers
+        {
+          val tags = firstArg<List<String>>()
+          val config = secondArg<FreakQueryConfig>()
+          tags.map { render(it, config) }
+        }
     return WebhookService(
         freakQueryRepository = repo,
         userPreferences = prefs,
@@ -746,7 +752,7 @@ class WebhookServiceHttpTest {
             isHyperlinked = false,
         )
     assertTrue(result.success)
-    assertEquals("{substance}", evaluated)
+    assertEquals("", evaluated)
     assertEquals(
         "{{ private_journal }}",
         JSONObject(takeRequest().body.readUtf8()).getString("content"),
@@ -1254,7 +1260,7 @@ class WebhookServiceHttpTest {
         )
 
     assertTrue(result.success)
-    assertEquals("{note}", evaluated)
+    assertEquals("", evaluated)
     assertEquals(
         "{{ private_journal }}",
         JSONObject(takeRequest().body.readUtf8()).getString("content"),
@@ -1316,5 +1322,87 @@ class WebhookServiceHttpTest {
         "Alice at 16:00: 130/85 mmHg",
         JSONObject(req.body.readUtf8()).getString("content"),
     )
+  }
+
+  @Test
+  fun sendWebhook_withoutFreakQueryTags_skipsRepositoryCalls() = runBlocking {
+    enqueue(200, """{"id":"no-fq"}""")
+    val repo = mockk<FreakQueryRepository>()
+    val prefs =
+        mockk<UserPreferences> {
+          every { webhookUseFreakQueryFlow } returns flowOf(true)
+        }
+    val svc =
+        WebhookService(
+            freakQueryRepository = repo,
+            userPreferences = prefs,
+            logger = WebhookLogger { _, _ -> },
+            delayMillis = {},
+        )
+
+    val result =
+        svc.sendWebhook(
+            url = baseUrl,
+            user = "Alice",
+            substance = "Caffeine",
+            dose = 100.0,
+            units = "mg",
+            isEstimate = false,
+            route = "oral",
+            site = null,
+            note = null,
+            template = "{user} took {substance}",
+            isHyperlinked = false,
+        )
+
+    assertTrue(result.success)
+    assertEquals(
+        "Alice took Caffeine",
+        JSONObject(takeRequest().body.readUtf8()).getString("content"),
+    )
+    coVerify(exactly = 0) { repo.render(any(), any()) }
+    coVerify(exactly = 0) { repo.renderTags(any(), any()) }
+  }
+
+  @Test
+  fun sendWebhook_withMultipleFreakQueryTags_callsRenderTagsOnce() = runBlocking {
+    enqueue(200, """{"id":"multi-fq"}""")
+    val repo = mockk<FreakQueryRepository>()
+    val prefs =
+        mockk<UserPreferences> {
+          every { webhookUseFreakQueryFlow } returns flowOf(true)
+          every { webhookFreakQuerySeparatorFlow } returns flowOf(", ")
+        }
+    coEvery { repo.renderTags(any(), any()) } returns listOf("4", "LSD")
+    val svc =
+        WebhookService(
+            freakQueryRepository = repo,
+            userPreferences = prefs,
+            logger = WebhookLogger { _, _ -> },
+            delayMillis = {},
+        )
+
+    val result =
+        svc.sendWebhook(
+            url = baseUrl,
+            user = "Alice",
+            substance = "LSD",
+            dose = 100.0,
+            units = "ug",
+            isEstimate = false,
+            route = "oral",
+            site = null,
+            note = null,
+            template = "Count={{count}} Last={{last|substance}}",
+            isHyperlinked = false,
+        )
+
+    assertTrue(result.success)
+    assertEquals(
+        "Count=4 Last=LSD",
+        JSONObject(takeRequest().body.readUtf8()).getString("content"),
+    )
+    coVerify(exactly = 0) { repo.render(any(), any()) }
+    coVerify(exactly = 1) { repo.renderTags(listOf("{{count}}", "{{last|substance}}"), any()) }
   }
 }

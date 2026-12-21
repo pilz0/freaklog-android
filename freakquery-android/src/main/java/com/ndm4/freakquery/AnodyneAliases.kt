@@ -4,7 +4,7 @@ package com.ndm4.freakquery
 
 object AnodyneAliases {
   val map: Map<String, String> by lazy {
-    val m = mutableMapOf<String, String>()
+    val m = LinkedHashMap<String, String>(5120)
     addChunk0(m)
     addChunk1(m)
     addChunk2(m)
@@ -20,6 +20,15 @@ object AnodyneAliases {
     addChunk12(m)
     addChunk13(m)
     m
+  }
+
+  val normalizedMap: Map<String, String> by lazy {
+    val src = map
+    val out = HashMap<String, String>((src.size * 4) / 3 + 1)
+    for ((key, value) in src) {
+      out[Aliases.computeNorm(key)] = value
+    }
+    out
   }
 
   private fun addChunk0(m: MutableMap<String, String>) {

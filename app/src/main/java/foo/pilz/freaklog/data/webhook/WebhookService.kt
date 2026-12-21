@@ -96,9 +96,19 @@ internal constructor(
       userPreferences: UserPreferences,
   ) : this(freakQueryRepository, userPreferences, AndroidWebhookLogger, ::delay)
 
-  private val sortedSubstances = AnodyneAliases.map.keys.sortedByDescending { it.length }
-  private val sortedSubstancesSet = sortedSubstances.toHashSet()
+  private val sortedSubstances: List<String> by lazy {
+    AnodyneAliases.map.keys.sortedByDescending { it.length }
+  }
+  private val sortedSubstancesSet: HashSet<String> by lazy { sortedSubstances.toHashSet() }
   private val baseHyperlinkRegex: Regex? by lazy { buildHyperlinkRegex(sortedSubstances) }
+  private val webhookAliases: Map<String, Map<String, String>> by lazy {
+    mapOf(
+        "route" to DefaultAliases.route,
+        "site" to DefaultAliases.site,
+        "unit" to DefaultAliases.unit,
+        "substance" to AnodyneAliases.normalizedMap,
+    )
+  }
 
   private data class WebhookDeliveryRequest(
       val url: String,
@@ -577,29 +587,34 @@ internal constructor(
     val (templateWithTokens, fqTokens) = extractFreakQueryTokens(template)
 
     val freakQueryContent =
-        if (userPreferences?.webhookUseFreakQueryFlow?.first() != false) {
+        if (fqTokens.isEmpty()) {
+          processTemplate(template, values)
+        } else if (userPreferences?.webhookUseFreakQueryFlow?.first() != false) {
           val separator = userPreferences?.webhookFreakQuerySeparatorFlow?.first() ?: ", "
           val config =
               FreakQueryConfig(
                   renderSeparator = separator,
-                  aliases = DefaultAliases.all + ("substance" to anodyneAliasMap()),
+                  aliases = webhookAliases,
                   maxOutputLength = 32_768,
               )
-          if (fqTokens.isNotEmpty()) {
-            val templateProcessed = processTemplate(templateWithTokens, values)
-            var current = templateProcessed
-            for ((token, rawTag) in fqTokens) {
-              val evaluated = freakQueryRepository?.render(rawTag, config) ?: rawTag
-              require(current.length.toLong() + evaluated.length <= 32_768) {
-                "Webhook message is too large"
+          val templateProcessed = processTemplate(templateWithTokens, values)
+          val evaluatedTags =
+              if (fqTokens.size == 1) {
+                val rawTag = fqTokens[0].rawTag
+                listOf(freakQueryRepository?.render(rawTag, config) ?: rawTag)
+              } else {
+                val rawTags = fqTokens.map { it.rawTag }
+                freakQueryRepository?.renderTags(rawTags, config) ?: rawTags
               }
-              current = current.replace(token, evaluated)
+          var current = templateProcessed
+          for (i in fqTokens.indices) {
+            val evaluated = evaluatedTags[i]
+            require(current.length.toLong() + evaluated.length <= 32_768) {
+              "Webhook message is too large"
             }
-            current
-          } else {
-            val evaluated = freakQueryRepository?.render(template, config) ?: template
-            processTemplate(evaluated, values)
+            current = current.replace(fqTokens[i].token, evaluated)
           }
+          current
         } else {
           processTemplate(template, values)
         }
@@ -679,12 +694,6 @@ internal constructor(
     }
   }
 
-  private val cachedAnodyneAliasMap: Map<String, String> by lazy {
-    AnodyneAliases.map.mapKeys { Aliases.norm(it.key) }
-  }
-
-  private fun anodyneAliasMap(): Map<String, String> = cachedAnodyneAliasMap
-
   private fun buildHyperlinkRegex(names: List<String>): Regex? {
     val escapedAlternatives =
         names
@@ -731,7 +740,11 @@ internal constructor(
       primarySubstance: String,
   ): String {
     val regex =
-        if (primarySubstance.length < 3 || primarySubstance in sortedSubstancesSet) {
+        if (
+            primarySubstance.length < 3 ||
+                primarySubstance in sortedSubstancesSet ||
+                !text.contains(primarySubstance)
+        ) {
           baseHyperlinkRegex
         } else {
           val names =
@@ -742,7 +755,7 @@ internal constructor(
           buildHyperlinkRegex(names)
         } ?: return text
     val existingLinkRanges = markdownLinkRanges(text)
-    val aliasMap = anodyneAliasMap()
+    val aliasMap = AnodyneAliases.normalizedMap
 
     return regex.replace(text) { match ->
       if (match.range.isInsideMarkdownLink(existingLinkRanges)) {

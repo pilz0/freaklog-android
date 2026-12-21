@@ -218,7 +218,11 @@ internal object Transforms {
 }
 
 internal fun rowTime(row: Row, config: FreakQueryConfig): Long =
-    Aliases.rowGet(config, row, "time")?.toString()?.toLongOrNull() ?: 0L
+    when (val value = Aliases.rowGet(config, row, "time")) {
+      is Long -> value
+      is Number -> value.toLong()
+      else -> value?.toString()?.toLongOrNull() ?: 0L
+    }
 
 internal data class DayFields(
     val year: Int,

@@ -281,9 +281,8 @@ internal fun rowDoseText(row: Row, config: FreakQueryConfig): String {
   }
 }
 
-internal fun orderedRows(rows: Rows, config: FreakQueryConfig): Rows = rows.sortedBy {
-  rowTime(it, config)
-}
+internal fun orderedRows(rows: Rows, config: FreakQueryConfig): Rows =
+    rows.map { it to rowTime(it, config) }.sortedBy { it.second }.map { it.first }
 
 internal fun orderedSubstances(rows: Rows, config: FreakQueryConfig): List<String> =
     orderedRows(rows, config).mapNotNull { rowSubstance(it, config).takeIf(String::isNotEmpty) }
@@ -332,7 +331,12 @@ internal fun humanSince(ms: Long): String {
 }
 
 internal fun cleanNumber(value: Any?): String {
-  val n = value?.toString()?.toDoubleOrNull() ?: return value.toString()
+  val n =
+      when (value) {
+        is Double -> value
+        is Number -> value.toDouble()
+        else -> value?.toString()?.toDoubleOrNull()
+      } ?: return value.toString()
   if (!n.isFinite()) return n.toString()
   if (n % 1.0 == 0.0 && kotlin.math.abs(n) < MAX_EXACT_LONG_DOUBLE) return n.toLong().toString()
   return n.toString().trimEnd('0').trimEnd('.')

@@ -28,8 +28,20 @@ constructor(private val experienceRepository: ExperienceRepository) {
   }
 
   suspend fun render(template: String, config: FreakQueryConfig = FreakQueryConfig()): String {
+    if (!template.contains("{{")) return template
     val logs = getLogs()
     return withContext(Dispatchers.Default) { FreakQuery.render(template, logs, config) }
+  }
+
+  suspend fun renderTags(
+      tags: List<String>,
+      config: FreakQueryConfig = FreakQueryConfig(),
+  ): List<String> {
+    if (tags.isEmpty()) return emptyList()
+    val logs = getLogs()
+    return withContext(Dispatchers.Default) {
+      tags.map { tag -> FreakQuery.render(tag, logs, config) }
+    }
   }
 }
 

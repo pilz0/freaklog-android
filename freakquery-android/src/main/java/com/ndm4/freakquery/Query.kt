@@ -90,6 +90,13 @@ internal object Planner {
           "site",
       )
   private val fieldExtractors = setOf("dose", "substance", "route", "unit", "site")
+  private val timeFilters = setOf("today", "week", "month", "year")
+  private val groupOps = setOf("binges", "streaks")
+  private val selectors = setOf("last", "first", "random", "largest", "longest")
+  private val logRowParamKeys = setOf("substance", "route", "limit", "top", "ratio")
+  private val limitKeys = setOf("limit", "top")
+  private val trueValues = setOf("true", "1", "yes", "on")
+  private val falseValues = setOf("false", "0", "no", "off")
 
   fun parseTag(rawTag: String): List<String> =
       rawTag.trim().split("|").map { it.trim() }.filter { it.isNotEmpty() }
@@ -111,9 +118,9 @@ internal object Planner {
         continue
       }
       when {
-        low in setOf("today", "week", "month", "year") -> filters += low
-        low in setOf("binges", "streaks") -> group = low
-        low in setOf("last", "first", "random", "largest", "longest") -> selector = low
+        low in timeFilters -> filters += low
+        low in groupOps -> group = low
+        low in selectors -> selector = low
         low in formatPriority -> formats += low
         else -> metrics += low
       }
@@ -140,9 +147,7 @@ internal object Planner {
     for (part in parts) {
       if ("=" in part) {
         val key = part.substringBefore("=")
-        if (
-            key in setOf("substance", "route", "limit", "top", "ratio") && current != Types.LOG_ROWS
-        ) {
+        if (key in logRowParamKeys && current != Types.LOG_ROWS) {
           return false to "$key= requires log_rows, got $current"
         }
       } else {
@@ -179,8 +184,7 @@ internal object Planner {
         key == "ratio" -> plan.metrics += "ratio=${value.lowercase(Locale.ROOT)}"
         key == "sequence" -> plan.metrics += "sequence=$value"
         key == "field" -> plan.params["field"] = value
-        key in setOf("limit", "top") ->
-            plan.params["limit"] = value.trim().toIntOrNull() ?: parseValue(value)
+        key in limitKeys -> plan.params["limit"] = value.trim().toIntOrNull() ?: parseValue(value)
         key == "reverse" -> plan.params["reverse"] = parseValue(value)
         key in displayOnly -> plan.display[key] = parseValue(value)
         else -> plan.filters += "$key=$value"
@@ -189,7 +193,7 @@ internal object Planner {
     }
 
     when {
-      low in setOf("today", "week", "month", "year") -> plan.filters += low
+      low in timeFilters -> plan.filters += low
       low == "reverse" -> plan.params["reverse"] = true
       low in fieldExtractors -> {
         if (plan.selector != null) plan.metrics += low else plan.display[low] = true
@@ -207,8 +211,8 @@ internal object Planner {
 
   private fun parseValue(value: String): Any {
     val low = value.trim().lowercase(Locale.ROOT)
-    if (low in setOf("true", "1", "yes", "on")) return true
-    if (low in setOf("false", "0", "no", "off")) return false
+    if (low in trueValues) return true
+    if (low in falseValues) return false
     value.toIntOrNull()?.let {
       return it
     }

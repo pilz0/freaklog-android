@@ -246,4 +246,47 @@ class QueryEngineTest {
     assertTrue(FreakQueryLoader.loadLogs("[${open}1$close]").isEmpty())
     assertTrue(FreakQueryLoader.loadLogs("""{"experiences":${open}1$close}""").isEmpty())
   }
+
+  @Test
+  fun orderedRows_sortsMixedLongAndStringTimestamps() {
+    val config = FreakQueryConfig()
+    val r3 = mapOf("substance" to "C", "time" to 3000L)
+    val r1 = mapOf("substance" to "A", "time" to "1000")
+    val r2 = mapOf("substance" to "B", "time" to 2000)
+
+    val ordered = orderedRows(listOf(r3, r1, r2), config)
+
+    assertEquals(listOf("A", "B", "C"), ordered.map { it["substance"] })
+  }
+
+  @Test
+  fun rowGet_respectsCustomFieldNamesPriorityAndCanonicalFastPath() {
+    val config =
+        FreakQueryConfig(
+            fieldNames =
+                mapOf(
+                    "dose" to listOf("amount", "dose"),
+                    "substance" to listOf("substance", "name"),
+                )
+        )
+    val row = mapOf("dose" to 10, "amount" to 25, "substance" to "LSD")
+
+    assertEquals(listOf("amount", "dose"), Aliases.fieldKeys(config, "dose"))
+    assertEquals(25, Aliases.rowGet(config, row, "dose"))
+    assertEquals("LSD", Aliases.rowGet(config, row, "substance"))
+  }
+
+  @Test
+  fun aliasMaps_initializeWithoutClearingNormCache() {
+    val cacheField = Aliases::class.java.getDeclaredField("normCache").apply { isAccessible = true }
+    @Suppress("UNCHECKED_CAST") val cache = cacheField.get(Aliases) as MutableMap<String, String>
+    val sentinelKey = "__freakquery_norm_sentinel__"
+    assertEquals("freakquery norm sentinel", Aliases.norm(sentinelKey))
+    assertTrue(cache.containsKey(sentinelKey))
+
+    assertEquals("1,4-Butanediol", GeneratedSubstanceAliases.map["1 4 bdo"])
+    assertEquals("1,4-Butanediol", AnodyneAliases.normalizedMap["1 4 bdo"])
+    assertEquals("1,4-Butanediol", AnodyneAliases.map["1,4-BDO"])
+    assertTrue(cache.containsKey(sentinelKey))
+  }
 }

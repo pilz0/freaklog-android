@@ -49,7 +49,7 @@ object Aliases {
     return sb.toString()
   }
 
-  private fun computeNorm(raw: String): String {
+  internal fun computeNorm(raw: String): String {
     var allAscii = true
     for (i in raw.indices) {
       if (raw[i].code >= 128) {
@@ -93,14 +93,8 @@ object Aliases {
     return normalized
   }
 
-  fun fieldKeys(config: FreakQueryConfig, key: String): List<String> {
-    val wanted = norm(key)
-    for ((canonical, values) in config.fieldNames) {
-      val names = if (canonical in values) values else listOf(canonical) + values
-      if (names.any { norm(it) == wanted }) return names
-    }
-    return listOf(key)
-  }
+  fun fieldKeys(config: FreakQueryConfig, key: String): List<String> =
+      config.fieldKeysByNorm[key] ?: config.fieldKeysByNorm[norm(key)] ?: listOf(key)
 
   fun aliasMap(config: FreakQueryConfig, field: String): Map<String, String> =
       config.aliases[norm(field)].orEmpty()
@@ -120,7 +114,8 @@ object Aliases {
   fun rowGet(config: FreakQueryConfig, row: Row, key: String): Any? {
     val keys = fieldKeys(config, key)
     for (wanted in keys) {
-      if (row.containsKey(wanted)) return row[wanted]
+      val value = row[wanted]
+      if (value != null || row.containsKey(wanted)) return value
     }
     for (wanted in keys) {
       val nw = norm(wanted)

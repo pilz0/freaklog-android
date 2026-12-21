@@ -15,6 +15,9 @@ internal object TextRenderer {
     val list = data as? List<*> ?: return data.toString()
     if (list.isEmpty()) return ""
 
+    val timeMode =
+        plan.display["time"] ?: ctx.config.renderTimeFormat ?: ctx.config.renderTimeEnabled
+    val timeFormatter = if (truthy(timeMode, false)) createTimeFormatter(timeMode) else null
     val rowOptions =
         NormalRowOptions(
             showLabels = truthy(plan.display["labels"], ctx.config.renderLabels),
@@ -25,8 +28,7 @@ internal object TextRenderer {
             useParens = truthy(plan.display["parens"], ctx.config.renderParens),
             compact = truthy(plan.display["compact"], ctx.config.renderCompact),
             sep = plan.display["sep"]?.toString() ?: ctx.config.renderSeparator,
-            timeMode =
-                plan.display["time"] ?: ctx.config.renderTimeFormat ?: ctx.config.renderTimeEnabled,
+            timeFormatter = timeFormatter,
         )
     val showCount = truthy(plan.display["count"], ctx.config.renderCount)
     val showPercent = truthy(plan.display["percent"], ctx.config.renderPercent)
@@ -106,7 +108,7 @@ internal object TextRenderer {
       val useParens: Boolean,
       val compact: Boolean,
       val sep: String,
-      val timeMode: Any?,
+      val timeFormatter: SimpleDateFormat?,
   )
 
   private fun renderNormalRow(
@@ -116,8 +118,8 @@ internal object TextRenderer {
   ): String {
     val parts = mutableListOf<String>()
     val time = Aliases.rowGet(config, row, "time")
-    if (truthy(options.timeMode, false) && time != null) {
-      parts += formatTime(time, options.timeMode)
+    if (options.timeFormatter != null && time != null) {
+      parts += formatTime(time, options.timeFormatter)
     }
 
     val sub = Aliases.rowGet(config, row, "substance")
@@ -173,20 +175,30 @@ internal object TextRenderer {
     }
   }
 
-  private fun formatTime(ms: Any?, mode: Any?): String {
-    val epoch = ms?.toString()?.toLongOrNull() ?: return ms.toString()
+  private fun createTimeFormatter(mode: Any?): SimpleDateFormat {
     val pattern =
         when (mode.toString().lowercase(Locale.ROOT)) {
           "iso" -> "yyyy-MM-dd'T'HH:mm:ss"
           "date" -> "yyyy-MM-dd"
           else -> "HH:mm"
         }
-    return SimpleDateFormat(pattern, Locale.US).format(Date(epoch))
+    return SimpleDateFormat(pattern, Locale.US)
+  }
+
+  private fun formatTime(ms: Any?, formatter: SimpleDateFormat): String {
+    val epoch =
+        when (ms) {
+          is Long -> ms
+          is Number -> ms.toLong()
+          else -> ms?.toString()?.toLongOrNull() ?: return ms.toString()
+        }
+    return formatter.format(Date(epoch))
   }
 }
 
 internal object JsonRenderer {
   private const val MAX_DEPTH = 32
+  private val normalizeFields = listOf("substance", "route", "site", "unit")
 
   fun render(data: Any?, ctx: Context): String {
     val maxLen = ctx.config.maxOutputLength ?: Int.MAX_VALUE
@@ -268,7 +280,7 @@ internal object JsonRenderer {
   private fun normalizeObj(obj: Map<*, *>, config: FreakQueryConfig): Map<String, Any?> {
     val out = linkedMapOf<String, Any?>()
     obj.forEach { (key, value) -> if (key != null) out[key.toString()] = value }
-    for (field in listOf("substance", "route", "site", "unit")) {
+    for (field in normalizeFields) {
       val value = Aliases.rowGet(config, out, field)
       if (value != null) out[field] = Aliases.displayValue(config, field, value)
     }

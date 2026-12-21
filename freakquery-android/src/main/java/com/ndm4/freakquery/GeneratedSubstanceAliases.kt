@@ -4,22 +4,30 @@ package com.ndm4.freakquery
 
 object GeneratedSubstanceAliases {
   val map: Map<String, String> by lazy {
-    val m = mutableMapOf<String, String>()
-    addChunk0(m)
-    addChunk1(m)
-    addChunk2(m)
-    addChunk3(m)
-    addChunk4(m)
-    addChunk5(m)
-    addChunk6(m)
-    addChunk7(m)
-    addChunk8(m)
-    addChunk9(m)
-    addChunk10(m)
-    addChunk11(m)
-    addChunk12(m)
-    addChunk13(m)
-    m.mapKeys { Aliases.norm(it.key) }
+    val normalized = LinkedHashMap<String, String>(5120)
+    val writer =
+        object : AbstractMutableMap<String, String>() {
+          override val entries: MutableSet<MutableMap.MutableEntry<String, String>>
+            get() = normalized.entries
+
+          override fun put(key: String, value: String): String? =
+              normalized.put(Aliases.computeNorm(key), value)
+        }
+    addChunk0(writer)
+    addChunk1(writer)
+    addChunk2(writer)
+    addChunk3(writer)
+    addChunk4(writer)
+    addChunk5(writer)
+    addChunk6(writer)
+    addChunk7(writer)
+    addChunk8(writer)
+    addChunk9(writer)
+    addChunk10(writer)
+    addChunk11(writer)
+    addChunk12(writer)
+    addChunk13(writer)
+    normalized
   }
 
   private fun addChunk0(m: MutableMap<String, String>) {
