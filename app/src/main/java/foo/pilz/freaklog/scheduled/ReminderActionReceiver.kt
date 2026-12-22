@@ -22,6 +22,7 @@ import foo.pilz.freaklog.data.room.experiences.entities.SubstanceCompanion
 import foo.pilz.freaklog.data.room.reminders.RemindersRepository
 import foo.pilz.freaklog.data.room.reminders.entities.Reminder
 import foo.pilz.freaklog.data.substances.AdministrationRoute
+import foo.pilz.freaklog.data.webhook.IngestionWebhookSender
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -32,7 +33,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 
 /**
@@ -53,6 +53,8 @@ class ReminderActionReceiver : BroadcastReceiver() {
   @Inject lateinit var userPreferences: UserPreferences
 
   @Inject lateinit var healthConnectIngestionSync: HealthConnectIngestionSync
+
+  @Inject lateinit var ingestionWebhookSender: IngestionWebhookSender
 
   override fun onReceive(context: Context, intent: Intent) {
     val reminderId = intent.getIntExtra(EXTRA_REMINDER_ID, -1)
@@ -138,32 +140,32 @@ class ReminderActionReceiver : BroadcastReceiver() {
     val companion =
         experienceRepository.getSubstanceCompanion(substanceName)
             ?: SubstanceCompanion(substanceName = substanceName, color = AdaptiveColor.BLUE)
-    if (attachTo != null) {
-      val ingestion = newIngestion(reminder, substanceName, route, attachTo.experience.id, now)
-      val insertedId = experienceRepository.insertIngestionAndCompanion(ingestion, companion)
-      healthConnectIngestionSync.syncIngestion(ingestion.copy(id = insertedId.toInt()))
-    } else {
-      // Take the next id after the global maximum: `recent` only covers the last two days,
-      // and inserting with an existing id would REPLACE (delete) an older experience.
-      val newId = (experienceRepository.getMaxExperienceIdFlow().firstOrNull() ?: 0) + 1
-      val experience =
-          Experience(
-              id = newId,
-              title = reminder.title.ifBlank { substanceName },
-              text = "",
-              creationDate = now,
-              sortDate = now,
-              location = null,
-          )
-      val ingestion = newIngestion(reminder, substanceName, route, newId, now)
-      val insertedId =
-          experienceRepository.insertIngestionExperienceAndCompanion(
-              ingestion = ingestion,
-              experience = experience,
-              substanceCompanion = companion,
-          )
-      healthConnectIngestionSync.syncIngestion(ingestion.copy(id = insertedId.toInt()))
-    }
+    val savedIngestion =
+        if (attachTo != null) {
+          val ingestion = newIngestion(reminder, substanceName, route, attachTo.experience.id, now)
+          val insertedId = experienceRepository.insertIngestionAndCompanion(ingestion, companion)
+          ingestion.copy(id = insertedId.toInt())
+        } else {
+          val experience =
+              Experience(
+                  id = 0,
+                  title = reminder.title.ifBlank { substanceName },
+                  text = "",
+                  creationDate = now,
+                  sortDate = now,
+                  location = null,
+              )
+          val ingestion = newIngestion(reminder, substanceName, route, 0, now)
+          val created =
+              experienceRepository.insertNewExperienceWithIngestionAndCompanion(
+                  ingestion = ingestion,
+                  experience = experience,
+                  substanceCompanion = companion,
+              )
+          ingestion.copy(id = created.ingestionId.toInt(), experienceId = created.experienceId)
+        }
+    healthConnectIngestionSync.syncIngestion(savedIngestion)
+    ingestionWebhookSender.send(listOf(savedIngestion), emptyMap())
   }
 
   private fun newIngestion(

@@ -28,7 +28,7 @@ data class AnodyneDosing(
 
   companion object {
     fun mapRoute(method: String): AdministrationRoute? {
-      val m = method.lowercase()
+      val m = method.lowercase(java.util.Locale.ROOT)
       return when {
         m.contains("sublingual") -> AdministrationRoute.SUBLINGUAL
         m.contains("buccal") -> AdministrationRoute.BUCCAL

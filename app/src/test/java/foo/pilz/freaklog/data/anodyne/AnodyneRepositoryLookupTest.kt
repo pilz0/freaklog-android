@@ -1,5 +1,6 @@
 package foo.pilz.freaklog.data.anodyne
 
+import android.annotation.SuppressLint
 import androidx.test.core.app.ApplicationProvider
 import assertk.assertThat
 import assertk.assertions.isEqualTo
@@ -117,5 +118,29 @@ class AnodyneRepositoryLookupTest {
     val result = repository.getUserNotes(listOf("LSD"))
     assertThat(result.isSuccess).isTrue()
     assertThat(result.getOrNull()?.map { it.user }?.sorted()).isEqualTo(listOf("Alice", "Bob"))
+  }
+
+  @Test
+  @SuppressLint("AuthLeak")
+  fun normalizeUrlRejectsUserInfoAndFragmentAndLookupSeparatesUnicodeNames() = runBlocking {
+    assertThat(AnodyneRepository.normalizeUrl("https://user:pass@anodyne.wiki")).isNull()
+    assertThat(AnodyneRepository.normalizeUrl("https://anodyne.wiki#frag")).isNull()
+    assertThat(AnodyneRepository.normalizeUrl("https://anodyne.wiki/"))
+        .isEqualTo("https://anodyne.wiki")
+
+    server.enqueue(
+        MockResponse()
+            .setHeader("Content-Type", "application/json")
+            .setBody("""{"Title":"α-PVP"}""")
+    )
+    server.enqueue(
+        MockResponse()
+            .setHeader("Content-Type", "application/json")
+            .setBody("""{"Title":"β-PVP"}""")
+    )
+    assertThat(repository.lookup("α-PVP").getOrNull()?.title).isEqualTo("α-PVP")
+    assertThat(repository.lookup("β-PVP").getOrNull()?.title).isEqualTo("β-PVP")
+    assertThat(repository.cachedLookup("α-PVP")?.title).isEqualTo("α-PVP")
+    assertThat(repository.cachedLookup("β-PVP")?.title).isEqualTo("β-PVP")
   }
 }

@@ -143,7 +143,12 @@ private fun WebhookRow(
             overflow = TextOverflow.Ellipsis,
         )
       }
-      Switch(checked = webhook.isEnabled, onCheckedChange = { onToggle() })
+      Switch(
+          checked = webhook.isEnabled,
+          enabled =
+              webhook.isEnabled || foo.pilz.freaklog.data.webhook.isSecureWebhookUrl(webhook.url),
+          onCheckedChange = { onToggle() },
+      )
       Box {
         IconButton(onClick = { showMenu = true }) {
           Icon(Icons.Default.MoreVert, contentDescription = "Actions")
@@ -170,25 +175,25 @@ private fun WebhookRow(
     }
   }
   if (showDeleteDialog) {
-    AlertDialog(
-        onDismissRequest = { showDeleteDialog = false },
-        title = { Text("Delete webhook?") },
-        text = {
-          Text("This removes the webhook configuration. Past Discord messages won't be deleted.")
-        },
-        confirmButton = {
-          TextButton(
-              onClick = {
-                showDeleteDialog = false
-                onDelete()
-              }
-          ) {
-            Text("Delete")
-          }
-        },
-        dismissButton = {
-          TextButton(onClick = { showDeleteDialog = false }) { Text("Cancel") }
+    DeleteWebhookDialog(
+        onDismiss = { showDeleteDialog = false },
+        onConfirm = {
+          showDeleteDialog = false
+          onDelete()
         },
     )
   }
+}
+
+@Composable
+private fun DeleteWebhookDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
+  AlertDialog(
+      onDismissRequest = onDismiss,
+      title = { Text("Delete webhook?") },
+      text = {
+        Text("This removes the webhook configuration. Past Discord messages won't be deleted.")
+      },
+      confirmButton = { TextButton(onClick = onConfirm) { Text("Delete") } },
+      dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+  )
 }

@@ -13,7 +13,7 @@ internal object Units {
     if (s[0] <= ' ' || s[s.lastIndex] <= ' ') return false
     for (i in s.indices) {
       val ch = s[i]
-      if (ch == GREEK_MU || ch in 'A'..'Z') return false
+      if (ch != MICRO_SIGN && (ch.code >= 128 || ch in 'A'..'Z')) return false
     }
     return true
   }

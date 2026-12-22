@@ -482,25 +482,28 @@ constructor(
     val oldIdToUse = selectedExperienceFlow.firstOrNull()?.experience?.id
     var newIngestion: Ingestion
     if (oldIdToUse == null) {
-      val newIdToUse = (experienceRepo.getMaxExperienceIdFlow().firstOrNull() ?: 1) + 1
       val ingestionTime = localDateTimeStartFlow.first().atZone(ZoneId.systemDefault()).toInstant()
       val newExperience =
           Experience(
-              id = newIdToUse,
+              id = 0,
               title = enteredTitle.trim(),
               text = "",
               creationDate = Instant.now(),
               sortDate = ingestionTime,
               location = null, // todo: allow to add real location
           )
-      newIngestion = createNewIngestion(newExperience.id)
-      val insertedId =
-          experienceRepo.insertIngestionExperienceAndCompanion(
+      newIngestion = createNewIngestion(0)
+      val created =
+          experienceRepo.insertNewExperienceWithIngestionAndCompanion(
               ingestion = newIngestion,
               experience = newExperience,
               substanceCompanion = substanceCompanion,
           )
-      newIngestion = newIngestion.copy(id = insertedId.toInt())
+      newIngestion =
+          newIngestion.copy(
+              id = created.ingestionId.toInt(),
+              experienceId = created.experienceId,
+          )
     } else {
       newIngestion = createNewIngestion(oldIdToUse)
       val insertedId =

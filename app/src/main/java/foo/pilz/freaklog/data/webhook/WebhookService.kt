@@ -39,6 +39,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -325,6 +326,13 @@ internal constructor(
         } catch (e: IllegalArgumentException) {
           return WebhookResult(success = false, messageId = null, error = e)
         }
+    if (isEdit && (messageId == null || !isValidMessageId(messageId))) {
+      return WebhookResult(
+          success = false,
+          messageId = null,
+          error = IllegalArgumentException("Invalid webhook message id"),
+      )
+    }
 
     var lastError: Exception? = null
 
@@ -496,7 +504,11 @@ internal constructor(
             try {
               val response =
                   connection.inputStream.use { readBoundedResponse(it, connection.contentEncoding) }
-              Json.parseToJsonElement(response).jsonObject["id"]?.jsonPrimitive?.content
+              Json.parseToJsonElement(response)
+                  .jsonObject["id"]
+                  ?.jsonPrimitive
+                  ?.contentOrNull
+                  ?.takeIf(::isValidMessageId)
             } catch (e: IOException) {
               logger.warn("WebhookService", "Sent, but could not read the message id: $e")
               null
@@ -528,29 +540,6 @@ internal constructor(
 
   private class DeliveryUnknownException(cause: IOException) :
       IOException("The webhook may have been delivered; not retrying (${cause.message})", cause)
-
-  /**
-   * Android's okhttp-backed [HttpURLConnection] accepts `PATCH`, but the JDK's implementation (used
-   * by JVM unit tests) rejects it with a [ProtocolException]. There, write the protected `method`
-   * field declared on [HttpURLConnection] directly; if reflection is not permitted, fall back to
-   * `POST` with an `X-HTTP-Method-Override` header.
-   */
-  private fun setPatchMethod(connection: HttpURLConnection) {
-    try {
-      connection.requestMethod = "PATCH"
-    } catch (_: ProtocolException) {
-      try {
-        val field =
-            generateSequence<Class<*>>(connection.javaClass) { it.superclass }
-                .firstNotNullOf { cls -> cls.declaredFields.firstOrNull { it.name == "method" } }
-        field.isAccessible = true
-        field.set(connection, "PATCH")
-      } catch (_: Exception) {
-        connection.requestMethod = "POST"
-        connection.setRequestProperty("X-HTTP-Method-Override", "PATCH")
-      }
-    }
-  }
 
   fun processTemplate(template: String, values: Map<String, String>): String {
     require(template.length <= 16_384) { "Webhook template is too large" }
@@ -621,7 +610,14 @@ internal constructor(
 
     val finalContent =
         if (isHyperlinked) {
-          hyperlinkSubstancesInText(freakQueryContent, substanceInfoUrl, substance)
+          hyperlinkSubstancesInText(
+              text = freakQueryContent,
+              substanceInfoUrl = substanceInfoUrl,
+              primarySubstance = substance,
+              sortedSubstances = sortedSubstances,
+              sortedSubstancesSet = sortedSubstancesSet,
+              baseHyperlinkRegex = baseHyperlinkRegex,
+          )
         } else {
           freakQueryContent
         }
@@ -653,120 +649,154 @@ internal constructor(
     return sb.toString() to tokens
   }
 
+  internal fun isValidMessageId(id: String): Boolean =
+      id.isNotBlank() &&
+          id != "." &&
+          id != ".." &&
+          id.none { it == '/' || it == '\\' || it == '?' || it == '#' || it.isISOControl() }
+
   /**
    * Inserts `/messages/{id}` before the query string, so a thread webhook's `?thread_id=` stays a
    * query parameter. Appending it to the end would target the webhook itself: DELETE would remove
    * the webhook and PATCH would change it.
    */
   internal fun messageUrl(webhookUrl: String, messageId: String): String {
+    require(isValidMessageId(messageId)) { "Invalid webhook message id" }
+    require('#' !in webhookUrl) { "Webhook URL must not contain a fragment" }
     val queryStart = webhookUrl.indexOf('?').takeIf { it >= 0 } ?: webhookUrl.length
-    val id = java.net.URLEncoder.encode(messageId, Charsets.UTF_8.name())
+    val id = java.net.URLEncoder.encode(messageId, Charsets.UTF_8.name()).replace("+", "%20")
     return webhookUrl.substring(0, queryStart).trimEnd('/') +
         "/messages/$id" +
         webhookUrl.substring(queryStart)
   }
+}
 
-  /**
-   * Returns [url] without surrounding whitespace and a single trailing slash.
-   *
-   * @throws IllegalArgumentException for destinations [isSecureWebhookUrl] rejects
-   */
-  private fun checkedWebhookUrl(url: String): String {
-    val cleanUrl = url.trim().removeSuffix("/")
-    require(isSecureWebhookUrl(cleanUrl)) { "HTTPS is required for remote webhook destinations" }
-    return cleanUrl
-  }
-
-  private fun readBoundedResponse(stream: java.io.InputStream, encoding: String?): String {
-    val decoded =
-        if (encoding.equals("gzip", ignoreCase = true)) java.util.zip.GZIPInputStream(stream)
-        else stream
-    return decoded.use { input ->
-      val out = java.io.ByteArrayOutputStream()
-      val buffer = ByteArray(4096)
-      while (true) {
-        val read = input.read(buffer)
-        if (read < 0) break
-        if (out.size() + read > 65_536) throw IOException("Webhook response is too large")
-        out.write(buffer, 0, read)
-      }
-      out.toString("UTF-8")
+/**
+ * Android's okhttp-backed [HttpURLConnection] accepts `PATCH`, but the JDK's implementation (used
+ * by JVM unit tests) rejects it with a [ProtocolException]. There, write the protected `method`
+ * field declared on [HttpURLConnection] directly; if reflection is not permitted, fall back to
+ * `POST` with an `X-HTTP-Method-Override` header.
+ */
+internal fun setPatchMethod(connection: HttpURLConnection) {
+  try {
+    connection.requestMethod = "PATCH"
+  } catch (_: ProtocolException) {
+    try {
+      val field =
+          generateSequence<Class<*>>(connection.javaClass) { it.superclass }
+              .firstNotNullOf { cls -> cls.declaredFields.firstOrNull { it.name == "method" } }
+      field.isAccessible = true
+      field.set(connection, "PATCH")
+    } catch (_: Exception) {
+      connection.requestMethod = "POST"
+      connection.setRequestProperty("X-HTTP-Method-Override", "PATCH")
     }
   }
+}
 
-  private fun buildHyperlinkRegex(names: List<String>): Regex? {
-    val escapedAlternatives =
-        names
-            .asSequence()
-            .filter { it.length >= 3 }
-            .distinct()
-            .sortedByDescending { it.length }
-            .map { java.util.regex.Pattern.quote(it) }
-            .toList()
+/**
+ * Returns [url] without surrounding whitespace and a single trailing slash.
+ *
+ * @throws IllegalArgumentException for destinations [isSecureWebhookUrl] rejects
+ */
+internal fun checkedWebhookUrl(url: String): String {
+  val cleanUrl = url.trim().removeSuffix("/")
+  require('#' !in cleanUrl) { "Webhook URL must not contain a fragment" }
+  require(isSecureWebhookUrl(cleanUrl)) { "HTTPS is required for remote webhook destinations" }
+  return cleanUrl
+}
 
-    if (escapedAlternatives.isEmpty()) return null
-
-    val combinedPattern = escapedAlternatives.joinToString("|")
-    return "(?<!\\[|/|=)\\b(?:$combinedPattern)\\b(?!\\s*]\\(|>)".toRegex()
-  }
-
-  private fun markdownLinkRanges(text: String): List<IntRange> = buildList {
-    var opening = -1
-    var index = 0
-    while (index < text.length) {
-      when (text[index]) {
-        '[' -> opening = index
-        ']' ->
-            if (opening >= 0 && text.startsWith("(<", index + 1)) {
-              val end = text.indexOf(">)", index + 3)
-              if (end < 0) break
-              add(opening..end + 1)
-              opening = -1
-              index = end + 1
-            }
-      }
-      index++
+internal fun readBoundedResponse(stream: java.io.InputStream, encoding: String?): String {
+  val decoded =
+      if (encoding.equals("gzip", ignoreCase = true)) java.util.zip.GZIPInputStream(stream)
+      else stream
+  return decoded.use { input ->
+    val out = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(4096)
+    while (true) {
+      val read = input.read(buffer)
+      if (read < 0) break
+      if (out.size() + read > 65_536) throw IOException("Webhook response is too large")
+      out.write(buffer, 0, read)
     }
+    out.toString("UTF-8")
   }
+}
 
-  private fun IntRange.isInsideMarkdownLink(linkRanges: List<IntRange>): Boolean =
-      linkRanges.any { linkRange ->
-        first >= linkRange.first && last <= linkRange.last
-      }
+internal fun buildHyperlinkRegex(names: List<String>): Regex? {
+  val escapedAlternatives =
+      names
+          .asSequence()
+          .filter { it.length >= 3 }
+          .distinct()
+          .sortedByDescending { it.length }
+          .map { java.util.regex.Pattern.quote(it) }
+          .toList()
 
-  private fun hyperlinkSubstancesInText(
-      text: String,
-      substanceInfoUrl: String,
-      primarySubstance: String,
-  ): String {
-    val regex =
-        if (
-            primarySubstance.length < 3 ||
-                primarySubstance in sortedSubstancesSet ||
-                !text.contains(primarySubstance)
-        ) {
-          baseHyperlinkRegex
-        } else {
-          val names =
-              (listOf(primarySubstance) + sortedSubstances)
-                  .filter { it.length >= 3 }
-                  .distinct()
-                  .sortedByDescending { it.length }
-          buildHyperlinkRegex(names)
-        } ?: return text
-    val existingLinkRanges = markdownLinkRanges(text)
-    val aliasMap = AnodyneAliases.normalizedMap
+  if (escapedAlternatives.isEmpty()) return null
 
-    return regex.replace(text) { match ->
-      if (match.range.isInsideMarkdownLink(existingLinkRanges)) {
-        match.value
+  val combinedPattern = escapedAlternatives.joinToString("|")
+  return "(?<!\\[|/|=)\\b(?:$combinedPattern)\\b(?!\\s*]\\(|>)".toRegex()
+}
+
+private fun markdownLinkRanges(text: String): List<IntRange> = buildList {
+  var opening = -1
+  var index = 0
+  while (index < text.length) {
+    when (text[index]) {
+      '[' -> opening = index
+      ']' ->
+          if (opening >= 0 && text.startsWith("(<", index + 1)) {
+            val end = text.indexOf(">)", index + 3)
+            if (end < 0) break
+            add(opening..end + 1)
+            opening = -1
+            index = end + 1
+          }
+    }
+    index++
+  }
+}
+
+private fun IntRange.isInsideMarkdownLink(linkRanges: List<IntRange>): Boolean =
+    linkRanges.any { linkRange ->
+      first >= linkRange.first && last <= linkRange.last
+    }
+
+internal fun hyperlinkSubstancesInText(
+    text: String,
+    substanceInfoUrl: String,
+    primarySubstance: String,
+    sortedSubstances: List<String>,
+    sortedSubstancesSet: Set<String>,
+    baseHyperlinkRegex: Regex?,
+): String {
+  val regex =
+      if (
+          primarySubstance.length < 3 ||
+              primarySubstance in sortedSubstancesSet ||
+              !text.contains(primarySubstance)
+      ) {
+        baseHyperlinkRegex
       } else {
-        val canonicalName =
-            AnodyneAliases.map[match.value] ?: aliasMap[Aliases.norm(match.value)] ?: match.value
-        val encodedSubstance =
-            java.net.URLEncoder.encode(canonicalName, "UTF-8").replace("+", "%20")
-        "[${match.value}](<$substanceInfoUrl$encodedSubstance>)"
-      }
+        val names =
+            (listOf(primarySubstance) + sortedSubstances)
+                .filter { it.length >= 3 }
+                .distinct()
+                .sortedByDescending { it.length }
+        buildHyperlinkRegex(names)
+      } ?: return text
+  val existingLinkRanges = markdownLinkRanges(text)
+  val aliasMap = AnodyneAliases.normalizedMap
+
+  return regex.replace(text) { match ->
+    if (match.range.isInsideMarkdownLink(existingLinkRanges)) {
+      match.value
+    } else {
+      val canonicalName =
+          AnodyneAliases.map[match.value] ?: aliasMap[Aliases.norm(match.value)] ?: match.value
+      val encodedSubstance = java.net.URLEncoder.encode(canonicalName, "UTF-8").replace("+", "%20")
+      "[${match.value}](<$substanceInfoUrl$encodedSubstance>)"
     }
   }
 }

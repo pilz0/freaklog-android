@@ -95,8 +95,13 @@ class SubstanceGroupFinishViewModelTest {
         {
           SubstanceCompanion(substanceName = firstArg(), color = AdaptiveColor.BLUE)
         }
-    coEvery { experienceRepo.insertIngestionExperienceAndCompanion(any(), any(), any()) } returns
-        20L
+    coEvery {
+      experienceRepo.insertNewExperienceWithIngestionAndCompanion(any(), any(), any())
+    } returns
+        foo.pilz.freaklog.data.room.experiences.CreatedExperienceIngestion(
+            experienceId = 5,
+            ingestionId = 20L,
+        )
     coEvery { experienceRepo.insertIngestionAndCompanion(any(), any()) } returns 21L
     every { userPreferences.lastIngestionTimeOfExperienceFlow } returns flowOf(null)
     every { userPreferences.clonedIngestionTimeFlow } returns flowOf(null)
@@ -179,7 +184,7 @@ class SubstanceGroupFinishViewModelTest {
     dispatcher.scheduler.advanceUntilIdle()
 
     coVerify(exactly = 0) {
-      experienceRepo.insertIngestionExperienceAndCompanion(any(), any(), any())
+      experienceRepo.insertNewExperienceWithIngestionAndCompanion(any(), any(), any())
     }
   }
 
@@ -210,13 +215,13 @@ class SubstanceGroupFinishViewModelTest {
 
     assertThat(viewModel.isShowingLimitWarning).isEqualTo(true)
     coVerify(exactly = 0) {
-      experienceRepo.insertIngestionExperienceAndCompanion(any(), any(), any())
+      experienceRepo.insertNewExperienceWithIngestionAndCompanion(any(), any(), any())
     }
 
     viewModel.confirmLimitWarningAndSave()
     dispatcher.scheduler.advanceUntilIdle()
     coVerify(exactly = 1) {
-      experienceRepo.insertIngestionExperienceAndCompanion(any(), any(), any())
+      experienceRepo.insertNewExperienceWithIngestionAndCompanion(any(), any(), any())
     }
   }
 

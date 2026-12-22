@@ -5,14 +5,21 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import foo.pilz.freaklog.data.health.HealthConnectIngestionSync
+import foo.pilz.freaklog.data.health.HealthConnectResyncResult
+import foo.pilz.freaklog.di.ApplicationScope
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.VitalKind
 import foo.pilz.freaklog.ui.tabs.settings.combinations.BloodPressureDisplay
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @HiltViewModel
 class HealthSettingsViewModel
@@ -20,6 +27,7 @@ class HealthSettingsViewModel
 constructor(
     private val userPreferences: UserPreferences,
     private val healthConnectSync: HealthConnectIngestionSync,
+    @ApplicationScope private val externalScope: CoroutineScope,
 ) : ViewModel() {
 
   val isVitalsEnabledFlow: StateFlow<Boolean> =
@@ -85,6 +93,9 @@ constructor(
           initialValue = false,
       )
 
+  private val _isResyncing = MutableStateFlow(false)
+  val isResyncingFlow: StateFlow<Boolean> = _isResyncing.asStateFlow()
+
   val snackbarHostState = SnackbarHostState()
 
   fun saveIsVitalsEnabled(value: Boolean) = viewModelScope.launch {
@@ -119,9 +130,31 @@ constructor(
     userPreferences.saveHcWriteRecreationalMedications(value)
   }
 
-  fun resyncMedications() = viewModelScope.launch {
-    healthConnectSync.resyncAll()
-    snackbarHostState.showSnackbar("Resync finished")
+  fun resyncMedications() {
+    if (_isResyncing.value) return
+    _isResyncing.value = true
+    externalScope.launch {
+      val result =
+          try {
+            withContext(Dispatchers.IO) { healthConnectSync.resyncAll() }
+          } finally {
+            _isResyncing.value = false
+          }
+      val message =
+          when (result) {
+            HealthConnectResyncResult.Disabled -> "Health Connect sync is turned off"
+            HealthConnectResyncResult.Unavailable -> "Health Connect is not available"
+            HealthConnectResyncResult.MissingPermission -> "Health Connect write permission missing"
+            is HealthConnectResyncResult.Completed ->
+                if (result.failedBatches > 0) {
+                  "Resync completed with ${result.failedBatches} failed batch(es)"
+                } else {
+                  "Resynced ${result.nutritionUpserted} nutrition and " +
+                      "${result.medicationUpserted} medication entries"
+                }
+          }
+      snackbarHostState.showSnackbar(message)
+    }
   }
 
   fun showMessage(message: String) = viewModelScope.launch {

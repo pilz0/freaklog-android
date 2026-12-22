@@ -19,26 +19,34 @@ import kotlinx.coroutines.withContext
 @Immutable data class HeartRateSample(val time: Instant, val bpm: Long)
 
 object HeartRateHealthConnect {
+  val readPermission: String = HealthPermission.getReadPermission(HeartRateRecord::class)
   val permissions: Set<String> =
       setOf(
-          HealthPermission.getReadPermission(HeartRateRecord::class),
+          readPermission,
           HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY,
       )
 
   fun isAvailable(context: Context) = isHealthConnectAvailable(context)
 
   suspend fun isPermissionGranted(context: Context): Boolean =
-      hasHealthPermissions(context, permissions)
+      hasHealthPermissions(context, setOf(readPermission))
 
-  suspend fun read(context: Context, start: Instant, end: Instant): List<HeartRateSample> =
+  suspend fun read(
+      context: Context,
+      start: Instant,
+      end: Instant,
+      downsample: Boolean = true,
+  ): List<HeartRateSample> =
       withContext(Dispatchers.IO) {
-        val samples =
-            readHealthRecords(context, HeartRateRecord::class, start, end).flatMap { record ->
-              record.samples
-                  .filter { !it.time.isBefore(start) && !it.time.isAfter(end) }
-                  .map { HeartRateSample(it.time, it.beatsPerMinute) }
-            }
-        downsampleHeartRate(samples.sortedBy { it.time }, start, end)
+        val sorted =
+            readHealthRecords(context, HeartRateRecord::class, start, end)
+                .flatMap { record ->
+                  record.samples
+                      .filter { !it.time.isBefore(start) && !it.time.isAfter(end) }
+                      .map { HeartRateSample(it.time, it.beatsPerMinute) }
+                }
+                .sortedBy { it.time }
+        if (downsample) downsampleHeartRate(sorted, start, end) else sorted
       }
 }
 

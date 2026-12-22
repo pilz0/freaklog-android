@@ -79,6 +79,7 @@ class TimelineScreenViewModelTest {
     every { userPreferences.extraVitalsFlow } returns flowOf(emptySet())
     every { experienceRepo.getRatingsFlow(7) } returns flowOf(emptyList())
     every { experienceRepo.getTimedNotesFlowSorted(7) } returns flowOf(emptyList())
+    every { experienceRepo.getBloodPressureReadingsFlow(any()) } returns flowOf(emptyList())
     every { substanceRepo.getSubstance(any()) } returns null
   }
 

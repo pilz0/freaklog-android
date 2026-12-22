@@ -143,4 +143,37 @@ class WebhookEditorViewModelTest {
           vm.viewModelScope.cancel()
         }
       }
+
+  @Test
+  fun `canSave stays false until existing webhook finishes loading`() =
+      runTest(testDispatcher) {
+        val gate = kotlinx.coroutines.CompletableDeferred<Webhook?>()
+        coEvery { webhookRepository.getById(9) } coAnswers { gate.await() }
+
+        val vm =
+            WebhookEditorViewModel(
+                webhookRepository = webhookRepository,
+                userPreferences = userPreferences,
+                state = SavedStateHandle(mapOf("webhookId" to 9)),
+            )
+        try {
+          vm.name = "Draft"
+          vm.url = "https://discord.com/api/webhooks/1/a"
+          testScheduler.runCurrent()
+          assertFalse(vm.canSave)
+
+          gate.complete(
+              Webhook(
+                  id = 9,
+                  name = "Loaded",
+                  url = "https://discord.com/api/webhooks/9/x",
+              )
+          )
+          advanceUntilIdle()
+          assertTrue(vm.canSave)
+          assertEquals("Loaded", vm.name)
+        } finally {
+          vm.viewModelScope.cancel()
+        }
+      }
 }

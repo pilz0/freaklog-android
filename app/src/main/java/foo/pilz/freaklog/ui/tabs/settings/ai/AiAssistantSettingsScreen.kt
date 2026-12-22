@@ -412,8 +412,10 @@ private fun SearxngUrlField(savedUrl: String, onSaveUrl: (String) -> Unit) {
   LaunchedEffect(savedUrl) {
     if (!hasEdited) draftUrl = savedUrl
   }
-  val isValid = draftUrl.isBlank() || WebUrlValidator.normalizeSearxngUrl(draftUrl) != null
-  val hasUnsavedChanges = draftUrl.trim() != savedUrl.trim()
+  val normalizedDraft =
+      if (draftUrl.isBlank()) "" else WebUrlValidator.normalizeSearxngUrl(draftUrl)
+  val isValid = normalizedDraft != null
+  val hasUnsavedChanges = isValid && normalizedDraft != savedUrl
   OutlinedTextField(
       value = draftUrl,
       onValueChange = { value ->
@@ -439,10 +441,12 @@ private fun SearxngUrlField(savedUrl: String, onSaveUrl: (String) -> Unit) {
   )
   OutlinedButton(
       onClick = {
-        onSaveUrl(draftUrl.trim())
+        val target = normalizedDraft.orEmpty()
+        draftUrl = target
+        onSaveUrl(target)
         hasEdited = false
       },
-      enabled = isValid && hasUnsavedChanges,
+      enabled = hasUnsavedChanges,
   ) {
     Text("Save")
   }
@@ -508,10 +512,11 @@ private fun VitalsToolsSection(
   if (!enabled) return
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
-  val hcAvailable = remember { isHealthConnectAvailable(context) }
+  var hcAvailable by remember { mutableStateOf(isHealthConnectAvailable(context)) }
   var permissionStatus by remember { mutableStateOf(AiVitalsPermissionStatus()) }
 
   suspend fun refreshPermissions() {
+    hcAvailable = isHealthConnectAvailable(context)
     permissionStatus =
         if (!hcAvailable) {
           AiVitalsPermissionStatus()
@@ -542,7 +547,16 @@ private fun VitalsToolsSection(
     return
   }
   if (permissionStatus.grantedLabels.isEmpty()) {
-    TextButton(onClick = { launcher.launch(aiHealthConnectPermissions) }) {
+    TextButton(
+        onClick = {
+          launcher.launch(
+              foo.pilz.freaklog.ui.utils.withOptionalHistoryPermission(
+                  context,
+                  aiHealthConnectPermissions,
+              )
+          )
+        }
+    ) {
       Text("Grant Health Connect permissions")
     }
   } else {
@@ -552,7 +566,16 @@ private fun VitalsToolsSection(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     if (permissionStatus.hasMissingPermissions) {
-      TextButton(onClick = { launcher.launch(aiHealthConnectPermissions) }) {
+      TextButton(
+          onClick = {
+            launcher.launch(
+                foo.pilz.freaklog.ui.utils.withOptionalHistoryPermission(
+                    context,
+                    aiHealthConnectPermissions,
+                )
+            )
+          }
+      ) {
         Text("Grant more Health Connect permissions")
       }
     }

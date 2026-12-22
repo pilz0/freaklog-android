@@ -33,6 +33,7 @@ import foo.pilz.freaklog.data.export.ExportFilter
 import foo.pilz.freaklog.data.export.JournalExport
 import foo.pilz.freaklog.data.export.buildJournalExportJson
 import foo.pilz.freaklog.data.export.loadExportData
+import foo.pilz.freaklog.data.health.HealthConnectIngestionSync
 import foo.pilz.freaklog.data.report.ClinicianReport
 import foo.pilz.freaklog.data.report.ReportSettings
 import foo.pilz.freaklog.data.report.buildClinicianReport
@@ -73,6 +74,7 @@ constructor(
     private val customSubstanceRepository:
         foo.pilz.freaklog.data.room.experiences.CustomSubstanceRepository,
     private val notificationScheduler: NotificationScheduler,
+    private val healthConnectIngestionSync: HealthConnectIngestionSync,
 ) : ViewModel() {
 
   val snackbarHostState = SnackbarHostState()
@@ -149,6 +151,9 @@ constructor(
 
   val reportSettingsFlow = MutableStateFlow(ReportSettings())
 
+  private val _isGeneratingReport = MutableStateFlow(false)
+  val isGeneratingReportFlow: StateFlow<Boolean> = _isGeneratingReport.asStateFlow()
+
   fun setReportSettings(settings: ReportSettings) {
     reportSettingsFlow.value = settings
   }
@@ -160,7 +165,8 @@ constructor(
   /** Builds the report from the export filter above it and the report settings. */
   @Suppress("TooGenericExceptionCaught")
   private fun shareReport(share: suspend (ClinicianReport) -> Unit) {
-    if (auth.shouldLock.value) return
+    if (auth.shouldLock.value || _isGeneratingReport.value) return
+    _isGeneratingReport.value = true
     viewModelScope.launch {
       try {
         val settings = reportSettingsFlow.value
@@ -183,6 +189,8 @@ constructor(
         throw e
       } catch (_: Exception) {
         snackbarHostState.showSnackbar("Report failed")
+      } finally {
+        _isGeneratingReport.value = false
       }
     }
   }
@@ -256,11 +264,16 @@ constructor(
     if (auth.shouldLock.value) return
     val message =
         try {
-          experienceRepository.getAllReminders().forEach {
-            notificationScheduler.cancelReminder(it.id)
-          }
+          val oldReminderIds = experienceRepository.getAllReminders().map { it.id }
+          val oldIngestionIds =
+              withContext(Dispatchers.IO) {
+                experienceRepository.getAllIngestionsWithCompanions().map { it.ingestion.id }
+              }
           experienceRepository.replaceEverything(journalExport)
+          oldReminderIds.forEach { notificationScheduler.cancelReminder(it) }
           notificationScheduler.rescheduleAll()
+          healthConnectIngestionSync.deleteIngestions(oldIngestionIds)
+          healthConnectIngestionSync.resyncAll()
           "Import successful"
         } catch (e: CancellationException) {
           throw e
@@ -341,10 +354,18 @@ constructor(
     viewModelScope.launch {
       if (auth.shouldLock.value) return@launch
       // Without a persisted grant the worker loses access to the folder after a reboot.
-      appContext.contentResolver.takePersistableUriPermission(
-          dirUri,
-          Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-      )
+      try {
+        appContext.contentResolver.takePersistableUriPermission(
+            dirUri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+        )
+      } catch (_: SecurityException) {
+        snackbarHostState.showSnackbar("Selected folder does not grant persistent access")
+        return@launch
+      } catch (_: IllegalArgumentException) {
+        snackbarHostState.showSnackbar("Selected folder cannot be used for automatic backups")
+        return@launch
+      }
       userPreferences.saveBackupConfig(dirUri.toString(), backupPasswordStore.seal(password))
       BackupWorker.schedule(appContext)
       BackupWorker.backupNow(appContext)

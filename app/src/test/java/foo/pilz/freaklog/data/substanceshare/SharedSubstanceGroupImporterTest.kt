@@ -45,6 +45,10 @@ class SharedSubstanceGroupImporterTest {
     coEvery { customRepo.insertFromShared(any()) } returns 1
     coEvery { experienceRepo.getAllCustomUnitsSorted() } returns emptyList()
     coEvery { experienceRepo.insert(any<CustomUnit>()) } returns 42
+    coEvery { experienceRepo.withTransaction(any<suspend () -> Any?>()) } coAnswers
+        {
+          firstArg<suspend () -> Any?>().invoke()
+        }
   }
 
   private fun validGroup(name: String = "Stack"): SharedGroup {
@@ -86,7 +90,7 @@ class SharedSubstanceGroupImporterTest {
   }
 
   @Test
-  fun `isSafeToImport validates bounds duplicate units and item refs`() {
+  fun `isSafeToImport validates bounds duplicate units duplicate substances and item refs`() {
     val safe = validGroup()
     assertTrue(safe.isSafeToImport())
 
@@ -95,6 +99,10 @@ class SharedSubstanceGroupImporterTest {
 
     val duplicateUnits = safe.copy(customUnits = safe.customUnits + safe.customUnits)
     assertFalse(duplicateUnits.isSafeToImport())
+
+    val duplicateSubstances =
+        safe.copy(customSubstances = safe.customSubstances + safe.customSubstances)
+    assertFalse(duplicateSubstances.isSafeToImport())
 
     val danglingRef =
         safe.copy(

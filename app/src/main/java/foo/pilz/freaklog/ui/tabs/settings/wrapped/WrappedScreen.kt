@@ -61,7 +61,7 @@ internal fun WrappedScreen(onDisabled: () -> Unit, viewModel: WrappedViewModel =
   when (enabled) {
     false -> LaunchedEffect(Unit) { onDisabled() }
     true -> {
-      val years by viewModel.years.collectAsStateWithLifecycle(initialValue = null)
+      val years by viewModel.years.collectAsStateWithLifecycle()
       WrappedArchive(years)
     }
     null -> Unit
@@ -191,7 +191,7 @@ private fun StoryPlayer(recap: WrappedYear, onReplay: () -> Unit) {
         IconButton(onClick = onReplay) {
           Icon(Icons.Filled.Replay, contentDescription = "Replay Wrapped", tint = p.ink)
         }
-        ShareCardButton(recap)
+        ShareCardButton(recap, p)
       } else {
         Button(
             onClick = { scope.launch { pager.animateScrollToPage(index + 1) } },
@@ -205,12 +205,13 @@ private fun StoryPlayer(recap: WrappedYear, onReplay: () -> Unit) {
 }
 
 @Composable
-private fun ShareCardButton(recap: WrappedYear) {
+private fun ShareCardButton(recap: WrappedYear, p: WrappedPalette) {
   val activity = LocalActivity.current as? ComponentActivity ?: return
   val scope = rememberCoroutineScope()
   var sharing by remember { mutableStateOf(false) }
   Button(
       enabled = !sharing,
+      colors = ButtonDefaults.buttonColors(containerColor = p.ink, contentColor = p.paper),
       contentPadding = PaddingValues(horizontal = 20.dp),
       onClick = {
         sharing = true

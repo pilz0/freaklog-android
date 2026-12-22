@@ -111,6 +111,23 @@ constructor(
     notifyJournalChanged()
   }
 
+  suspend fun <T> withTransaction(block: suspend () -> T): T = db.withTransaction(block)
+
+  suspend fun insertNewExperienceWithIngestionAndCompanion(
+      ingestion: Ingestion,
+      experience: Experience,
+      substanceCompanion: SubstanceCompanion,
+  ): CreatedExperienceIngestion {
+    val created =
+        experienceDao.insertNewExperienceWithIngestionAndCompanion(
+            ingestion,
+            experience,
+            substanceCompanion,
+        )
+    notifyJournalChanged()
+    return created
+  }
+
   suspend fun insertIngestionExperienceAndCompanion(
       ingestion: Ingestion,
       experience: Experience,
@@ -196,6 +213,7 @@ constructor(
       webhookDao.deleteAll()
       db.customRecipeDao().deleteAllComponents()
       db.customRecipeDao().deleteAllRecipes()
+      db.sprayDao().deleteAll()
       journalExport.webhooks.forEach { webhookDao.insert(it.toEntity()) }
       val validCustomUnitIds = journalExport.customUnits.map { it.id }.filter { it > 0 }.toSet()
       journalExport.substanceGroups.forEach { group ->
@@ -234,6 +252,7 @@ constructor(
       webhookDao.deleteAll()
       db.customRecipeDao().deleteAllComponents()
       db.customRecipeDao().deleteAllRecipes()
+      db.sprayDao().deleteAll()
     }
     notifyJournalChanged()
   }
@@ -369,11 +388,20 @@ constructor(
   suspend fun getLatestIngestionOfEverySubstanceSinceDate(instant: Instant): List<Ingestion> =
       experienceDao.getLatestIngestionOfEverySubstanceSinceDate(instant)
 
-  suspend fun getIngestionsSince(substanceNames: List<String>, since: Instant): List<Ingestion> =
-      experienceDao.getIngestionsSince(substanceNames.map { it.trim().lowercase() }, since)
+  suspend fun getIngestionsSince(substanceNames: List<String>, since: Instant): List<Ingestion> {
+    val normalized = substanceNames.map { it.trim().lowercase(java.util.Locale.ROOT) }.distinct()
+    if (normalized.isEmpty()) return emptyList()
+    if (normalized.size <= SQLITE_IN_CHUNK_SIZE) {
+      return experienceDao.getIngestionsSince(normalized, since)
+    }
+    return normalized
+        .chunked(SQLITE_IN_CHUNK_SIZE)
+        .flatMap { experienceDao.getIngestionsSince(it, since) }
+        .sortedByDescending { it.time }
+  }
 
   suspend fun getLastIngestion(substanceName: String): Ingestion? =
-      experienceDao.getLastIngestion(substanceName.trim().lowercase())
+      experienceDao.getLastIngestion(substanceName.trim().lowercase(java.util.Locale.ROOT))
 
   suspend fun getAllExperiencesWithIngestionsTimedNotesAndRatingsSorted():
       List<ExperienceWithIngestionsTimedNotesAndRatings> =
@@ -609,7 +637,11 @@ constructor(
       experienceDao.getAllStandaloneIngestions()
 
   suspend fun getCustomUnitsByIds(ids: List<Int>): List<CustomUnit> =
-      if (ids.isEmpty()) emptyList() else experienceDao.getCustomUnitsByIds(ids)
+      ids.distinct()
+          .takeIf { it.isNotEmpty() }
+          ?.chunked(SQLITE_IN_CHUNK_SIZE)
+          ?.flatMap { experienceDao.getCustomUnitsByIds(it) }
+          .orEmpty()
 
   fun getAllExperiencesFlow() =
       experienceDao.getAllExperiencesFlow().flowOn(Dispatchers.IO).conflate()

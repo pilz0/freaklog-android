@@ -10,10 +10,11 @@ import foo.pilz.freaklog.data.anodyne.model.AnodyneSubstance
 import foo.pilz.freaklog.data.anodyne.model.AnodyneUserNote
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import java.io.File
+import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
+import java.security.MessageDigest
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
@@ -42,13 +43,23 @@ constructor(
       val baseUrl: String = "",
   )
 
-  private val substanceMemoryCache = ConcurrentHashMap<String, CachedEntry<AnodyneSubstance>>()
+  private val substanceCacheLock = Any()
+  private val substanceMemoryCache =
+      object : LinkedHashMap<String, CachedEntry<AnodyneSubstance>>(16, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, CachedEntry<AnodyneSubstance>>
+        ) = size > MAX_SUBSTANCE_MEMORY_CACHE
+      }
   @Volatile private var indexMemoryCache: CachedEntry<List<AnodyneIndexEntry>>? = null
   @Volatile private var userNotesMemoryCache: CachedEntry<List<AnodyneUserNote>>? = null
 
   companion object {
     const val DEFAULT_INSTANCE_URL = "https://anodyne.wiki"
     private const val MAX_USERNAME_LENGTH = 64
+    private const val MAX_SUBSTANCE_MEMORY_CACHE = 64
+    private const val MAX_USER_NOTES_USERS = 100
+    private const val CACHE_KEY_PREFIX_LEN = 48
+    private const val CACHE_KEY_HASH_BYTES = 6
     private const val SUBSTANCE_TTL_MS = 7L * 24 * 60 * 60 * 1000
     private const val INDEX_TTL_MS = 24L * 60 * 60 * 1000
     private const val USER_NOTES_TTL_MS = 24L * 60 * 60 * 1000
@@ -79,10 +90,19 @@ constructor(
         text = text.dropLast(1)
       }
       return try {
+        val uri = URI(text)
         val parsed = URL(text)
         val proto = parsed.protocol?.lowercase(Locale.ROOT)
         if (proto != "http" && proto != "https") return null
-        if (parsed.host.isNullOrBlank() || parsed.query != null) return null
+        if (
+            parsed.host.isNullOrBlank() ||
+                parsed.query != null ||
+                uri.rawUserInfo != null ||
+                parsed.userInfo != null ||
+                uri.fragment != null
+        ) {
+          return null
+        }
         if (isInsecureRemoteUrl(text)) return null
         text.removeSuffix("/api")
       } catch (_: Exception) {
@@ -107,6 +127,8 @@ constructor(
   private val cacheDir: File
     get() = File(context.cacheDir, "AnodyneWiki").apply { if (!exists()) mkdirs() }
 
+  private val fileWriteLock = Any()
+
   suspend fun getBaseUrl(): String {
     return userPreferences.anodyneBaseUrlFlow.first().ifBlank { DEFAULT_INSTANCE_URL }
   }
@@ -115,26 +137,49 @@ constructor(
     return userPreferences.anodyneAutoLoadEnabledFlow.first()
   }
 
-  fun cachedLookup(name: String): AnodyneSubstance? {
+  fun cachedLookup(name: String): AnodyneSubstance? =
+      readCachedSubstance(name, expectedBaseUrl = null, allowExpired = false)
+
+  private fun readCachedSubstance(
+      name: String,
+      expectedBaseUrl: String?,
+      allowExpired: Boolean,
+  ): AnodyneSubstance? {
     val file = getSubstanceCacheFile(name)
+    val key = safeCacheKey(name)
+    val memKey = expectedBaseUrl?.let { "$it|$key" }
     if (!file.exists()) {
-      substanceMemoryCache.remove(safeCacheKey(name))
+      synchronized(substanceCacheLock) {
+        if (memKey != null) {
+          substanceMemoryCache.remove(memKey)
+        } else {
+          substanceMemoryCache.keys.removeAll { it.endsWith("|$key") }
+        }
+      }
       return null
     }
     val now = System.currentTimeMillis()
     val lastMod = file.lastModified()
-    if (now - lastMod > SUBSTANCE_TTL_MS) return null
-    val key = safeCacheKey(name)
-    substanceMemoryCache[key]?.let { entry ->
-      if (entry.fileLastModifiedMs == lastMod && now - entry.cachedAtMs <= SUBSTANCE_TTL_MS) {
-        return entry.value
+    if (!allowExpired && now - lastMod > SUBSTANCE_TTL_MS) return null
+    if (memKey != null) {
+      synchronized(substanceCacheLock) {
+        substanceMemoryCache[memKey]?.let { entry ->
+          if (
+              entry.fileLastModifiedMs == lastMod &&
+                  (allowExpired || now - entry.cachedAtMs <= SUBSTANCE_TTL_MS)
+          ) {
+            return entry.value
+          }
+        }
       }
     }
     return try {
       val json = JSONObject(file.readText())
       val parsed = AnodyneParser.parseSubstance(json)
-      if (parsed != null) {
-        substanceMemoryCache[key] = CachedEntry(parsed, lastMod, lastMod)
+      if (parsed != null && memKey != null) {
+        synchronized(substanceCacheLock) {
+          substanceMemoryCache[memKey] = CachedEntry(parsed, lastMod, lastMod, expectedBaseUrl)
+        }
       }
       parsed
     } catch (_: Exception) {
@@ -147,23 +192,30 @@ constructor(
       otherNames: List<String> = emptyList(),
   ): Result<AnodyneSubstance?> =
       withContext(Dispatchers.IO) {
-        cachedLookup(name)?.let {
+        val baseUrl = getBaseUrl()
+        readCachedSubstance(name, expectedBaseUrl = baseUrl, allowExpired = false)?.let {
           return@withContext Result.success(it)
         }
         try {
-          Result.success(fetchAndCache(name, otherNames))
+          Result.success(fetchAndCache(baseUrl, name, otherNames))
         } catch (e: CancellationException) {
           throw e
         } catch (e: Exception) {
+          readCachedSubstance(name, expectedBaseUrl = baseUrl, allowExpired = true)?.let {
+            return@withContext Result.success(it)
+          }
           // Offline or a broken page: report it, don't claim the wiki has no page.
           Result.failure(e)
         }
       }
 
-  private suspend fun fetchAndCache(name: String, otherNames: List<String>): AnodyneSubstance? {
-    val baseUrl = getBaseUrl()
+  private suspend fun fetchAndCache(
+      baseUrl: String,
+      name: String,
+      otherNames: List<String>,
+  ): AnodyneSubstance? {
     fetchSubstance(baseUrl, name)?.let { (json, sub) ->
-      saveSubstanceToCache(name, json, sub)
+      saveSubstanceToCache(baseUrl, name, json, sub)
       return sub
     }
 
@@ -176,8 +228,8 @@ constructor(
 
     if (match != null && !match.title.equals(name, ignoreCase = true)) {
       fetchSubstance(baseUrl, match.title)?.let { (json, sub) ->
-        saveSubstanceToCache(name, json, sub)
-        saveSubstanceToCache(match.title, json, sub)
+        saveSubstanceToCache(baseUrl, name, json, sub)
+        saveSubstanceToCache(baseUrl, match.title, json, sub)
         return sub
       }
     }
@@ -216,22 +268,15 @@ constructor(
               return@withContext Result.success(entry.value)
             }
           }
-          try {
-            val json = JSONObject(indexFile.readText())
-            val entries = AnodyneParser.parseIndex(json)
-            indexMemoryCache = CachedEntry(entries, lastMod, lastMod, baseUrl)
-            return@withContext Result.success(entries)
-          } catch (ce: CancellationException) {
-            throw ce
-          } catch (_: Exception) {
-            // Cache corrupted, fetch fresh
+          readIndexFile(indexFile, baseUrl)?.let {
+            return@withContext Result.success(it)
           }
         }
 
         try {
           val url = "$baseUrl/api/index/substance"
           val json = AiHttp.getJson(url, emptyMap())
-          indexFile.writeText(json.toString())
+          writeAtomic(indexFile, json.toString())
           val entries = AnodyneParser.parseIndex(json)
           val savedAt = System.currentTimeMillis()
           indexMemoryCache = CachedEntry(entries, savedAt, indexFile.lastModified(), baseUrl)
@@ -239,8 +284,24 @@ constructor(
         } catch (ce: CancellationException) {
           throw ce
         } catch (e: Exception) {
+          if (indexFile.exists()) {
+            readIndexFile(indexFile, baseUrl)?.let {
+              return@withContext Result.success(it)
+            }
+          }
           Result.failure(e)
         }
+      }
+
+  private fun readIndexFile(indexFile: File, baseUrl: String): List<AnodyneIndexEntry>? =
+      try {
+        val lastMod = indexFile.lastModified()
+        val json = JSONObject(indexFile.readText())
+        val entries = AnodyneParser.parseIndex(json)
+        indexMemoryCache = CachedEntry(entries, lastMod, lastMod, baseUrl)
+        entries
+      } catch (_: Exception) {
+        null
       }
 
   suspend fun getUserNotes(names: List<String>): Result<List<AnodyneUserNote>> =
@@ -260,19 +321,8 @@ constructor(
               return@withContext Result.success(filterNotes(entry.value, names))
             }
           }
-          try {
-            val arr = JSONArray(notesFile.readText())
-            val cachedNotes = mutableListOf<AnodyneUserNote>()
-            for (i in 0 until arr.length()) {
-              val obj = arr.optJSONObject(i) ?: continue
-              cachedNotes.addAll(AnodyneParser.parseUserNotes(obj))
-            }
-            userNotesMemoryCache = CachedEntry(cachedNotes, lastMod, lastMod, baseUrl)
-            return@withContext Result.success(filterNotes(cachedNotes, names))
-          } catch (ce: CancellationException) {
-            throw ce
-          } catch (_: Exception) {
-            // Cache corrupted, fetch fresh
+          readUserNotesFile(notesFile, baseUrl)?.let {
+            return@withContext Result.success(filterNotes(it, names))
           }
         }
 
@@ -281,9 +331,14 @@ constructor(
           val indexJson = AiHttp.getJson(indexUrl, emptyMap())
           val entries = indexJson.optJSONArray("Entries") ?: JSONArray()
           val titles =
-              (0 until entries.length()).mapNotNull { i ->
-                entries.optJSONObject(i)?.optString("Title")?.takeIf { it.isNotBlank() }
-              }
+              (0 until entries.length())
+                  .mapNotNull { i ->
+                    val entryObj = entries.optJSONObject(i) ?: return@mapNotNull null
+                    if (entryObj.optBoolean("NoBuild", false)) return@mapNotNull null
+                    normalizeUsername(entryObj.optString("Title"))
+                  }
+                  .distinct()
+                  .take(MAX_USER_NOTES_USERS)
           val semaphore = Semaphore(USER_NOTES_FETCH_CONCURRENCY)
           val fetchedUsers = coroutineScope {
             titles
@@ -314,15 +369,35 @@ constructor(
             allNotes.addAll(notes)
           }
 
-          notesFile.writeText(collectedUserJsons.toString())
+          writeAtomic(notesFile, collectedUserJsons.toString())
           val savedAt = System.currentTimeMillis()
           userNotesMemoryCache = CachedEntry(allNotes, savedAt, notesFile.lastModified(), baseUrl)
           Result.success(filterNotes(allNotes, names))
         } catch (ce: CancellationException) {
           throw ce
         } catch (e: Exception) {
+          if (notesFile.exists()) {
+            readUserNotesFile(notesFile, baseUrl)?.let {
+              return@withContext Result.success(filterNotes(it, names))
+            }
+          }
           Result.failure(e)
         }
+      }
+
+  private fun readUserNotesFile(notesFile: File, baseUrl: String): List<AnodyneUserNote>? =
+      try {
+        val lastMod = notesFile.lastModified()
+        val arr = JSONArray(notesFile.readText())
+        val cachedNotes = mutableListOf<AnodyneUserNote>()
+        for (i in 0 until arr.length()) {
+          val obj = arr.optJSONObject(i) ?: continue
+          cachedNotes.addAll(AnodyneParser.parseUserNotes(obj))
+        }
+        userNotesMemoryCache = CachedEntry(cachedNotes, lastMod, lastMod, baseUrl)
+        cachedNotes
+      } catch (_: Exception) {
+        null
       }
 
   private fun filterNotes(
@@ -341,31 +416,59 @@ constructor(
   }
 
   fun clearCache() {
-    substanceMemoryCache.clear()
+    synchronized(substanceCacheLock) { substanceMemoryCache.clear() }
     indexMemoryCache = null
     userNotesMemoryCache = null
-    cacheDir.listFiles()?.forEach { it.delete() }
+    synchronized(fileWriteLock) { cacheDir.listFiles()?.forEach { it.delete() } }
   }
 
-  private fun safeCacheKey(name: String): String =
-      name.lowercase(Locale.ROOT).replace(UNSAFE_CACHE_KEY_REGEX, "_")
+  private fun safeCacheKey(name: String): String {
+    val normalized = name.trim().lowercase(Locale.ROOT)
+    val sanitized = normalized.replace(UNSAFE_CACHE_KEY_REGEX, "_").take(CACHE_KEY_PREFIX_LEN)
+    val digest = MessageDigest.getInstance("SHA-256").digest(normalized.toByteArray(Charsets.UTF_8))
+    val hashPrefix =
+        digest.take(CACHE_KEY_HASH_BYTES).joinToString("") { b ->
+          String.format(Locale.ROOT, "%02x", b.toInt() and 0xFF)
+        }
+    return "${sanitized}_$hashPrefix"
+  }
 
   private fun getSubstanceCacheFile(name: String): File {
     // "page_": older "substance_" files held a lossy re-encoding of the page; ignore them.
     return File(cacheDir, "page_${safeCacheKey(name)}.json")
   }
 
+  private fun writeAtomic(target: File, content: String) {
+    synchronized(fileWriteLock) {
+      target.parentFile?.mkdirs()
+      val tmp = File(target.parentFile, "${target.name}.${System.nanoTime()}.tmp")
+      try {
+        tmp.writeText(content, Charsets.UTF_8)
+        if (!tmp.renameTo(target)) {
+          tmp.copyTo(target, overwrite = true)
+          tmp.delete()
+        }
+      } finally {
+        if (tmp.exists()) tmp.delete()
+      }
+    }
+  }
+
   /** Caches the raw page so a cached lookup parses exactly like a fresh one. */
   private fun saveSubstanceToCache(
+      baseUrl: String,
       lookupKey: String,
       json: JSONObject,
       parsed: AnodyneSubstance,
   ) {
     try {
       val file = getSubstanceCacheFile(lookupKey)
-      file.writeText(json.toString())
+      writeAtomic(file, json.toString())
       val modTime = file.lastModified()
-      substanceMemoryCache[safeCacheKey(lookupKey)] = CachedEntry(parsed, modTime, modTime)
+      val memKey = "$baseUrl|${safeCacheKey(lookupKey)}"
+      synchronized(substanceCacheLock) {
+        substanceMemoryCache[memKey] = CachedEntry(parsed, modTime, modTime, baseUrl)
+      }
     } catch (_: Exception) {
       // Best effort cache write
     }

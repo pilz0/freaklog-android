@@ -277,4 +277,19 @@ class SubstanceDosageStatsHelperTest {
     assertThat(model.buckets.last().endDateText).isEqualTo("28 Apr 2026")
     assertThat(model.buckets.last().ingestionCount).isEqualTo(4)
   }
+
+  @Test
+  fun `MONTHS_12 buckets stay anchored to month end instead of drifting after February`() {
+    val model =
+        SubstanceDosageStatsHelper.build(
+            ingestions = emptyList(),
+            range = DosageTimeRange.MONTHS_12,
+            now = Instant.parse("2026-03-31T12:00:00Z"),
+            zone = zone,
+            locale = Locale.US,
+        )
+    assertThat(model.buckets.size).isEqualTo(12)
+    assertThat(model.buckets[10].fullDateText).isEqualTo("31 Jan 2026")
+    assertThat(model.buckets[9].fullDateText).isEqualTo("31 Dec 2025")
+  }
 }

@@ -23,20 +23,7 @@ internal class QueryPlan(
     val metrics: MutableList<String> = mutableListOf(),
     val formats: MutableList<String> = mutableListOf(),
     val params: MutableMap<String, Any?> = mutableMapOf(),
-    val display: MutableMap<String, Any?> =
-        mutableMapOf(
-            "dose" to true,
-            "unit" to true,
-            "route" to false,
-            "site" to false,
-            "parens" to true,
-            "time" to false,
-            "labels" to true,
-            "count" to false,
-            "percent" to true,
-            "compact" to false,
-            "sep" to ", ",
-        ),
+    val display: MutableMap<String, Any?> = mutableMapOf(),
 )
 
 internal class Context(

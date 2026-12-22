@@ -81,4 +81,15 @@ class FreakQueryRepositoryTest {
     assertEquals(listOf("2", "MDMA"), results)
     verify(exactly = 1) { experienceRepository.getSortedExperiencesWithIngestionsFlow() }
   }
+
+  @Test
+  fun render_withoutTags_appliesMaxOutputLength() = runTest {
+    val experienceRepository = mockk<ExperienceRepository>()
+    val repo = FreakQueryRepository(experienceRepository)
+
+    val result = repo.render("abcdef", com.ndm4.freakquery.FreakQueryConfig(maxOutputLength = 3))
+
+    assertEquals("abc", result)
+    verify(exactly = 0) { experienceRepository.getSortedExperiencesWithIngestionsFlow() }
+  }
 }

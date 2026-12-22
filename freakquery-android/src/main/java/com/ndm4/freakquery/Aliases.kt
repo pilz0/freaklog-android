@@ -113,11 +113,10 @@ object Aliases {
 
   fun rowGet(config: FreakQueryConfig, row: Row, key: String): Any? {
     val keys = fieldKeys(config, key)
+    val primary = keys.firstOrNull()
+    if (primary != null && row.containsKey(primary)) return row[primary]
     for (wanted in keys) {
-      val value = row[wanted]
-      if (value != null || row.containsKey(wanted)) return value
-    }
-    for (wanted in keys) {
+      if (row.containsKey(wanted)) return row[wanted]
       val nw = norm(wanted)
       for (real in row.keys) {
         if (norm(real) == nw) return row[real]

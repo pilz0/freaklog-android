@@ -47,6 +47,8 @@ class EditCustomSubstanceViewModelTest {
     coEvery { experienceRepo.delete(any<CustomSubstance>()) } returns Unit
     coEvery { experienceRepo.upsert(any<SubstanceCompanion>()) } returns Unit
     coEvery { customRepo.setAllRoaDoseUnits(any(), any()) } returns Unit
+    every { experienceRepo.getSortedIngestionsFlow(any(), any()) } returns
+        kotlinx.coroutines.flow.flowOf(emptyList())
   }
 
   @After
@@ -82,6 +84,8 @@ class EditCustomSubstanceViewModelTest {
                 experienceRepo = experienceRepo,
                 customRepo = customRepo,
                 state = SavedStateHandle(mapOf("customSubstanceId" to 4)),
+                healthConnectIngestionSync = mockk(relaxed = true),
+                externalScope = this,
             )
         try {
           advanceUntilIdle()

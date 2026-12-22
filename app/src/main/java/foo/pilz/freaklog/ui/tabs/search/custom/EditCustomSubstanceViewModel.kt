@@ -6,17 +6,21 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
+import foo.pilz.freaklog.data.health.HealthConnectIngestionSync
 import foo.pilz.freaklog.data.room.experiences.CustomSubstanceRepository
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.data.room.experiences.entities.SubstanceCompanion
 import foo.pilz.freaklog.data.room.experiences.relations.CustomSubstanceWithEverything
 import foo.pilz.freaklog.data.substances.classes.IngestionCategory
 import foo.pilz.freaklog.data.substanceshare.shareCustomSubstance
+import foo.pilz.freaklog.di.ApplicationScope
 import foo.pilz.freaklog.ui.main.navigation.graphs.EditCustomSubstanceRoute
 import foo.pilz.freaklog.ui.utils.stateInVm
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -29,6 +33,8 @@ constructor(
     val experienceRepo: ExperienceRepository,
     private val customRepo: CustomSubstanceRepository,
     state: SavedStateHandle,
+    private val healthConnectIngestionSync: HealthConnectIngestionSync,
+    @ApplicationScope private val externalScope: CoroutineScope,
 ) : ViewModel() {
 
   val id = state.toRoute<EditCustomSubstanceRoute>().customSubstanceId
@@ -93,18 +99,17 @@ constructor(
     if (!hasHydrated || isDeleting) return
     // One save at a time, from the row as stored: concurrent saves from fast typing read a stale
     // copy and lost the last characters of a rename or reverted other fields.
-    persistLock.withLock {
-      if (isDeleting) return@withLock
-      val current = customRepo.getWithEverything(id)?.substance ?: return@withLock
+    val renamedTo = persistLock.withLock {
+      if (isDeleting) return@withLock null
+      val current = customRepo.getWithEverything(id)?.substance ?: return@withLock null
       val newName = nameFlow.value
       val newUnits = unitsFlow.value
       // A name that is already taken keeps the old one until the user types a free name.
-      val name =
-          if (current.name != newName && newName.isNotBlank()) {
-            if (customRepo.renameCustom(current.name, newName)) newName else current.name
-          } else {
-            current.name
-          }
+      val renamed =
+          current.name != newName &&
+              newName.isNotBlank() &&
+              customRepo.renameCustom(current.name, newName)
+      val name = if (renamed) newName else current.name
       if (current.units != newUnits) {
         customRepo.setAllRoaDoseUnits(current.id, newUnits)
       }
@@ -116,7 +121,9 @@ constructor(
               summary = summaryFlow.value.ifBlank { null },
           )
       experienceRepo.update(updated)
+      if (renamed) name else null
     }
+    if (renamedTo != null) resyncSubstanceIngestions(renamedTo)
   }
 
   private fun persistCategory() {
@@ -126,9 +133,28 @@ constructor(
 
   private suspend fun persistCategoryLocked() {
     if (!hasHydrated || isDeleting) return
-    val name = nameFlow.value
-    val companion = experienceRepo.getSubstanceCompanion(name) ?: SubstanceCompanion(name)
-    experienceRepo.upsert(companion.copy(defaultCategory = categoryFlow.value))
+    val persistedName = persistLock.withLock {
+      if (isDeleting) return@withLock null
+      val name =
+          customRepo.getWithEverything(id)?.substance?.name?.takeIf { it.isNotBlank() }
+              ?: return@withLock null
+      val companion = experienceRepo.getSubstanceCompanion(name) ?: SubstanceCompanion(name)
+      experienceRepo.upsert(companion.copy(defaultCategory = categoryFlow.value))
+      name
+    }
+    if (persistedName != null) resyncSubstanceIngestions(persistedName)
+  }
+
+  private fun resyncSubstanceIngestions(substanceName: String) {
+    externalScope.launch {
+      val affected =
+          withContext(Dispatchers.IO) {
+            experienceRepo.getSortedIngestionsFlow(substanceName, Int.MAX_VALUE).first()
+          }
+      if (affected.isNotEmpty()) {
+        healthConnectIngestionSync.syncIngestions(affected)
+      }
+    }
   }
 
   fun save(onDone: () -> Unit = {}) {

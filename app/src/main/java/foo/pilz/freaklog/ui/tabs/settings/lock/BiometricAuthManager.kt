@@ -23,6 +23,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import dagger.hilt.android.qualifiers.ApplicationContext
 import foo.pilz.freaklog.di.ApplicationScope
+import foo.pilz.freaklog.ui.refreshJournalWidgets
 import foo.pilz.freaklog.ui.refreshPrivateJournalPreviews
 import foo.pilz.freaklog.ui.tabs.journal.experience.notification.TimelineNotificationService
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
@@ -31,6 +32,7 @@ import java.security.GeneralSecurityException
 import java.security.InvalidKeyException
 import java.security.KeyStore
 import java.security.SecureRandom
+import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -153,9 +155,13 @@ constructor(
           // is disabled.
           .stateIn(applicationScope, SharingStarted.Eagerly, initialValue = true)
 
+  private val lockStateGeneration = AtomicLong(0L)
+
   fun setLockEnabled(enabled: Boolean) {
+    val generation = lockStateGeneration.incrementAndGet()
     applicationScope.launch {
       userPreferences.saveLockEnabled(enabled)
+      if (lockStateGeneration.get() != generation) return@launch
       // Newly enabling the lock should immediately require auth on next foreground.
       if (enabled) {
         _isUnlocked.value = false
@@ -164,6 +170,7 @@ constructor(
         refreshPrivateJournalPreviews(appContext)
       } else {
         _isUnlocked.value = true
+        refreshJournalWidgets(appContext)
       }
     }
   }
@@ -181,18 +188,24 @@ constructor(
 
   /** Should be called from the activity's `ON_RESUME` lifecycle event. */
   fun onAppResumed() {
+    val generation = lockStateGeneration.incrementAndGet()
+    val wasUnlocked = _isUnlocked.value
     val lastActive = lastPausedElapsedSeconds
     val now = SystemClock.elapsedRealtime() / 1000
     if (shouldLockNow(true, lockTimeOptionFlow.value, lastActive, now)) _isUnlocked.value = false
     applicationScope.launch {
       val enabled = userPreferences.isLockEnabledFlow.first()
+      if (lockStateGeneration.get() != generation) return@launch
       if (!enabled) {
         _isUnlocked.value = true
         return@launch
       }
       val option = userPreferences.lockTimeOptionFlow.first()
+      if (lockStateGeneration.get() != generation) return@launch
       if (shouldLockNow(true, option, lastActive, now)) {
         _isUnlocked.value = false
+      } else if (wasUnlocked) {
+        _isUnlocked.value = true
       }
     }
   }
@@ -250,6 +263,7 @@ constructor(
                 onError(ERROR_AUTH_NOT_VERIFIED)
                 return
               }
+              lockStateGeneration.incrementAndGet()
               _isUnlocked.value = true
               onUnlocked()
             } catch (e: GeneralSecurityException) {

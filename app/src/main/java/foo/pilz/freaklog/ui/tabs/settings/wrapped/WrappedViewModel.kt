@@ -24,9 +24,9 @@ constructor(preferences: UserPreferences, dao: ExperienceDao) : ViewModel() {
           .map { it.isUltraFunModeEnabled }
           .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-  // The screen subscribes to this cold Room flow only after the mode is confirmed on.
-  val years =
+  val years: StateFlow<List<WrappedYear>?> =
       dao.getWrappedEntries()
           .map { wrappedYears(it, Instant.now(), ZoneId.systemDefault()) }
           .flowOn(Dispatchers.Default)
+          .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 }

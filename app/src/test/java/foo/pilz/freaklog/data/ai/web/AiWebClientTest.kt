@@ -215,4 +215,53 @@ class AiWebClientTest {
       redirectTarget.shutdown()
     }
   }
+
+  @Test
+  fun getBytesRejectsCrossOriginRedirectToPrivateMetadataAddress() = runTest {
+    val strictClient =
+        AiWebClient(
+            urlValidator = { raw -> WebUrlValidator.validatePublicHttpsUrl(raw) },
+            duckDuckGoUrl = server.url("/ddg").toString(),
+            braveApiUrl = server.url("/brave").toString(),
+        )
+    server.enqueue(
+        MockResponse()
+            .setResponseCode(302)
+            .addHeader("Location", "https://169.254.169.254/latest/meta-data/")
+    )
+    assertThrows(AiException::class.java) {
+      kotlinx.coroutines.runBlocking { strictClient.searchDuckDuckGo("lsd", 2) }
+    }
+  }
+
+  @Test
+  fun getBytesRejectsHttpsToHttpDowngradeRedirect() = runTest {
+    val httpsClient =
+        AiWebClient(
+            urlValidator = { raw -> URL(raw) },
+            duckDuckGoUrl = "https://duckduckgo.example/html/",
+            braveApiUrl = server.url("/brave").toString(),
+            connectionFactory = { url ->
+              object : java.net.HttpURLConnection(url) {
+                override fun connect() = Unit
+
+                override fun disconnect() = Unit
+
+                override fun usingProxy(): Boolean = false
+
+                override fun getResponseCode(): Int = 302
+
+                override fun getHeaderField(name: String?): String? =
+                    if (name.equals("Location", ignoreCase = true)) "http://localhost:8080/plain"
+                    else null
+              }
+            },
+        )
+    try {
+      httpsClient.searchDuckDuckGo("lsd", 2)
+      throw AssertionError("Expected AiException")
+    } catch (e: AiException) {
+      assertThat(e.message.orEmpty()).contains("HTTPS to HTTP")
+    }
+  }
 }

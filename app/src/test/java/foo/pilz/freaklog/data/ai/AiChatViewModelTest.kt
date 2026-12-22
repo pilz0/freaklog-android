@@ -78,8 +78,9 @@ class AiChatViewModelTest {
   }
 
   private fun createViewModel(conversation: AiConversation): AiChatViewModel {
-    coEvery { repository.createChatSession(any(), any()) } returns
-        AiChatSessionResult.Ready(conversation, testProfile, "Context")
+    coEvery { repository.createChatSession(any(), any(), any()) } returns
+        AiChatSessionResult.Ready(conversation, testProfile, "Context", "cfg-1")
+    coEvery { repository.currentSessionConfigKey() } returns "cfg-1"
 
     val vm = AiChatViewModel(repository, profileStore, historyStore, auth)
     testDispatcher.scheduler.advanceUntilIdle()
@@ -112,10 +113,12 @@ class AiChatViewModelTest {
       runTest(testDispatcher) {
         val conversation = mockk<AiConversation>()
         every { conversation.messages } returns emptyList()
+        every { conversation.isLastTurnInHistory } returns false
         // First turn fails before any text
-        every { conversation.send("Hello") } returns flow { throw AiException("Network error") }
+        every { conversation.send("Hello", any()) } returns
+            flow { throw AiException("Network error") }
         // Rollback returns null because the turn had already rolled back on failure
-        every { conversation.rollbackLastTurn() } returns null
+        every { conversation.rollbackToTurn(any(), any()) } returns null
 
         val vm = createViewModel(conversation)
         vm.sendMessage("Hello")
@@ -125,7 +128,7 @@ class AiChatViewModelTest {
         assertThat(vm.uiState.value.items.last().let { (it as ChatItem.Message).isError }).isTrue()
 
         // On retry, it should resend "Hello"
-        every { conversation.send("Hello") } returns
+        every { conversation.send("Hello", any()) } returns
             flowOf(AiTurnEvent.TextDelta("Hi back!"), AiTurnEvent.Completed("Hi back!"))
         vm.retryLastTurn()
         advanceUntilIdle()
@@ -140,15 +143,16 @@ class AiChatViewModelTest {
       runTest(testDispatcher) {
         val conversation = mockk<AiConversation>()
         every { conversation.messages } returns emptyList()
+        every { conversation.isLastTurnInHistory } returns true
         // First turn succeeds with text
-        every { conversation.send("Turn 1") } returns
+        every { conversation.send("Turn 1", any()) } returns
             flowOf(AiTurnEvent.TextDelta("Answer 1"), AiTurnEvent.Completed("Answer 1"))
         val vm = createViewModel(conversation)
         vm.sendMessage("Turn 1")
         advanceUntilIdle()
 
         // Second turn returns empty response
-        every { conversation.send("Turn 2") } returns flowOf(AiTurnEvent.Completed(""))
+        every { conversation.send("Turn 2", any()) } returns flowOf(AiTurnEvent.Completed(""))
         vm.sendMessage("Turn 2")
         advanceUntilIdle()
 
@@ -161,8 +165,9 @@ class AiChatViewModelTest {
       runTest(testDispatcher) {
         val conversation = mockk<AiConversation>()
         every { conversation.messages } returns emptyList()
+        every { conversation.isLastTurnInHistory } returns true
         val call = AiToolCall("call1", "tool", emptyMap())
-        every { conversation.send("Use tool") } returns
+        every { conversation.send("Use tool", any()) } returns
             flowOf(
                 AiTurnEvent.TextDelta("Checking..."),
                 AiTurnEvent.ToolStarted("t1", call),
@@ -183,7 +188,7 @@ class AiChatViewModelTest {
   fun `thinking delta updates thinking state and persists on completion`() =
       runTest(testDispatcher) {
         val conversation = mockk<AiConversation>(relaxed = true)
-        every { conversation.send("Think") } returns
+        every { conversation.send("Think", any()) } returns
             flowOf(
                 AiTurnEvent.ThinkingDelta("step 1"),
                 AiTurnEvent.TextDelta("Final answer"),
@@ -225,15 +230,17 @@ class AiChatViewModelTest {
                             isUser = false,
                         ),
                     ),
-                history = listOf(SavedAiMessage.User("Old prompt")),
+                history = listOf(SavedAiMessage.User("Old prompt", turnId = "u1")),
+                lastTurnInHistory = true,
             )
         coEvery { historyStore.latestForExperience(9) } returns saved
         val conversation = mockk<AiConversation>(relaxed = true)
-        every { conversation.rollbackToUserMessage(0) } returns "Old prompt"
-        every { conversation.send("New prompt") } returns
+        every { conversation.rollbackFromAnyTurn(listOf("u1"), 0) } returns "Old prompt"
+        every { conversation.send("New prompt", any()) } returns
             flowOf(AiTurnEvent.TextDelta("New answer"), AiTurnEvent.Completed("New answer"))
-        coEvery { repository.createChatSession(9, any()) } returns
-            AiChatSessionResult.Ready(conversation, testProfile, "This experience: Trip")
+        coEvery { repository.createChatSession(9, any(), any()) } returns
+            AiChatSessionResult.Ready(conversation, testProfile, "This experience: Trip", "cfg-1")
+        coEvery { repository.currentSessionConfigKey() } returns "cfg-1"
 
         val vm = AiChatViewModel(repository, profileStore, historyStore, auth)
         testDispatcher.scheduler.advanceUntilIdle()

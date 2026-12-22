@@ -128,5 +128,19 @@ class AiChatHistoryStoreTest {
     file.writeText("not-valid-ciphertext")
     val store = newStore(file)
     assertThat(store.list()).isEmpty()
+    try {
+      store.upsert(
+          SavedAiChatSession(
+              id = "s-new",
+              title = "New",
+              updatedAtEpochMs = 1L,
+              items = emptyList(),
+              history = emptyList(),
+          )
+      )
+      throw AssertionError("Expected IOException when overwriting undecryptable history")
+    } catch (_: java.io.IOException) {
+      assertThat(file.readText()).isEqualTo("not-valid-ciphertext")
+    }
   }
 }

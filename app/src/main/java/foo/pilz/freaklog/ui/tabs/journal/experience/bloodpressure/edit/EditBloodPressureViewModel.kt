@@ -72,6 +72,9 @@ internal constructor(
     get() = isBloodPressureInputValid(systolic, diastolic)
 
   private var metadata: Metadata? = null
+  private var bodyPosition: Int = BloodPressureRecord.BODY_POSITION_UNKNOWN
+  private var measurementLocation: Int = BloodPressureRecord.MEASUREMENT_LOCATION_UNKNOWN
+  private var originalZoneOffset: java.time.ZoneOffset? = null
   private var isBusy = false
 
   init {
@@ -80,6 +83,9 @@ internal constructor(
         val client = clientProvider(context)
         val record = client.readRecord(BloodPressureRecord::class, recordId).record
         metadata = record.metadata
+        bodyPosition = record.bodyPosition
+        measurementLocation = record.measurementLocation
+        originalZoneOffset = record.zoneOffset
         systolic = record.systolic.inMillimetersOfMercury.toPreservedString()
         diastolic = record.diastolic.inMillimetersOfMercury.toPreservedString()
         localDateTimeFlow.emit(record.time.getLocalDateTime())
@@ -118,13 +124,17 @@ internal constructor(
     val diastolicValue = diastolic.trim().replace(',', '.').toDoubleOrNull() ?: return
     isBusy = true
 
+    val time = localDateTimeFlow.value.getInstant()
     val record =
         BloodPressureRecord(
-            time = localDateTimeFlow.value.getInstant(),
-            zoneOffset = null,
+            time = time,
+            zoneOffset =
+                originalZoneOffset ?: java.time.ZoneId.systemDefault().rules.getOffset(time),
             metadata = metadata,
             systolic = Pressure.millimetersOfMercury(systolicValue),
             diastolic = Pressure.millimetersOfMercury(diastolicValue),
+            bodyPosition = bodyPosition,
+            measurementLocation = measurementLocation,
         )
     viewModelScope.launch {
       try {

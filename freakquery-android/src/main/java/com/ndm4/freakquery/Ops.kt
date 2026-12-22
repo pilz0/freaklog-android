@@ -220,7 +220,9 @@ internal object Transforms {
 internal fun rowTime(row: Row, config: FreakQueryConfig): Long =
     when (val value = Aliases.rowGet(config, row, "time")) {
       is Long -> value
-      is Number -> value.toLong()
+      is Int -> value.toLong()
+      is Short -> value.toLong()
+      is Byte -> value.toLong()
       else -> value?.toString()?.toLongOrNull() ?: 0L
     }
 

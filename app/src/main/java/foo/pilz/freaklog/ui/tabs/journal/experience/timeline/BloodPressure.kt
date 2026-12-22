@@ -22,12 +22,14 @@ data class BloodPressureReading(
     val time: Instant,
     val systolic: Double,
     val diastolic: Double,
+    val isEditable: Boolean = true,
 )
 
 object BloodPressureHealthConnect {
+  val readPermission: String = HealthPermission.getReadPermission(BloodPressureRecord::class)
   val permissions: Set<String> =
       setOf(
-          HealthPermission.getReadPermission(BloodPressureRecord::class),
+          readPermission,
           HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY,
       )
 
@@ -39,7 +41,7 @@ object BloodPressureHealthConnect {
   fun isAvailable(context: Context): Boolean = isHealthConnectAvailable(context)
 
   suspend fun isPermissionGranted(context: Context): Boolean =
-      hasHealthPermissions(context, permissions)
+      hasHealthPermissions(context, setOf(readPermission))
 
   suspend fun read(context: Context, start: Instant, end: Instant): List<BloodPressureReading> =
       withContext(Dispatchers.IO) {
@@ -57,6 +59,7 @@ object BloodPressureHealthConnect {
                   time = record.time,
                   systolic = record.systolic.inMillimetersOfMercury,
                   diastolic = record.diastolic.inMillimetersOfMercury,
+                  isEditable = record.metadata.dataOrigin.packageName == context.packageName,
               )
             }
             .sortedBy { it.time }

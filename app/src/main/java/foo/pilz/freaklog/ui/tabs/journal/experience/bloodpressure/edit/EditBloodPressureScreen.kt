@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -33,6 +34,9 @@ import foo.pilz.freaklog.ui.components.NavigateBackButton
 import foo.pilz.freaklog.ui.tabs.journal.experience.bloodpressure.BloodPressureScreenContent
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.BloodPressureHealthConnect
 import foo.pilz.freaklog.ui.theme.LocalSpacing
+import foo.pilz.freaklog.ui.utils.hasHealthPermissions
+import foo.pilz.freaklog.ui.utils.isHealthConnectAvailable
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -42,6 +46,7 @@ fun EditBloodPressureScreen(
 ) {
   val spacing = LocalSpacing.current
   val context = LocalContext.current
+  val scope = rememberCoroutineScope()
   val savePermissionLauncher =
       rememberLauncherForActivityResult(
           PermissionController.createRequestPermissionResultContract()
@@ -62,12 +67,30 @@ fun EditBloodPressureScreen(
           Toast.makeText(context, "Health Connect permission denied", Toast.LENGTH_SHORT).show()
         }
       }
+  val runWithWritePermission: (onGranted: () -> Unit, launchRequest: () -> Unit) -> Unit =
+      { onGranted, launchRequest ->
+        if (!isHealthConnectAvailable(context)) {
+          Toast.makeText(context, "Health Connect is not available", Toast.LENGTH_SHORT).show()
+        } else {
+          scope.launch {
+            val granted =
+                runCatching {
+                      hasHealthPermissions(context, BloodPressureHealthConnect.writePermissions)
+                    }
+                    .getOrDefault(false)
+            if (granted) onGranted() else launchRequest()
+          }
+        }
+      }
   var isShowingDeleteDialog by remember { mutableStateOf(false) }
   if (isShowingDeleteDialog) {
     DeleteBloodPressureDialog(
         onConfirm = {
           isShowingDeleteDialog = false
-          deletePermissionLauncher.launch(BloodPressureHealthConnect.writePermissions)
+          runWithWritePermission(
+              { viewModel.delete(onDone = navigateBack) },
+              { deletePermissionLauncher.launch(BloodPressureHealthConnect.writePermissions) },
+          )
         },
         onDismiss = { isShowingDeleteDialog = false },
     )
@@ -87,7 +110,14 @@ fun EditBloodPressureScreen(
               IconButton(
                   onClick = {
                     if (viewModel.isInputValid) {
-                      savePermissionLauncher.launch(BloodPressureHealthConnect.writePermissions)
+                      runWithWritePermission(
+                          { viewModel.onDoneTap(onDone = navigateBack) },
+                          {
+                            savePermissionLauncher.launch(
+                                BloodPressureHealthConnect.writePermissions
+                            )
+                          },
+                      )
                     } else {
                       Toast.makeText(
                               context,

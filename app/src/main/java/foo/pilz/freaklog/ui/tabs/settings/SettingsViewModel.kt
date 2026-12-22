@@ -18,11 +18,14 @@
 
 package foo.pilz.freaklog.ui.tabs.settings
 
+import android.content.Context
 import androidx.compose.material3.SnackbarHostState
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import foo.pilz.freaklog.data.ai.history.AiChatHistoryStore
+import foo.pilz.freaklog.data.health.HealthConnectIngestionSync
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.scheduled.NotificationScheduler
 import foo.pilz.freaklog.ui.tabs.settings.appicon.AppIcon
@@ -33,21 +36,25 @@ import foo.pilz.freaklog.ui.tabs.settings.lock.BiometricAuthManager
 import foo.pilz.freaklog.ui.tabs.settings.lock.BiometricAvailability
 import foo.pilz.freaklog.ui.tabs.settings.lock.LockTimeOption
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @HiltViewModel
 class SettingsViewModel
 @Inject
 constructor(
+    @ApplicationContext private val appContext: Context,
     private val experienceRepository: ExperienceRepository,
     private val userPreferences: UserPreferences,
     private val biometricAuthManager: BiometricAuthManager,
     private val notificationScheduler: NotificationScheduler,
     private val appIconManager: AppIconManager,
     private val aiChatHistoryStore: AiChatHistoryStore,
+    private val healthConnectIngestionSync: HealthConnectIngestionSync,
 ) : ViewModel() {
 
   val currentAppIconFlow: StateFlow<AppIcon> = appIconManager.currentIcon
@@ -243,9 +250,38 @@ constructor(
     if (biometricAuthManager.shouldLock.value) return
     viewModelScope.launch {
       if (biometricAuthManager.shouldLock.value) return@launch
+      val oldIngestionIds =
+          experienceRepository.getAllIngestionsWithCompanions().map { it.ingestion.id }
       experienceRepository.getAllReminders().forEach { notificationScheduler.cancelReminder(it.id) }
       experienceRepository.deleteEverything()
+      healthConnectIngestionSync.deleteIngestions(oldIngestionIds)
       aiChatHistoryStore.clearAll()
+      withContext(Dispatchers.IO) {
+        appContext.cacheDir
+            .listFiles { file -> file.isDirectory && file.name.startsWith("shared_") }
+            ?.forEach { dir ->
+              dir.listFiles()?.forEach { file ->
+                val uri =
+                    runCatching {
+                          androidx.core.content.FileProvider.getUriForFile(
+                              appContext,
+                              "${appContext.packageName}.fileprovider",
+                              file,
+                          )
+                        }
+                        .getOrNull()
+                if (uri != null) {
+                  runCatching {
+                    appContext.revokeUriPermission(
+                        uri,
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                  }
+                }
+                file.delete()
+              }
+            }
+      }
     }
   }
 }

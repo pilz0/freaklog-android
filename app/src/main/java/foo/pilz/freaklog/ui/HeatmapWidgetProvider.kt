@@ -184,9 +184,11 @@ class HeatmapWidgetWorker(
             applicationContext,
             WidgetEntryPoint::class.java,
         )
-    if (entryPoint.userPreferences().isLockEnabledFlow.first()) {
-      HeatmapAppWidget().updateAllPrivate(applicationContext)
-      return Result.success()
+    WidgetPrivacy.mutex.withLock {
+      if (entryPoint.userPreferences().isLockEnabledFlow.first()) {
+        HeatmapAppWidget().updateAllPrivate(applicationContext)
+        return Result.success()
+      }
     }
     val database = entryPoint.appDatabase()
     return try {
@@ -207,7 +209,7 @@ class HeatmapWidgetWorker(
           applicationContext.resources.configuration.uiMode and
               android.content.res.Configuration.UI_MODE_NIGHT_MASK
       val isDarkMode = nightModeFlags == android.content.res.Configuration.UI_MODE_NIGHT_YES
-      val fingerprint = computeFingerprint(today, isDarkMode, ingestionTimes)
+      val fingerprint = computeFingerprint(today, isDarkMode, ingestionTimes, zone)
 
       WidgetPrivacy.mutex.withLock {
         if (entryPoint.userPreferences().isLockEnabledFlow.first()) {
@@ -306,12 +308,14 @@ class HeatmapWidgetWorker(
       today: LocalDate,
       isDarkMode: Boolean,
       ingestionTimes: List<Instant>,
+      zone: ZoneId,
+      locale: java.util.Locale = java.util.Locale.getDefault(),
   ): String {
     var hash = 1125899906842597L
     for (time in ingestionTimes) {
       hash = hash * 31L + time.toEpochMilli()
     }
-    return "${today}_${isDarkMode}_${ingestionTimes.size}_$hash"
+    return "${today}_${zone.id}_${locale.toLanguageTag()}_${isDarkMode}_${ingestionTimes.size}_$hash"
   }
 
   private fun generateHeatmapGraph(

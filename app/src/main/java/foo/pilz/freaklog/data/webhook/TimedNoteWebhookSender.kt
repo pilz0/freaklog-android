@@ -66,12 +66,22 @@ internal constructor(
         DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
   }
 
+  private val noteLocks = KeyedMutex<Int>()
+
   /**
    * Posts [timedNote] to every enabled webhook that allows timed notes. Failures are logged and
    * never thrown so saving the note locally cannot be blocked.
    */
   suspend fun send(timedNote: TimedNote) {
     if (timedNote.note.isBlank()) return
+    if (timedNote.id > 0) {
+      noteLocks.withLock(timedNote.id) { sendUnlocked(timedNote) }
+    } else {
+      sendUnlocked(timedNote)
+    }
+  }
+
+  private suspend fun sendUnlocked(timedNote: TimedNote) {
     val hooks = loadTimedNoteHooks()
     if (hooks.isEmpty()) return
 
@@ -109,46 +119,48 @@ internal constructor(
   /** Updates previously posted Discord messages when [timedNote] is edited. */
   suspend fun edit(timedNote: TimedNote) {
     if (timedNote.note.isBlank()) return
-    val links = loadLinksByTimedNote(timedNote.id)
-    if (links.isEmpty()) return
+    noteLocks.withLock(timedNote.id) {
+      val links = loadLinksByTimedNote(timedNote.id)
+      if (links.isEmpty()) return@withLock
 
-    val experienceTitle = loadExperienceTitle(timedNote.experienceId)
-    val timeText = formatTime(timedNote.time)
+      val experienceTitle = loadExperienceTitle(timedNote.experienceId)
+      val timeText = formatTime(timedNote.time)
 
-    for (link in links) {
-      val webhook =
-          try {
-            webhookRepository.getById(link.webhookId)?.takeIf {
-              it.isEnabled &&
-                  it.sendTimedNotes &&
-                  timedNoteWebhookMessageRepository.isCurrentDestination(link, it.url)
-            }
-          } catch (ce: CancellationException) {
-            throw ce
-          } catch (e: Exception) {
-            android.util.Log.w(TAG, "Failed to verify timed note webhook: ${e.message}", e)
-            null
-          } ?: continue
+      for (link in links) {
+        val webhook =
+            try {
+              webhookRepository.getById(link.webhookId)?.takeIf {
+                it.isEnabled &&
+                    it.sendTimedNotes &&
+                    timedNoteWebhookMessageRepository.isCurrentDestination(link, it.url)
+              }
+            } catch (ce: CancellationException) {
+              throw ce
+            } catch (e: Exception) {
+              android.util.Log.w(TAG, "Failed to verify timed note webhook: ${e.message}", e)
+              null
+            } ?: continue
 
-      val request = buildRequest(webhook, timedNote, experienceTitle, timeText)
-      try {
-        val result =
-            webhookService.editTimedNoteWebhook(
-                url = webhook.url,
-                messageId = link.messageId,
-                request = request,
+        val request = buildRequest(webhook, timedNote, experienceTitle, timeText)
+        try {
+          val result =
+              webhookService.editTimedNoteWebhook(
+                  url = webhook.url,
+                  messageId = link.messageId,
+                  request = request,
+              )
+          if (!result.success) {
+            android.util.Log.w(
+                TAG,
+                "Webhook \"${webhook.name}\" timed note edit failed: " +
+                    (result.error?.message ?: "Unknown error"),
             )
-        if (!result.success) {
-          android.util.Log.w(
-              TAG,
-              "Webhook \"${webhook.name}\" timed note edit failed: " +
-                  (result.error?.message ?: "Unknown error"),
-          )
+          }
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (e: Exception) {
+          android.util.Log.w(TAG, "Webhook \"${webhook.name}\" edit exception: ${e.message}", e)
         }
-      } catch (ce: CancellationException) {
-        throw ce
-      } catch (e: Exception) {
-        android.util.Log.w(TAG, "Webhook \"${webhook.name}\" edit exception: ${e.message}", e)
       }
     }
   }
@@ -160,39 +172,55 @@ internal constructor(
   suspend fun deleteWithMessages(timedNote: TimedNote) {
     // Read links before deleting the row so FK cascade cannot race the remote cleanup.
     val targets =
-        try {
-          timedNoteWebhookMessageRepository.getByTimedNote(timedNote.id).mapNotNull { link ->
-            webhookRepository
-                .getById(link.webhookId)
-                ?.takeIf { timedNoteWebhookMessageRepository.isCurrentDestination(link, it.url) }
-                ?.let { it to link.messageId }
-          }
-        } catch (ce: CancellationException) {
-          throw ce
-        } catch (e: Exception) {
-          android.util.Log.w(TAG, "Failed to load timed note webhook messages: ${e.message}", e)
-          emptyList()
-        }
+        noteLocks.withLock(timedNote.id) {
+          val loaded =
+              try {
+                timedNoteWebhookMessageRepository.getByTimedNote(timedNote.id).mapNotNull { link ->
+                  webhookRepository
+                      .getById(link.webhookId)
+                      ?.takeIf {
+                        timedNoteWebhookMessageRepository.isCurrentDestination(link, it.url)
+                      }
+                      ?.let { it to link.messageId }
+                }
+              } catch (ce: CancellationException) {
+                throw ce
+              } catch (e: Exception) {
+                android.util.Log.w(
+                    TAG,
+                    "Failed to load timed note webhook messages: ${e.message}",
+                    e,
+                )
+                emptyList()
+              }
 
-    experienceRepo.delete(timedNote)
+          experienceRepo.delete(timedNote)
+          loaded
+        }
     if (targets.isEmpty()) return
 
     remoteScope.launch {
-      for ((webhook, messageId) in targets) {
-        val deleted =
-            try {
-              webhookService.deleteWebhookMessage(url = webhook.url, messageId = messageId)
-            } catch (ce: CancellationException) {
-              throw ce
-            } catch (e: Exception) {
-              android.util.Log.w(TAG, "Timed note webhook delete threw for \"${webhook.name}\"", e)
-              false
-            }
-        if (!deleted) {
-          android.util.Log.w(
-              TAG,
-              "Timed note webhook delete failed for \"${webhook.name}\" message $messageId",
-          )
+      noteLocks.withLock(timedNote.id) {
+        for ((webhook, messageId) in targets) {
+          val deleted =
+              try {
+                webhookService.deleteWebhookMessage(url = webhook.url, messageId = messageId)
+              } catch (ce: CancellationException) {
+                throw ce
+              } catch (e: Exception) {
+                android.util.Log.w(
+                    TAG,
+                    "Timed note webhook delete threw for \"${webhook.name}\"",
+                    e,
+                )
+                false
+              }
+          if (!deleted) {
+            android.util.Log.w(
+                TAG,
+                "Timed note webhook delete failed for \"${webhook.name}\" message $messageId",
+            )
+          }
         }
       }
     }

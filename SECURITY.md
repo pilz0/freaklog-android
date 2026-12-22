@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the most recent release on the [GitHub releases page](../../releases)
+Only the most recent release on the [GitHub releases page](https://github.com/pilz0/freaklog-android/releases)
 and the current default branch are supported. Older versions do not receive
 security fixes.
 
@@ -13,8 +13,7 @@ or pull requests.**
 
 Instead, use GitHub's private vulnerability reporting:
 
-1. Open a new private vulnerability advisory via the **Security** tab of this
-   repository on GitHub (`Security → Advisories → Report a vulnerability`).
+1. Open a new private vulnerability advisory via [GitHub Security Advisories](https://github.com/pilz0/freaklog-android/security/advisories/new) (`Security → Advisories → Report a vulnerability`).
 2. Fill in a clear description of the issue, including reproduction steps,
    the affected component (e.g. webhook, AI chatbot, Room database, signing,
    release pipeline), the version where the issue was discovered, and the

@@ -80,8 +80,9 @@ fun AddSubstanceGroupScreen(
             TextButton(
                 onClick = {
                   isShowingDiscardDialog = false
-                  navigateBack()
-                }
+                  viewModel.save(navigateBack)
+                },
+                enabled = name.isNotBlank(),
             ) {
               Text("Save")
             }

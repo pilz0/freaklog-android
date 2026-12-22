@@ -181,6 +181,57 @@ class DayViewModelTest {
     }
   }
 
+  @OptIn(ExperimentalCoroutinesApi::class)
+  @Test
+  fun `refreshMonths reloads cached month and pinned months survive eviction`() = runTest {
+    val dispatcher = UnconfinedTestDispatcher(testScheduler)
+    Dispatchers.setMain(dispatcher)
+    val vm = DayViewModel(experienceRepo)
+    try {
+      val jan = YearMonth.of(2025, 1)
+      coEvery { experienceRepo.getIngestionsWithCompanions(any(), any()) } returns
+          listOf(ingestion(1, 7, AdaptiveColor.RED, Instant.parse("2025-01-10T12:00:00Z")))
+
+      vm.ensureMonthLoaded(jan)
+      withContext(Dispatchers.Default) {
+        withTimeout(5_000) { vm.monthData.first { it.containsKey(jan) } }
+      }
+
+      coEvery { experienceRepo.getIngestionsWithCompanions(any(), any()) } returns
+          listOf(ingestion(2, 9, AdaptiveColor.BLUE, Instant.parse("2025-01-10T12:00:00Z")))
+      vm.refreshMonths(listOf(jan))
+      val refreshed =
+          withContext(Dispatchers.Default) {
+            withTimeout(5_000) {
+              vm.monthData.first {
+                it[jan]?.get(LocalDate.of(2025, 1, 10))?.experienceIds == listOf(9)
+              }
+            }
+          }
+      assertThat(requireNotNull(refreshed[jan]?.get(LocalDate.of(2025, 1, 10))?.experienceIds))
+          .containsExactly(9)
+
+      // Fill cache to MAX_CACHED_MONTHS with unpinned months, then load past capacity pinning jan.
+      val filler = (1 until DayViewModel.MAX_CACHED_MONTHS).map { jan.plusMonths(it.toLong()) }
+      vm.ensureMonthsLoaded(filler)
+      withContext(Dispatchers.Default) {
+        withTimeout(5_000) { vm.monthData.first { it.size == DayViewModel.MAX_CACHED_MONTHS } }
+      }
+      val newest = jan.plusMonths(DayViewModel.MAX_CACHED_MONTHS.toLong())
+      vm.ensureMonthsLoaded(listOf(jan, newest))
+      val afterBatch =
+          withContext(Dispatchers.Default) {
+            withTimeout(5_000) { vm.monthData.first { it.containsKey(newest) } }
+          }
+      org.junit.Assert.assertEquals(DayViewModel.MAX_CACHED_MONTHS, afterBatch.size)
+      org.junit.Assert.assertTrue(afterBatch.containsKey(jan))
+      org.junit.Assert.assertFalse(afterBatch.containsKey(jan.plusMonths(1)))
+    } finally {
+      vm.viewModelScope.cancel()
+      Dispatchers.resetMain()
+    }
+  }
+
   private fun ingestion(
       id: Int,
       experienceId: Int,

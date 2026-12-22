@@ -22,13 +22,21 @@ class HealthPermissionsTest {
 
   @Test
   fun coreTimelinePermissionsOnlyStillReportsMissingGlucose() {
-    val status = computeAiVitalsPermissionStatus(coreHealthConnectPermissions, emptyList())
+    val status = computeAiVitalsPermissionStatus(coreHealthConnectReadPermissions, emptyList())
     assertThat(status.grantedLabels).containsExactly("heart rate", "blood pressure", "sleep")
     assertThat(status.hasMissingPermissions).isTrue()
   }
 
   @Test
-  fun corePlusBloodGlucoseReportsNoMissingPermissions() {
+  fun corePlusBloodGlucoseReportsNoMissingPermissionsEvenWithoutHistory() {
+    val status = computeAiVitalsPermissionStatus(aiHealthConnectReadPermissions, emptyList())
+    assertThat(status.grantedLabels)
+        .containsExactly("heart rate", "blood pressure", "blood glucose", "sleep")
+    assertThat(status.hasMissingPermissions).isFalse()
+  }
+
+  @Test
+  fun corePlusBloodGlucoseWithHistoryReportsNoMissingPermissions() {
     val status = computeAiVitalsPermissionStatus(aiHealthConnectPermissions, emptyList())
     assertThat(status.grantedLabels)
         .containsExactly("heart rate", "blood pressure", "blood glucose", "sleep")
@@ -36,19 +44,19 @@ class HealthPermissionsTest {
   }
 
   @Test
-  fun bloodGlucoseWithoutHistoryPermissionIsNotCountedAsGranted() {
+  fun bloodGlucoseWithoutHistoryPermissionStillCountsAsGranted() {
     val withoutHistory = setOf(HealthPermission.getReadPermission(BloodGlucoseRecord::class))
     val status = computeAiVitalsPermissionStatus(withoutHistory, emptyList())
-    assertThat(status.grantedLabels).isEmpty()
+    assertThat(status.grantedLabels).containsExactly("blood glucose")
     assertThat(status.hasMissingPermissions).isTrue()
   }
 
   @Test
-  fun extraSupportedVitalKindPermissionsAreIncluded() {
+  fun extraSupportedVitalKindPermissionsAreIncludedWithoutHistory() {
     val granted =
-        aiHealthConnectPermissions +
-            VitalKind.OXYGEN_SATURATION.permissions +
-            VitalKind.BODY_TEMPERATURE.permissions
+        aiHealthConnectReadPermissions +
+            VitalKind.OXYGEN_SATURATION.readPermission +
+            VitalKind.BODY_TEMPERATURE.readPermission
     val status =
         computeAiVitalsPermissionStatus(
             grantedPermissions = granted,
@@ -60,7 +68,7 @@ class HealthPermissionsTest {
   }
 
   @Test
-  fun bloodGlucoseOnlyIncludesHistoryRequirement() {
+  fun bloodGlucoseOnlyReportsMissingOtherCorePermissions() {
     val status = computeAiVitalsPermissionStatus(BloodGlucoseHealthConnect.permissions, emptyList())
     assertThat(status.grantedLabels).containsExactly("blood glucose")
     assertThat(status.hasMissingPermissions).isTrue()

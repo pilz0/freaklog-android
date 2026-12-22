@@ -36,6 +36,11 @@ sealed interface AiTurnEvent {
  * assistant message whose tool calls never got results is removed, partial text is kept as a normal
  * assistant reply, and a turn that produced nothing is rolled back entirely.
  */
+data class AiConversationState(
+    val history: List<AiMessage> = emptyList(),
+    val lastTurnInHistory: Boolean? = null,
+)
+
 class AiConversation(
     private val client: AiChatClient,
     private val model: String,
@@ -45,7 +50,7 @@ class AiConversation(
     private val executeTool: suspend (AiToolCall) -> JSONObject,
     private val maxToolRounds: Int = DEFAULT_MAX_TOOL_ROUNDS,
     private val temperature: Double? = null,
-    initialHistory: List<AiMessage> = emptyList(),
+    initialState: AiConversationState = AiConversationState(),
 ) {
   companion object {
     const val DEFAULT_MAX_TOOL_ROUNDS = 8
@@ -57,7 +62,7 @@ class AiConversation(
     private val TRUNCATED_STOP_REASONS = setOf("length", "max_tokens", "MAX_TOKENS")
   }
 
-  private val history = initialHistory.toMutableList()
+  private val history = initialState.history.toMutableList()
 
   val messages: List<AiMessage>
     get() = history.toList()
@@ -65,11 +70,15 @@ class AiConversation(
   /**
    * False once the last turn's user message was removed again, so there is nothing to roll back.
    */
-  private var lastTurnInHistory = initialHistory.any { it is AiMessage.User }
+  private var lastTurnInHistory =
+      initialState.lastTurnInHistory ?: initialState.history.any { it is AiMessage.User }
 
-  fun send(text: String): Flow<AiTurnEvent> = flow {
+  val isLastTurnInHistory: Boolean
+    get() = lastTurnInHistory
+
+  fun send(text: String, turnId: String? = null): Flow<AiTurnEvent> = flow {
     val checkpoint = history.size
-    history += AiMessage.User(text)
+    history += AiMessage.User(text, turnId = turnId)
     lastTurnInHistory = true
     var finished = false
     val partial = StringBuilder()
@@ -187,6 +196,50 @@ class AiConversation(
     val text = (history[index] as AiMessage.User).text
     while (history.size > index) history.removeAt(history.lastIndex)
     return text
+  }
+
+  /**
+   * Removes the turn identified by [turnId] (or, for legacy history without ids, the
+   * [fallbackUserOccurrenceIndex]-th user message) and everything after it. Returns null without
+   * mutating history if the target turn is not present (for example after a failed or trimmed
+   * turn).
+   */
+  fun rollbackToTurn(turnId: String?, fallbackUserOccurrenceIndex: Int): String? {
+    val historyIndex =
+        if (!turnId.isNullOrBlank()) {
+          history.indexOfFirst { it is AiMessage.User && it.turnId == turnId }
+        } else {
+          -1
+        }
+    if (historyIndex >= 0) {
+      val text = (history[historyIndex] as AiMessage.User).text
+      while (history.size > historyIndex) history.removeAt(history.lastIndex)
+      lastTurnInHistory = history.any { it is AiMessage.User }
+      return text
+    }
+    val hasAnyTurnIds = history.any { it is AiMessage.User && !it.turnId.isNullOrBlank() }
+    if (hasAnyTurnIds) return null
+    return rollbackToUserMessage(fallbackUserOccurrenceIndex)
+  }
+
+  /**
+   * Truncates history starting at the first user turn whose id appears in [turnIds]. Falls back to
+   * [fallbackUserOccurrenceIndex] only when no user turn in history carries a turnId.
+   */
+  fun rollbackFromAnyTurn(turnIds: List<String>, fallbackUserOccurrenceIndex: Int): String? {
+    val wanted = turnIds.filter { it.isNotBlank() }.toSet()
+    if (wanted.isNotEmpty()) {
+      val historyIndex = history.indexOfFirst { it is AiMessage.User && it.turnId in wanted }
+      if (historyIndex >= 0) {
+        val text = (history[historyIndex] as AiMessage.User).text
+        while (history.size > historyIndex) history.removeAt(history.lastIndex)
+        lastTurnInHistory = history.any { it is AiMessage.User }
+        return text
+      }
+    }
+    val hasAnyTurnIds = history.any { it is AiMessage.User && !it.turnId.isNullOrBlank() }
+    if (hasAnyTurnIds) return null
+    return rollbackToUserMessage(fallbackUserOccurrenceIndex)
   }
 
   /**

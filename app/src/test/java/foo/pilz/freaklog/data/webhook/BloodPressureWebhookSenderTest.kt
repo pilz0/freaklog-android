@@ -14,6 +14,7 @@ import io.mockk.mockk
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -246,4 +247,42 @@ class BloodPressureWebhookSenderTest {
         coVerify(exactly = 1) { webhookService.deleteWebhookMessage(friends.url, "m1") }
         coVerify(exactly = 0) { webhookService.deleteWebhookMessage(personal.url, any()) }
       }
+
+  @Test
+  fun `deleteMessages waits for in-flight send for the same recordId`() = runTest {
+    val sendStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val releaseSend = kotlinx.coroutines.CompletableDeferred<Unit>()
+    val links = mutableListOf<BloodPressureWebhookMessage>()
+    coEvery { webhookRepository.getEnabledForBloodPressure() } returns listOf(friends)
+    coEvery { webhookRepository.getById(friends.id) } returns friends
+    coEvery { experienceRepo.getExperience(7) } returns null
+    coEvery { webhookService.sendBloodPressureWebhook(friends.url, any()) } coAnswers
+        {
+          sendStarted.complete(Unit)
+          releaseSend.await()
+          WebhookResult(success = true, messageId = "m-late", error = null)
+        }
+    coEvery { messageRepository.insertForDestination(any(), any()) } coAnswers
+        {
+          links.add(firstArg())
+          1L
+        }
+    coEvery { messageRepository.getByRecord("hc-99") } answers { links.toList() }
+    coEvery { messageRepository.isCurrentDestination(any(), friends.url) } returns true
+    coEvery { messageRepository.deleteByRecord("hc-99") } answers { links.clear() }
+    coEvery { webhookService.deleteWebhookMessage(friends.url, "m-late") } returns true
+
+    val sendJob = launch { sender.send(reading(recordId = "hc-99")) }
+    sendStarted.await()
+    val deleteJob = launch { sender.deleteMessages("hc-99") }
+    testScheduler.runCurrent()
+
+    coVerify(exactly = 0) { messageRepository.deleteByRecord("hc-99") }
+    releaseSend.complete(Unit)
+    sendJob.join()
+    deleteJob.join()
+
+    coVerify(exactly = 1) { messageRepository.deleteByRecord("hc-99") }
+    coVerify(exactly = 1) { webhookService.deleteWebhookMessage(friends.url, "m-late") }
+  }
 }

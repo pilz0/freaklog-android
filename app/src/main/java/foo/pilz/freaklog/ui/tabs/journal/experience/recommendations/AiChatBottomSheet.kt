@@ -81,6 +81,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -466,12 +467,13 @@ private fun Transcript(
           (lastVisible.offset + lastVisible.size) <= (info.viewportEndOffset + 80)
     }
   }
-  val autoScrollEnabled = rememberTranscriptAutoScroll(listState, isAtBottom, items)
+  val (autoScrollEnabled, nestedScrollConnection) =
+      rememberTranscriptAutoScroll(listState, isAtBottom, items)
   // Only the reply to the latest user message can be retried.
   val (firstUserIndex, lastReplyId) = remember(items) { computeTranscriptAnchors(items) }
   Box(modifier = modifier.fillMaxWidth()) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().nestedScroll(nestedScrollConnection),
         state = listState,
         contentPadding = PaddingValues(vertical = 8.dp),
     ) {
@@ -517,11 +519,30 @@ private fun rememberTranscriptAutoScroll(
     listState: androidx.compose.foundation.lazy.LazyListState,
     isAtBottom: Boolean,
     items: List<ChatItem>,
-): androidx.compose.runtime.MutableState<Boolean> {
+): Pair<
+    androidx.compose.runtime.MutableState<Boolean>,
+    androidx.compose.ui.input.nestedscroll.NestedScrollConnection,
+> {
   val autoScrollEnabled = remember { mutableStateOf(true) }
-  LaunchedEffect(listState.isScrollInProgress) {
-    if (listState.isScrollInProgress) {
-      autoScrollEnabled.value = isAtBottom
+  val nestedScrollConnection = remember {
+    object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+      override fun onPreScroll(
+          available: androidx.compose.ui.geometry.Offset,
+          source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+      ): androidx.compose.ui.geometry.Offset {
+        if (
+            source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput &&
+                available.y > 0f
+        ) {
+          autoScrollEnabled.value = false
+        }
+        return androidx.compose.ui.geometry.Offset.Zero
+      }
+    }
+  }
+  LaunchedEffect(isAtBottom, listState.isScrollInProgress) {
+    if (!listState.isScrollInProgress && isAtBottom) {
+      autoScrollEnabled.value = true
     }
   }
   val lastMsg = items.lastOrNull() as? ChatItem.Message
@@ -541,7 +562,7 @@ private fun rememberTranscriptAutoScroll(
       listState.scrollToItem(items.lastIndex, Int.MAX_VALUE)
     }
   }
-  return autoScrollEnabled
+  return autoScrollEnabled to nestedScrollConnection
 }
 
 private fun computeTranscriptAnchors(items: List<ChatItem>): Pair<Int, String?> {

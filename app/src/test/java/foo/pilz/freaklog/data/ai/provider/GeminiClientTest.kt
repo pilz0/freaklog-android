@@ -2,10 +2,14 @@ package foo.pilz.freaklog.data.ai.provider
 
 import assertk.assertFailure
 import assertk.assertThat
+import assertk.assertions.contains
 import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
 import assertk.assertions.isInstanceOf
+import assertk.assertions.isTrue
 import assertk.assertions.messageContains
+import assertk.assertions.prop
 import java.util.Locale
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -193,5 +197,54 @@ class GeminiClientTest {
     val genConfig = body.getJSONObject("generationConfig")
     assertThat(genConfig.getInt("maxOutputTokens")).isEqualTo(4096)
     assertThat(genConfig.getDouble("temperature")).isEqualTo(0.25)
+  }
+
+  @Test
+  fun safetyFinishReasonDiscardsPartialText() {
+    server.enqueue(
+        sse(
+            """{"candidates":[{"content":{"role":"model","parts":[{"text":"partial"}]},"finishReason":"SAFETY"}]}"""
+        )
+    )
+    assertFailure { runBlocking { client.stream(request(AiMessage.User("hi"))).toList() } }
+        .isInstanceOf(AiException::class)
+        .prop(AiException::discardPartial)
+        .isTrue()
+  }
+
+  @Test
+  fun flattensForeignToolTurnsIntoTextWhileKeepingNativeGeminiContent() {
+    val req =
+        AiChatRequest(
+            model = "gemini-test",
+            system = "sys",
+            messages =
+                listOf(
+                    AiMessage.User("hi"),
+                    AiMessage.Assistant(
+                        text = "",
+                        toolCalls = listOf(AiToolCall("c1", "lookup", mapOf("q" to "x"))),
+                        native =
+                            NativeContent(
+                                AiApiStandard.OPENAI_CHAT,
+                                JSONObject().put("role", "assistant"),
+                            ),
+                    ),
+                    AiMessage.ToolResults(
+                        listOf(AiToolResult("c1", "lookup", JSONObject().put("ok", true)))
+                    ),
+                ),
+            tools = emptyList(),
+            maxOutputTokens = 256,
+        )
+    val contents = client.buildBody(req).getJSONArray("contents")
+    assertThat(contents.getJSONObject(1).getJSONArray("parts").getJSONObject(0).has("functionCall"))
+        .isFalse()
+    assertThat(
+            contents.getJSONObject(2).getJSONArray("parts").getJSONObject(0).has("functionResponse")
+        )
+        .isFalse()
+    assertThat(contents.getJSONObject(1).getJSONArray("parts").getJSONObject(0).getString("text"))
+        .contains("lookup")
   }
 }

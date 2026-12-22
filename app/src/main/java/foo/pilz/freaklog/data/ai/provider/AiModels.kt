@@ -30,7 +30,7 @@ data class NativeContent(val standard: AiApiStandard, val json: JSONObject)
 
 /** Provider-neutral conversation history. */
 sealed interface AiMessage {
-  data class User(val text: String) : AiMessage
+  data class User(val text: String, val turnId: String? = null) : AiMessage
 
   data class Assistant(
       val text: String,

@@ -386,8 +386,7 @@ interface ExperienceDao {
 
   @Transaction
   suspend fun deleteExperienceWithIngestions(experienceWithIngestions: ExperienceWithIngestions) {
-    delete(experience = experienceWithIngestions.experience)
-    deleteIngestions(experienceWithIngestions.experience.id)
+    deleteEverythingOfExperience(experienceWithIngestions.experience.id)
   }
 
   @Transaction
@@ -533,6 +532,21 @@ interface ExperienceDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(customUnit: CustomUnit): Long
 
   @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insert(timedNote: TimedNote): Long
+
+  @Insert(onConflict = OnConflictStrategy.ABORT)
+  suspend fun insertNewExperience(experience: Experience): Long
+
+  @Transaction
+  suspend fun insertNewExperienceWithIngestionAndCompanion(
+      ingestion: Ingestion,
+      experience: Experience,
+      substanceCompanion: SubstanceCompanion,
+  ): CreatedExperienceIngestion {
+    val experienceId = insertNewExperience(experience.copy(id = 0)).toInt()
+    val ingestionId = insert(ingestion.copy(experienceId = experienceId))
+    insert(substanceCompanion)
+    return CreatedExperienceIngestion(experienceId = experienceId, ingestionId = ingestionId)
+  }
 
   @Transaction
   suspend fun insertIngestionExperienceAndCompanion(
@@ -896,11 +910,8 @@ interface ExperienceDao {
   fun getCustomRoaDurationsFlow(substanceId: Int): Flow<List<CustomRoaDuration>>
 
   @Transaction
-  suspend fun getCustomSubstanceWithDurations(id: Int): CustomSubstanceWithDurations? {
-    val substance = getCustomSubstanceById(id) ?: return null
-    val durations = getCustomRoaDurations(id)
-    return CustomSubstanceWithDurations(substance, durations)
-  }
+  @Query("SELECT * FROM customsubstance WHERE id = :id")
+  suspend fun getCustomSubstanceWithDurations(id: Int): CustomSubstanceWithDurations?
 
   @Transaction
   @Query("SELECT * FROM ingestion WHERE time > :since")
@@ -1291,3 +1302,5 @@ interface ExperienceDao {
   @Query("SELECT * FROM customsubstance")
   fun getAllCustomSubstancesWithEverythingFlow(): Flow<List<CustomSubstanceWithEverything>>
 }
+
+data class CreatedExperienceIngestion(val experienceId: Int, val ingestionId: Long)

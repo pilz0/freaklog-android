@@ -131,4 +131,42 @@ class AppIconManagerTest {
     assertFalse(manager.selectIcon(AppIcon.ANODYNE))
     assertEquals(AppIcon.ANODYNE, manager.currentIcon.value)
   }
+
+  @Test
+  fun `selectIcon repairs dual-enabled aliases and recovers when all aliases are disabled`() {
+    val defaultComp = ComponentName(context.packageName, AppIcon.DEFAULT.aliasClassName)
+    val anodyneComp = ComponentName(context.packageName, AppIcon.ANODYNE.aliasClassName)
+    packageManager.setComponentEnabledSetting(
+        defaultComp,
+        PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+        PackageManager.DONT_KILL_APP,
+    )
+    packageManager.setComponentEnabledSetting(
+        anodyneComp,
+        PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+        PackageManager.DONT_KILL_APP,
+    )
+    val manager = AppIconManager(context)
+
+    assertTrue(manager.selectIcon(AppIcon.DEFAULT))
+    assertEquals(
+        PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+        packageManager.getComponentEnabledSetting(defaultComp),
+    )
+    assertEquals(
+        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+        packageManager.getComponentEnabledSetting(anodyneComp),
+    )
+
+    packageManager.setComponentEnabledSetting(
+        defaultComp,
+        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+        PackageManager.DONT_KILL_APP,
+    )
+    assertTrue(manager.selectIcon(AppIcon.DEFAULT))
+    assertEquals(
+        PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+        packageManager.getComponentEnabledSetting(defaultComp),
+    )
+  }
 }

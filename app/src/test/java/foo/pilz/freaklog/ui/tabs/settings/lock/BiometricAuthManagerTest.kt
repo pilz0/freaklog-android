@@ -101,4 +101,37 @@ class BiometricAuthManagerTest {
     val (manager, _) = createManager()
     assertNotNull(manager.availability())
   }
+
+  @Test
+  fun `onAppResumed restores unlock when persisted timeout has not expired and ignores stale resume`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val pendingOption = MutableSharedFlow<LockTimeOption>(replay = 0, extraBufferCapacity = 1)
+    val prefs = mockk<UserPreferences>()
+    every { prefs.isLockEnabledFlow } returns lockEnabledFlow
+    every { prefs.lockTimeOptionFlow } returns pendingOption
+    coEvery { prefs.saveLockEnabled(any()) } answers { lockEnabledFlow.value = firstArg() }
+    val manager = BiometricAuthManager(context, prefs, scope)
+
+    manager.setLockEnabled(false)
+    assertTrue(manager.isUnlocked.value)
+
+    lockEnabledFlow.value = true
+    ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(100))
+    manager.onAppPaused()
+    ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(10))
+    manager.onAppResumed()
+    assertFalse(manager.isUnlocked.value)
+
+    // Persisted option has not expired, so the earlier unlock is restored.
+    assertTrue(pendingOption.tryEmit(LockTimeOption.AFTER_5_MINUTES))
+    assertTrue(manager.isUnlocked.value)
+
+    // A newer setLockEnabled(false) supersedes an in-flight onAppResumed().
+    manager.onAppPaused()
+    ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(600))
+    manager.onAppResumed()
+    manager.setLockEnabled(false)
+    assertTrue(pendingOption.tryEmit(LockTimeOption.IMMEDIATELY))
+    assertTrue(manager.isUnlocked.value)
+  }
 }

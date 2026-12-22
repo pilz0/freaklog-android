@@ -97,13 +97,17 @@ constructor(
       val now = Instant.now()
       val since = now.minus(90, ChronoUnit.DAYS)
       val recentIngestions = experienceRepo.getLatestIngestionOfEverySubstanceSinceDate(since)
-      val substanceNames = recentIngestions.map { it.substanceName }.distinct()
+      val substanceNames =
+          recentIngestions
+              .distinctBy { it.substanceName.trim().lowercase(Locale.ROOT) }
+              .map { it.substanceName }
 
       val estimates =
           substanceNames
               .mapNotNull { name ->
                 toleranceCalculator.calculate(name)
               }
+              .distinctBy { it.substanceName }
               .filter { estimate ->
                 val lastUse = estimate.lastIngestionTime ?: return@filter false
                 val daysSinceUse = Duration.between(lastUse, now).toDays()

@@ -75,6 +75,7 @@ data class HealthSettingsUiState(
     val grantedVitalLabels: List<String>,
     val canInstallHealthConnect: Boolean,
     val hasMissingAiVitalsPermissions: Boolean = false,
+    val isResyncing: Boolean = false,
 )
 
 @Immutable
@@ -139,6 +140,7 @@ fun HealthSettingsScreen(viewModel: HealthSettingsViewModel = hiltViewModel()) {
           grantedVitalLabels = aiVitalsPermissionStatus.grantedLabels,
           canInstallHealthConnect = canInstallHealthConnect,
           hasMissingAiVitalsPermissions = aiVitalsPermissionStatus.hasMissingPermissions,
+          isResyncing = viewModel.isResyncingFlow.collectAsStateWithLifecycle().value,
       )
   val actions =
       rememberHealthSettingsActions(
@@ -212,7 +214,12 @@ private fun rememberHealthSettingsActions(
         }
       },
       requestAiVitalsPermissions = {
-        aiVitalsPermissionLauncher.launch(aiHealthConnectPermissions)
+        aiVitalsPermissionLauncher.launch(
+            foo.pilz.freaklog.ui.utils.withOptionalHistoryPermission(
+                context,
+                aiHealthConnectPermissions,
+            )
+        )
       },
   )
 }
@@ -381,15 +388,21 @@ private fun HealthConnectExportCard(
             actions.saveHcWriteRecreationalMedications(enable)
           },
       )
+    }
+    if (
+        (state.hcWriteNutritionEnabled && state.isVitalsAvailable) ||
+            (state.hcWriteMedicationsEnabled && state.isPersonalHealthRecordSupported)
+    ) {
       HorizontalDivider()
       TextButton(
           onClick = {
             performHaptic(HapticType.TOGGLE)
             actions.resyncMedications()
           },
+          enabled = !state.isResyncing,
           modifier = Modifier.padding(horizontal = 8.dp),
       ) {
-        Text("Resync past ingestions")
+        Text(if (state.isResyncing) "Resyncing…" else "Resync past ingestions")
       }
     }
   }

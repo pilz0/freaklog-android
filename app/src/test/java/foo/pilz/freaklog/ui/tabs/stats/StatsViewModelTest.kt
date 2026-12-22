@@ -498,4 +498,33 @@ class StatsViewModelTest {
     assertTrue(totalDose.isEstimate)
     assertEquals(2.0, requireNotNull(totalDose.estimatedDoseStandardDeviation), 0.001)
   }
+
+  @Test
+  fun `MONTHS_12 buckets stay anchored to month end instead of drifting after February`() {
+    val model =
+        StatsCalculator.build(
+            experiences = emptyList(),
+            companions = emptyList(),
+            option = TimePickerOption.MONTHS_12,
+            consumerName = null,
+            now = Instant.parse("2026-03-31T12:00:00Z"),
+            zone = java.time.ZoneOffset.UTC,
+            locale = java.util.Locale.US,
+        )
+    assertEquals(12, model.chartBuckets.size)
+    // Bucket end for i=0 is 2026-04-01 (start of next day), so check 2026-01-31 anchor.
+    val janModel =
+        StatsCalculator.build(
+            experiences = emptyList(),
+            companions = emptyList(),
+            option = TimePickerOption.MONTHS_12,
+            consumerName = null,
+            now = Instant.parse("2026-03-30T12:00:00Z"),
+            zone = java.time.ZoneOffset.UTC,
+            locale = java.util.Locale.US,
+        )
+    // endOfToday = 2026-03-31; i=1 start = 2026-01-31; i=2 start = 2025-12-31.
+    assertEquals("31 Jan 2026 – 27 Feb 2026", janModel.chartBuckets[10].fullDateText)
+    assertEquals("31 Dec 2025 – 30 Jan 2026", janModel.chartBuckets[9].fullDateText)
+  }
 }

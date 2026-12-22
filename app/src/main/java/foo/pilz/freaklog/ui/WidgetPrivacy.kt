@@ -3,11 +3,13 @@ package foo.pilz.freaklog.ui
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
+import android.util.Log
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.state.PreferencesGlanceStateDefinition
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -37,5 +39,21 @@ suspend fun refreshPrivateJournalPreviews(context: Context) {
   WidgetPrivacy.mutex.withLock {
     MyAppWidget().updateAllPrivate(context)
     HeatmapAppWidget().updateAllPrivate(context)
+  }
+}
+
+suspend fun refreshJournalWidgets(context: Context) {
+  try {
+    val manager = GlanceAppWidgetManager(context)
+    for (id in manager.getGlanceIds(MyAppWidget::class.java)) {
+      enqueueRefresh(context, manager.getAppWidgetId(id))
+    }
+    for (id in manager.getGlanceIds(HeatmapAppWidget::class.java)) {
+      enqueueHeatmapRefresh(context, manager.getAppWidgetId(id))
+    }
+  } catch (ce: CancellationException) {
+    throw ce
+  } catch (e: Exception) {
+    Log.w("WidgetPrivacy", "Failed to refresh journal widgets", e)
   }
 }

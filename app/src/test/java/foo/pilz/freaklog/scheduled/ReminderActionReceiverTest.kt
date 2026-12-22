@@ -81,6 +81,7 @@ class ReminderActionReceiverTest {
                 io.mockk.every { isLockEnabledFlow } returns kotlinx.coroutines.flow.flowOf(false)
               }
           healthConnectIngestionSync = io.mockk.mockk(relaxed = true)
+          ingestionWebhookSender = io.mockk.mockk(relaxed = true)
         }
   }
 
@@ -144,6 +145,18 @@ class ReminderActionReceiverTest {
     receiver.handleTake(reminder)
 
     assertThat(dao.getSubstanceCompanion("Caffeine")?.color).isEqualTo(AdaptiveColor.RED)
+  }
+
+  @Test
+  fun `take sends webhook for saved ingestion`() = runTest {
+    receiver.handleTake(reminder)
+
+    io.mockk.coVerify(exactly = 1) {
+      receiver.ingestionWebhookSender.send(
+          match { it.size == 1 && it.single().substanceName == "Caffeine" && it.single().id > 0 },
+          emptyMap(),
+      )
+    }
   }
 
   @Test

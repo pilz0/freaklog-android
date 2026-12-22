@@ -79,6 +79,8 @@ class EditCustomUnitViewModelTest {
             experienceRepo = experienceRepo,
             substanceRepository = substanceRepo,
             state = SavedStateHandle(mapOf("customUnitId" to 7)),
+            healthConnectIngestionSync = mockk(relaxed = true),
+            externalScope = this,
         )
     advanceUntilIdle()
 
@@ -100,6 +102,8 @@ class EditCustomUnitViewModelTest {
             experienceRepo = experienceRepo,
             substanceRepository = substanceRepo,
             state = SavedStateHandle(mapOf("customUnitId" to 7)),
+            healthConnectIngestionSync = mockk(relaxed = true),
+            externalScope = this,
         )
     advanceUntilIdle()
 
@@ -123,6 +127,8 @@ class EditCustomUnitViewModelTest {
             experienceRepo = experienceRepo,
             substanceRepository = substanceRepo,
             state = SavedStateHandle(mapOf("customUnitId" to 7)),
+            healthConnectIngestionSync = mockk(relaxed = true),
+            externalScope = this,
         )
     advanceUntilIdle()
 
@@ -156,6 +162,8 @@ class EditCustomUnitViewModelTest {
             experienceRepo = experienceRepo,
             substanceRepository = substanceRepo,
             state = SavedStateHandle(mapOf("customUnitId" to 7)),
+            healthConnectIngestionSync = mockk(relaxed = true),
+            externalScope = this,
         )
     advanceUntilIdle()
 

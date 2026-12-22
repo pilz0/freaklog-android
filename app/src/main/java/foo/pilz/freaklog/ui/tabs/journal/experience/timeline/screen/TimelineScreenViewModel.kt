@@ -41,6 +41,7 @@ import foo.pilz.freaklog.ui.tabs.journal.experience.components.TimeDisplayOption
 import foo.pilz.freaklog.ui.tabs.journal.experience.models.IngestionElement
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.AllTimelinesModel
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.BloodPressureHealthConnect
+import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.BloodPressureReading
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.DataForOneRating
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.DataForOneTimedNote
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.HeartRateHealthConnect
@@ -60,9 +61,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -364,7 +365,7 @@ constructor(
   val showSleepStagesFlow =
       userPreferences.areSleepStagesEnabledFlow.stateInVm(viewModelScope, false)
 
-  val bloodPressureReadingsFlow =
+  private val healthConnectBloodPressureReadingsFlow =
       healthConnectFlow(
           enabledFlow =
               combine(
@@ -378,18 +379,64 @@ constructor(
           read = { start, end -> BloodPressureHealthConnect.read(context, start, end) },
       )
 
+  val bloodPressureReadingsFlow: StateFlow<List<BloodPressureReading>> =
+      combine(
+              healthConnectBloodPressureReadingsFlow,
+              experienceRepo.getBloodPressureReadingsFlow(experienceID),
+          ) { fromHealthConnect, legacy ->
+            val legacyReadings = legacy.map {
+              BloodPressureReading(
+                  id =
+                      foo.pilz.freaklog.ui.tabs.journal.experience.LEGACY_BLOOD_PRESSURE_ID_PREFIX +
+                          it.id,
+                  time = it.time,
+                  systolic = it.systolic.toDouble(),
+                  diastolic = it.diastolic.toDouble(),
+                  isEditable = false,
+              )
+            }
+            (fromHealthConnect + legacyReadings).sortedBy { it.time }
+          }
+          .flowOn(Dispatchers.Default)
+          .stateInVm(viewModelScope, emptyList())
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  @Suppress("TooGenericExceptionCaught")
   val vitalSeriesFlow =
-      healthConnectFlow(
-          enabledFlow =
-              combine(userPreferences.isVitalsEnabledFlow, userPreferences.extraVitalsFlow) {
-                  vitals,
-                  kinds ->
-                vitals && kinds.isNotEmpty()
-              },
-          isAvailable = { isHealthConnectAvailable(context) },
-          isPermissionGranted = { true }, // checked per kind in VitalsHealthConnect.read
-          read = { start, end ->
-            VitalsHealthConnect.read(context, userPreferences.extraVitalsFlow.first(), start, end)
-          },
-      )
+      combine(
+              timelineDisplayOptionFlow,
+              userPreferences.isVitalsEnabledFlow,
+              userPreferences.extraVitalsFlow,
+          ) { option, vitals, kinds ->
+            (option as? TimelineDisplayOption.Shown)
+                ?.allTimelinesModel
+                ?.takeIf { vitals && kinds.isNotEmpty() }
+                ?.let { Triple(it.startTime, it.widthInSeconds, kinds) }
+          }
+          .distinctUntilChanged()
+          .flatMapLatest { request ->
+            flow {
+              if (request == null || consumerName != YOU || !isHealthConnectAvailable(context)) {
+                emit(emptyList())
+                return@flow
+              }
+              val (startTime, widthInSeconds, kinds) = request
+              val endTime = startTime.plusSeconds(widthInSeconds.toLong())
+              while (true) {
+                val values =
+                    try {
+                      VitalsHealthConnect.read(context, kinds, startTime, endTime)
+                    } catch (e: CancellationException) {
+                      throw e
+                    } catch (_: Exception) {
+                      emptyList()
+                    }
+                emit(values)
+                if (!endTime.isAfter(Instant.now())) break
+                delay(VITALS_REFRESH_INTERVAL.toMillis())
+              }
+            }
+          }
+          .flowOn(Dispatchers.IO)
+          .stateInVm(viewModelScope, emptyList())
 }

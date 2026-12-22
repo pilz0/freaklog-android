@@ -73,11 +73,22 @@ internal constructor(
         DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
   }
 
+  private val recordLocks = KeyedMutex<String>()
+
   /**
    * Posts [reading] to every enabled webhook that allows blood pressure readings. Failures are
    * logged and never thrown so saving the reading locally cannot be blocked.
    */
   suspend fun send(reading: BloodPressureWebhookReading) {
+    val recordId = reading.recordId?.takeIf { it.isNotBlank() }
+    if (recordId != null) {
+      recordLocks.withLock(recordId) { sendUnlocked(reading) }
+    } else {
+      sendUnlocked(reading)
+    }
+  }
+
+  private suspend fun sendUnlocked(reading: BloodPressureWebhookReading) {
     val hooks = loadBloodPressureHooks()
     if (hooks.isEmpty()) return
 
@@ -115,33 +126,35 @@ internal constructor(
   /** Updates previously posted Discord messages when [reading] is edited. */
   suspend fun edit(reading: BloodPressureWebhookReading) {
     val recordId = reading.recordId?.takeIf { it.isNotBlank() } ?: return
-    val links = loadLinksByRecord(recordId)
-    if (links.isEmpty()) return
+    recordLocks.withLock(recordId) {
+      val links = loadLinksByRecord(recordId)
+      if (links.isEmpty()) return@withLock
 
-    val experienceTitle = loadExperienceTitle(reading.experienceId)
-    val timeText = formatTime(reading.time)
+      val experienceTitle = loadExperienceTitle(reading.experienceId)
+      val timeText = formatTime(reading.time)
 
-    for (link in links) {
-      val webhook = loadVerifiedWebhook(link) ?: continue
-      val request = buildRequest(webhook, reading, experienceTitle, timeText)
-      try {
-        val result =
-            webhookService.editBloodPressureWebhook(
-                url = webhook.url,
-                messageId = link.messageId,
-                request = request,
+      for (link in links) {
+        val webhook = loadVerifiedWebhook(link) ?: continue
+        val request = buildRequest(webhook, reading, experienceTitle, timeText)
+        try {
+          val result =
+              webhookService.editBloodPressureWebhook(
+                  url = webhook.url,
+                  messageId = link.messageId,
+                  request = request,
+              )
+          if (!result.success) {
+            android.util.Log.w(
+                TAG,
+                "Webhook \"${webhook.name}\" blood pressure edit failed: " +
+                    (result.error?.message ?: "Unknown error"),
             )
-        if (!result.success) {
-          android.util.Log.w(
-              TAG,
-              "Webhook \"${webhook.name}\" blood pressure edit failed: " +
-                  (result.error?.message ?: "Unknown error"),
-          )
+          }
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (e: Exception) {
+          android.util.Log.w(TAG, "Webhook \"${webhook.name}\" edit exception: ${e.message}", e)
         }
-      } catch (ce: CancellationException) {
-        throw ce
-      } catch (e: Exception) {
-        android.util.Log.w(TAG, "Webhook \"${webhook.name}\" edit exception: ${e.message}", e)
       }
     }
   }
@@ -153,18 +166,24 @@ internal constructor(
   suspend fun deleteMessages(recordId: String) {
     if (recordId.isBlank()) return
     // Read links before deleting locally so remote cleanup has all target destinations.
-    val targets = loadDeleteTargets(recordId)
-    deleteLocalLinks(recordId)
+    val targets =
+        recordLocks.withLock(recordId) {
+          val loaded = loadDeleteTargets(recordId)
+          deleteLocalLinks(recordId)
+          loaded
+        }
     if (targets.isEmpty()) return
 
     remoteScope.launch {
-      for ((webhook, messageId) in targets) {
-        val deleted = deleteRemoteMessage(webhook, messageId)
-        if (!deleted) {
-          android.util.Log.w(
-              TAG,
-              "Blood pressure webhook delete failed for \"${webhook.name}\" message $messageId",
-          )
+      recordLocks.withLock(recordId) {
+        for ((webhook, messageId) in targets) {
+          val deleted = deleteRemoteMessage(webhook, messageId)
+          if (!deleted) {
+            android.util.Log.w(
+                TAG,
+                "Blood pressure webhook delete failed for \"${webhook.name}\" message $messageId",
+            )
+          }
         }
       }
     }

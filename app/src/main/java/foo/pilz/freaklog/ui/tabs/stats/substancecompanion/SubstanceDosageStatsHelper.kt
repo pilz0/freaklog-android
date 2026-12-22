@@ -135,10 +135,11 @@ object SubstanceDosageStatsHelper {
     val labelFormat = formatterFor(config.labelPattern, locale)
     val fullDateFormat = formatterFor("dd MMM yyyy", locale)
     val buckets = ArrayDeque<DosageBucket>()
-    var bucketEnd = end.atZone(zone)
+    val anchorEnd = end.atZone(zone)
     var ingestionIndex = ingestions.lastIndex
-    repeat(count) {
-      val bucketStart = bucketEnd.minus(config.step)
+    for (i in 0 until count) {
+      val bucketEnd = anchorEnd.minus(config.step.multipliedBy(i))
+      val bucketStart = anchorEnd.minus(config.step.multipliedBy(i + 1))
       val bucketStartInstant = bucketStart.toInstant()
       val bucketEndInstant = bucketEnd.toInstant()
       val sessionIds = mutableSetOf<Int>()
@@ -172,7 +173,6 @@ object SubstanceDosageStatsHelper {
               ingestionCount = bucketIngestionCount,
           )
       )
-      bucketEnd = bucketStart
     }
     return buckets.toList()
   }
@@ -225,10 +225,11 @@ object SubstanceDosageStatsHelper {
         DosageTimeRange.WEEKS_26 -> 26
         DosageTimeRange.MONTHS_12 -> 12
         DosageTimeRange.ALL -> {
+          val anchorEnd = end.atZone(zone)
           var count = 0
-          var cursor = end.atZone(zone)
-          while (cursor.toInstant().isAfter(start) && count < 200) {
-            cursor = cursor.minus(step)
+          while (
+              anchorEnd.minus(step.multipliedBy(count)).toInstant().isAfter(start) && count < 200
+          ) {
             count++
           }
           count.coerceAtLeast(1)

@@ -47,7 +47,7 @@ class GeminiClient(private val endpoint: AiEndpoint) : AiChatClient {
       }
     }
     if (finishReason == "SAFETY" || finishReason == "PROHIBITED_CONTENT") {
-      throw AiException("Gemini blocked the response ($finishReason).")
+      throw AiException("Gemini blocked the response ($finishReason).", discardPartial = true)
     }
     emit(AiStreamEvent.Completed(parseAssistant(parts), finishReason))
   }
@@ -73,7 +73,29 @@ class GeminiClient(private val endpoint: AiEndpoint) : AiChatClient {
             "system_instruction",
             JSONObject().put("parts", JSONArray().put(JSONObject().put("text", request.system))),
         )
-        put("contents", JSONArray().apply { request.messages.forEach { put(toContent(it)) } })
+        val contents = JSONArray()
+        var previousAssistantWasForeignTool = false
+        request.messages.forEach { message ->
+          when (message) {
+            is AiMessage.User -> {
+              previousAssistantWasForeignTool = false
+              contents.put(toContent(message, flattenForeignTools = false))
+            }
+            is AiMessage.Assistant -> {
+              val isForeignTool =
+                  message.toolCalls.isNotEmpty() && message.native?.standard != standard
+              previousAssistantWasForeignTool = isForeignTool
+              contents.put(toContent(message, flattenForeignTools = isForeignTool))
+            }
+            is AiMessage.ToolResults -> {
+              contents.put(
+                  toContent(message, flattenForeignTools = previousAssistantWasForeignTool)
+              )
+              previousAssistantWasForeignTool = false
+            }
+          }
+        }
+        put("contents", contents)
         if (request.tools.isNotEmpty()) {
           val decls = JSONArray()
           request.tools.forEach { tool ->
@@ -94,7 +116,7 @@ class GeminiClient(private val endpoint: AiEndpoint) : AiChatClient {
         if (generationConfig.length() > 0) put("generationConfig", generationConfig)
       }
 
-  private fun toContent(message: AiMessage): JSONObject =
+  private fun toContent(message: AiMessage, flattenForeignTools: Boolean): JSONObject =
       when (message) {
         is AiMessage.User ->
             JSONObject()
@@ -109,13 +131,23 @@ class GeminiClient(private val endpoint: AiEndpoint) : AiChatClient {
                         "parts",
                         JSONArray().apply {
                           if (message.text.isNotBlank()) put(JSONObject().put("text", message.text))
-                          message.toolCalls.forEach { call ->
-                            val fc =
-                                JSONObject()
-                                    .put("name", call.name)
-                                    .put("args", AiJson.fromMap(call.args))
-                            call.id?.let { fc.put("id", it) }
-                            put(JSONObject().put("functionCall", fc))
+                          if (flattenForeignTools) {
+                            message.toolCalls.forEach { call ->
+                              val argsText = AiJson.fromMap(call.args).toString()
+                              put(
+                                  JSONObject()
+                                      .put("text", "[Tool call ${call.name} args=$argsText]")
+                              )
+                            }
+                          } else {
+                            message.toolCalls.forEach { call ->
+                              val fc =
+                                  JSONObject()
+                                      .put("name", call.name)
+                                      .put("args", AiJson.fromMap(call.args))
+                              call.id?.let { fc.put("id", it) }
+                              put(JSONObject().put("functionCall", fc))
+                            }
                           }
                         },
                     )
@@ -126,11 +158,20 @@ class GeminiClient(private val endpoint: AiEndpoint) : AiChatClient {
                 .put(
                     "parts",
                     JSONArray().apply {
-                      message.results.forEach { result ->
-                        val response =
-                            JSONObject().put("name", result.name).put("response", result.result)
-                        result.callId?.let { response.put("id", it) }
-                        put(JSONObject().put("functionResponse", response))
+                      if (flattenForeignTools) {
+                        message.results.forEach { result ->
+                          put(
+                              JSONObject()
+                                  .put("text", "[Tool result ${result.name}: ${result.result}]")
+                          )
+                        }
+                      } else {
+                        message.results.forEach { result ->
+                          val response =
+                              JSONObject().put("name", result.name).put("response", result.result)
+                          result.callId?.let { response.put("id", it) }
+                          put(JSONObject().put("functionResponse", response))
+                        }
                       }
                     },
                 )

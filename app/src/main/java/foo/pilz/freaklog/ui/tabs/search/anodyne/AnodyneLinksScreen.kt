@@ -69,7 +69,7 @@ fun AnodyneLinksScreen(
                   .padding(horizontal = horizontalPadding, vertical = 16.dp),
           contentAlignment = Alignment.Center,
       ) {
-        Button(onClick = { uriHandler.openUri(url) }) {
+        Button(onClick = { uriHandler.openHttpUriSafely(url) }) {
           Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null)
           Spacer(Modifier.width(8.dp))
           Text("Open $title")
@@ -88,7 +88,7 @@ fun AnodyneLinksScreen(
               modifier =
                   Modifier.fillMaxWidth().clickable {
                     performHaptic(HapticType.SELECTION)
-                    uriHandler.openUri(link.url)
+                    uriHandler.openHttpUriSafely(link.url)
                   }
           ) {
             Row(

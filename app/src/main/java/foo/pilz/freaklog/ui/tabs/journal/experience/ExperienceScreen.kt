@@ -185,8 +185,8 @@ fun ExperienceScreen(
           PermissionController.createRequestPermissionResultContract()
       ) { granted ->
         if (
-            granted.containsAll(HeartRateHealthConnect.permissions) ||
-                granted.containsAll(SleepHealthConnect.permissions)
+            HeartRateHealthConnect.readPermission in granted ||
+                SleepHealthConnect.readPermission in granted
         ) {
           viewModel.toggleHeartRate(context)
         } else {
@@ -194,19 +194,23 @@ fun ExperienceScreen(
         }
       }
   val isVitalsEnabled = viewModel.isVitalsEnabledFlow.collectAsStateWithLifecycle().value
-  val isHeartRateAvailable = remember { HeartRateHealthConnect.isAvailable(context) }
+  var isHeartRateAvailable by remember {
+    mutableStateOf(HeartRateHealthConnect.isAvailable(context))
+  }
   val bloodPressurePermissionLauncher =
       rememberLauncherForActivityResult(
           PermissionController.createRequestPermissionResultContract()
       ) { granted ->
-        if (granted.containsAll(BloodPressureHealthConnect.permissions)) {
+        if (BloodPressureHealthConnect.readPermission in granted) {
           viewModel.loadBloodPressure(context)
         } else {
           Toast.makeText(context, "Health Connect permission denied", Toast.LENGTH_SHORT).show()
         }
       }
   val bloodPressureDisplay = viewModel.bloodPressureDisplayFlow.collectAsStateWithLifecycle().value
-  val isBloodPressureAvailable = remember { BloodPressureHealthConnect.isAvailable(context) }
+  var isBloodPressureAvailable by remember {
+    mutableStateOf(BloodPressureHealthConnect.isAvailable(context))
+  }
   val isBloodPressureActive =
       isVitalsEnabled &&
           bloodPressureDisplay != BloodPressureDisplay.OFF &&
@@ -214,18 +218,29 @@ fun ExperienceScreen(
   val isBloodPressureInSubstanceList = bloodPressureDisplay == BloodPressureDisplay.COMBINED
   var skipNextResumeBpLoad by remember { mutableStateOf(true) }
   LaunchedEffect(isBloodPressureActive, timelineDisplayOption) {
-    if (isBloodPressureActive && timelineDisplayOption is TimelineDisplayOption.Shown) {
+    if (isBloodPressureActive) {
       viewModel.loadBloodPressure(context) {
-        bloodPressurePermissionLauncher.launch(BloodPressureHealthConnect.permissions)
+        bloodPressurePermissionLauncher.launch(
+            foo.pilz.freaklog.ui.utils.withOptionalHistoryPermission(
+                context,
+                BloodPressureHealthConnect.permissions,
+            )
+        )
       }
-    } else if (!isBloodPressureActive) {
+    } else {
       viewModel.clearBloodPressure()
     }
   }
   LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+    isHeartRateAvailable = HeartRateHealthConnect.isAvailable(context)
+    isBloodPressureAvailable = BloodPressureHealthConnect.isAvailable(context)
     if (skipNextResumeBpLoad) {
       skipNextResumeBpLoad = false
-    } else if (isBloodPressureActive) {
+    } else if (
+        isVitalsEnabled &&
+            bloodPressureDisplay != BloodPressureDisplay.OFF &&
+            isBloodPressureAvailable
+    ) {
       viewModel.loadBloodPressure(context)
     }
   }
@@ -324,7 +339,10 @@ fun ExperienceScreen(
               onToggleHeartRate = {
                 viewModel.toggleHeartRate(context) {
                   healthPermissionLauncher.launch(
-                      HeartRateHealthConnect.permissions + SleepHealthConnect.permissions
+                      foo.pilz.freaklog.ui.utils.withOptionalHistoryPermission(
+                          context,
+                          HeartRateHealthConnect.permissions + SleepHealthConnect.permissions,
+                      )
                   )
                 }
               },
@@ -1072,8 +1090,8 @@ private fun BloodPressureReadingRow(
     firstIngestionTime: Instant,
     onClick: () -> Unit,
 ) {
-  // Readings stored by older app versions live in the journal database and have no edit screen.
-  val isEditable = !reading.id.startsWith(LEGACY_BLOOD_PRESSURE_ID_PREFIX)
+  // Readings from older app versions or other Health Connect apps cannot be edited here.
+  val isEditable = reading.isEditable && !reading.id.startsWith(LEGACY_BLOOD_PRESSURE_ID_PREFIX)
   Column(
       modifier =
           Modifier.clickable(enabled = isEditable, onClick = onClick)

@@ -80,9 +80,20 @@ fun AnodyneSettingsScreen(
         configuredUrl = configuredUrl,
         formattedSize = formattedSize,
         navigateToBrowse = navigateToBrowse,
-        onOpenWebsite = { uriHandler.openUri(configuredUrl) },
+        onOpenWebsite = {
+          val uri = runCatching { java.net.URI(configuredUrl.trim()) }.getOrNull()
+          val scheme = uri?.scheme?.lowercase(java.util.Locale.ROOT)
+          if ((scheme == "http" || scheme == "https") && !uri.host.isNullOrBlank()) {
+            runCatching { uriHandler.openUri(configuredUrl.trim()) }
+          }
+        },
         onOpenUserPage = { username ->
-          uriHandler.openUri(AnodyneRepository.userPageUrl(configuredUrl, username))
+          val target = AnodyneRepository.userPageUrl(configuredUrl, username)
+          val uri = runCatching { java.net.URI(target.trim()) }.getOrNull()
+          val scheme = uri?.scheme?.lowercase(java.util.Locale.ROOT)
+          if ((scheme == "http" || scheme == "https") && !uri.host.isNullOrBlank()) {
+            runCatching { uriHandler.openUri(target.trim()) }
+          }
         },
     )
   }

@@ -64,6 +64,8 @@ fun AnodyneUserNoteScreen(
 ) {
   val performHaptic = rememberHaptic()
   val notes by viewModel.notes.collectAsStateWithLifecycle()
+  val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
+  val error by viewModel.error.collectAsStateWithLifecycle()
   val note: AnodyneUserNote? = notes.firstOrNull {
     it.user.equals(user, ignoreCase = true) &&
         (substanceName.isBlank() || it.substanceName.equals(substanceName, ignoreCase = true))
@@ -86,21 +88,44 @@ fun AnodyneUserNoteScreen(
         )
       },
   ) { padding ->
-    if (note == null) {
-      Box(
-          modifier = Modifier.padding(padding).fillMaxSize(),
-          contentAlignment = Alignment.Center,
-      ) {
-        Text(
-            text = "Note for '$user' not found.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-      }
-    } else {
-      CompositionLocalProvider(LocalOpenAnodyneSubstance provides navigateToAnodyneSubstance) {
-        NoteDetailContent(padding = padding, note = note)
-      }
+    when {
+      note != null ->
+          CompositionLocalProvider(LocalOpenAnodyneSubstance provides navigateToAnodyneSubstance) {
+            NoteDetailContent(padding = padding, note = note)
+          }
+      isLoading ->
+          Box(
+              modifier = Modifier.padding(padding).fillMaxSize(),
+              contentAlignment = Alignment.Center,
+          ) {
+            androidx.compose.material3.CircularProgressIndicator()
+          }
+      error != null ->
+          Box(
+              modifier = Modifier.padding(padding).fillMaxSize().padding(24.dp),
+              contentAlignment = Alignment.Center,
+          ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+              Text(
+                  text = error.orEmpty(),
+                  color = MaterialTheme.colorScheme.error,
+                  style = MaterialTheme.typography.bodyMedium,
+              )
+              Spacer(Modifier.height(16.dp))
+              androidx.compose.material3.Button(onClick = viewModel::loadNotes) { Text("Retry") }
+            }
+          }
+      else ->
+          Box(
+              modifier = Modifier.padding(padding).fillMaxSize(),
+              contentAlignment = Alignment.Center,
+          ) {
+            Text(
+                text = "Note for '$user' not found.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
     }
   }
 }
@@ -335,7 +360,7 @@ internal val LocalOpenAnodyneSubstance = staticCompositionLocalOf<((String) -> U
 
 // The wiki's severity words on the app's dose scale
 private fun severityDoseClass(severity: String): DoseClass? =
-    when (severity.lowercase()) {
+    when (severity.lowercase(java.util.Locale.ROOT)) {
       "light" -> DoseClass.LIGHT
       "moderate" -> DoseClass.COMMON
       "strong" -> DoseClass.STRONG

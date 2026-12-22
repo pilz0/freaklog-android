@@ -17,7 +17,7 @@ internal object TextRenderer {
 
     val timeMode =
         plan.display["time"] ?: ctx.config.renderTimeFormat ?: ctx.config.renderTimeEnabled
-    val timeFormatter = if (truthy(timeMode, false)) createTimeFormatter(timeMode) else null
+    val timeFormatter = if (isTimeModeEnabled(timeMode)) createTimeFormatter(timeMode) else null
     val rowOptions =
         NormalRowOptions(
             showLabels = truthy(plan.display["labels"], ctx.config.renderLabels),
@@ -175,9 +175,19 @@ internal object TextRenderer {
     }
   }
 
+  private fun isTimeModeEnabled(value: Any?): Boolean =
+      when (value) {
+        null -> false
+        is Boolean -> value
+        else -> {
+          val normalized = value.toString().trim().lowercase(Locale.ROOT)
+          normalized.isNotEmpty() && normalized !in setOf("false", "0", "no", "off")
+        }
+      }
+
   private fun createTimeFormatter(mode: Any?): SimpleDateFormat {
     val pattern =
-        when (mode.toString().lowercase(Locale.ROOT)) {
+        when (mode?.toString()?.trim()?.lowercase(Locale.ROOT)) {
           "iso" -> "yyyy-MM-dd'T'HH:mm:ss"
           "date" -> "yyyy-MM-dd"
           else -> "HH:mm"
@@ -189,7 +199,9 @@ internal object TextRenderer {
     val epoch =
         when (ms) {
           is Long -> ms
-          is Number -> ms.toLong()
+          is Int -> ms.toLong()
+          is Short -> ms.toLong()
+          is Byte -> ms.toLong()
           else -> ms?.toString()?.toLongOrNull() ?: return ms.toString()
         }
     return formatter.format(Date(epoch))

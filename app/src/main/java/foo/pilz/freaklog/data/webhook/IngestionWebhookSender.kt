@@ -35,6 +35,8 @@ constructor(
     @ApplicationScope private val remoteScope: CoroutineScope,
 ) {
 
+  private val ingestionLocks = KeyedMutex<Int>()
+
   /**
    * Sends one message per ingestion, in order, to each enabled webhook. [selection] maps webhook id
    * -> "send to this webhook"; missing ids count as selected. Failures are logged and never thrown,
@@ -45,52 +47,60 @@ constructor(
     if (hooks.isEmpty()) return
 
     for (ingestion in ingestions) {
-      val (displayDose, displayUnits) = resolveDisplayValues(ingestion)
-      val route = ingestion.administrationRoute.displayText
+      if (ingestion.id > 0) {
+        ingestionLocks.withLock(ingestion.id) { sendIngestionUnlocked(ingestion, hooks) }
+      } else {
+        sendIngestionUnlocked(ingestion, hooks)
+      }
+    }
+  }
 
-      for (webhook in hooks) {
-        val template = webhook.template.ifBlank { WebhookService.DEFAULT_TEMPLATE }
-        val user = webhook.displayName.ifBlank { "User" }
-        try {
-          debugLog { "Sending webhook \"${webhook.name}\"" }
-          val result =
-              webhookService.sendWebhook(
-                  url = webhook.url,
-                  user = user,
-                  substance = ingestion.substanceName,
-                  dose = displayDose,
-                  units = displayUnits,
-                  isEstimate = ingestion.isDoseAnEstimate,
-                  route = route,
-                  site = ingestion.administrationSite,
-                  note = ingestion.notes,
-                  template = template,
-                  isHyperlinked = webhook.isHyperlinked,
-                  formulation = ingestion.formulationName,
-                  saltForm = ingestion.saltForm,
-              )
-          if (result.success && result.messageId != null) {
-            ingestionWebhookMessageRepository.insertForDestination(
-                IngestionWebhookMessage(
-                    ingestionId = ingestion.id,
-                    webhookId = webhook.id,
-                    messageId = result.messageId,
-                ),
-                webhook.url,
+  private suspend fun sendIngestionUnlocked(ingestion: Ingestion, hooks: List<Webhook>) {
+    val (displayDose, displayUnits) = resolveDisplayValues(ingestion)
+    val route = ingestion.administrationRoute.displayText
+
+    for (webhook in hooks) {
+      val template = webhook.template.ifBlank { WebhookService.DEFAULT_TEMPLATE }
+      val user = webhook.displayName.ifBlank { "User" }
+      try {
+        debugLog { "Sending webhook \"${webhook.name}\"" }
+        val result =
+            webhookService.sendWebhook(
+                url = webhook.url,
+                user = user,
+                substance = ingestion.substanceName,
+                dose = displayDose,
+                units = displayUnits,
+                isEstimate = ingestion.isDoseAnEstimate,
+                route = route,
+                site = ingestion.administrationSite,
+                note = ingestion.notes,
+                template = template,
+                isHyperlinked = webhook.isHyperlinked,
+                formulation = ingestion.formulationName,
+                saltForm = ingestion.saltForm,
             )
-          } else {
-            android.util.Log.w(
-                TAG,
-                "Webhook \"${webhook.name}\" send failed: " +
-                    (result.error?.message ?: "Unknown error"),
-            )
-          }
-        } catch (ce: CancellationException) {
-          throw ce
-        } catch (e: Exception) {
-          // Silently fail - don't block ingestion creation if webhook fails
-          android.util.Log.w(TAG, "Webhook \"${webhook.name}\" exception: ${e.message}", e)
+        if (result.success && result.messageId != null) {
+          ingestionWebhookMessageRepository.insertForDestination(
+              IngestionWebhookMessage(
+                  ingestionId = ingestion.id,
+                  webhookId = webhook.id,
+                  messageId = result.messageId,
+              ),
+              webhook.url,
+          )
+        } else {
+          android.util.Log.w(
+              TAG,
+              "Webhook \"${webhook.name}\" send failed: " +
+                  (result.error?.message ?: "Unknown error"),
+          )
         }
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (e: Exception) {
+        // Silently fail - don't block ingestion creation if webhook fails
+        android.util.Log.w(TAG, "Webhook \"${webhook.name}\" exception: ${e.message}", e)
       }
     }
   }
@@ -136,6 +146,7 @@ constructor(
    */
   suspend fun deleteWithMessages(ingestion: Ingestion) {
     deleteWithMessages(
+        lockKeys = listOf(ingestion.id),
         collectTargets = {
           collectTargets(
               links = ingestionWebhookMessageRepository.getByIngestion(ingestion.id),
@@ -166,6 +177,7 @@ constructor(
           emptyList()
         }
     deleteWithMessages(
+        lockKeys = ingestionIds,
         collectTargets = {
           val ingestionTargets =
               collectTargets(
@@ -213,36 +225,43 @@ constructor(
    * message.
    */
   private suspend fun deleteWithMessages(
+      lockKeys: List<Int>,
       collectTargets: suspend () -> List<Pair<Webhook, String>>,
       deleteLocally: suspend () -> Unit,
   ) {
     val targets =
-        try {
-          collectTargets()
-        } catch (ce: CancellationException) {
-          throw ce
-        } catch (e: Exception) {
-          android.util.Log.w(TAG, "Failed to load webhook messages: ${e.message}", e)
-          emptyList()
+        ingestionLocks.withLocks(lockKeys) {
+          val loaded =
+              try {
+                collectTargets()
+              } catch (ce: CancellationException) {
+                throw ce
+              } catch (e: Exception) {
+                android.util.Log.w(TAG, "Failed to load webhook messages: ${e.message}", e)
+                emptyList()
+              }
+          deleteLocally()
+          loaded
         }
-    deleteLocally()
     if (targets.isEmpty()) return
     remoteScope.launch {
-      for ((webhook, messageId) in targets) {
-        val deleted =
-            try {
-              webhookService.deleteWebhookMessage(url = webhook.url, messageId = messageId)
-            } catch (ce: CancellationException) {
-              throw ce
-            } catch (e: Exception) {
-              android.util.Log.w(TAG, "Webhook delete threw for \"${webhook.name}\"", e)
-              false
-            }
-        if (!deleted) {
-          android.util.Log.w(
-              TAG,
-              "Webhook delete failed for \"${webhook.name}\" message $messageId",
-          )
+      ingestionLocks.withLocks(lockKeys) {
+        for ((webhook, messageId) in targets) {
+          val deleted =
+              try {
+                webhookService.deleteWebhookMessage(url = webhook.url, messageId = messageId)
+              } catch (ce: CancellationException) {
+                throw ce
+              } catch (e: Exception) {
+                android.util.Log.w(TAG, "Webhook delete threw for \"${webhook.name}\"", e)
+                false
+              }
+          if (!deleted) {
+            android.util.Log.w(
+                TAG,
+                "Webhook delete failed for \"${webhook.name}\" message $messageId",
+            )
+          }
         }
       }
     }

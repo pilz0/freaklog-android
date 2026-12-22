@@ -63,14 +63,15 @@ data class SleepSessionSample(val stages: List<SleepStageSample>) {
 }
 
 object SleepHealthConnect {
+  val readPermission: String = HealthPermission.getReadPermission(SleepSessionRecord::class)
   val permissions: Set<String> =
       setOf(
-          HealthPermission.getReadPermission(SleepSessionRecord::class),
+          readPermission,
           HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY,
       )
 
   suspend fun isPermissionGranted(context: Context): Boolean =
-      hasHealthPermissions(context, permissions)
+      hasHealthPermissions(context, setOf(readPermission))
 
   suspend fun read(context: Context, start: Instant, end: Instant): List<SleepSessionSample> =
       kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -78,23 +79,28 @@ object SleepHealthConnect {
             .map { record ->
               val stages =
                   if (record.stages.isNotEmpty()) {
-                    record.stages.map {
-                      SleepStageSample(
-                          start = it.startTime,
-                          end = it.endTime,
-                          stage =
-                              when (it.stage) {
-                                SleepSessionRecord.STAGE_TYPE_AWAKE,
-                                SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED,
-                                SleepSessionRecord.STAGE_TYPE_OUT_OF_BED -> SleepStageType.Awake
-                                SleepSessionRecord.STAGE_TYPE_SLEEPING -> SleepStageType.Sleeping
-                                SleepSessionRecord.STAGE_TYPE_LIGHT -> SleepStageType.SleepingLight
-                                SleepSessionRecord.STAGE_TYPE_DEEP -> SleepStageType.SleepingDeep
-                                SleepSessionRecord.STAGE_TYPE_REM -> SleepStageType.SleepingREM
-                                else -> SleepStageType.Unknown
-                              },
-                      )
-                    }
+                    record.stages
+                        .map {
+                          SleepStageSample(
+                              start = it.startTime,
+                              end = it.endTime,
+                              stage =
+                                  when (it.stage) {
+                                    SleepSessionRecord.STAGE_TYPE_AWAKE,
+                                    SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED,
+                                    SleepSessionRecord.STAGE_TYPE_OUT_OF_BED -> SleepStageType.Awake
+                                    SleepSessionRecord.STAGE_TYPE_SLEEPING ->
+                                        SleepStageType.Sleeping
+                                    SleepSessionRecord.STAGE_TYPE_LIGHT ->
+                                        SleepStageType.SleepingLight
+                                    SleepSessionRecord.STAGE_TYPE_DEEP ->
+                                        SleepStageType.SleepingDeep
+                                    SleepSessionRecord.STAGE_TYPE_REM -> SleepStageType.SleepingREM
+                                    else -> SleepStageType.Unknown
+                                  },
+                          )
+                        }
+                        .sortedBy { it.start }
                   } else {
                     listOf(
                         SleepStageSample(
@@ -110,51 +116,17 @@ object SleepHealthConnect {
             .sortedBy { it.start }
       }
 
-  fun flattenSleepSessions(sessions: List<SleepSessionSample>) = sessions.flatMap { it.stages }
+  fun flattenSleepSessions(sessions: List<SleepSessionSample>) =
+      sessions.flatMap { it.stages }.sortedBy { it.start }
 
   fun sleepStateAt(
       samples: List<SleepStageSample>,
       at: Instant,
       withSleepStages: Boolean = false,
-  ): SleepStageSample? {
-    if (samples.isEmpty()) return null
-    var low = 0
-    var high = samples.lastIndex
-    while (low <= high) {
-      val mid = (low + high) ushr 1
-      val candidate = samples[mid]
-      when {
-        candidate.end < at -> low = mid + 1
-        candidate.start > at -> high = mid - 1
-        else -> {
-          val match =
-              if (candidate.stage.displayInTimeline) candidate
-              else findOverlappingDisplayStage(samples, mid, at)
-          return match?.let { collapseSleepStage(it, withSleepStages) }
-        }
-      }
-    }
-    return null
-  }
-
-  private fun findOverlappingDisplayStage(
-      samples: List<SleepStageSample>,
-      mid: Int,
-      at: Instant,
-  ): SleepStageSample? {
-    // Scan neighbors in case overlapping stages exist around `at`.
-    var i = mid - 1
-    while (i >= 0 && samples[i].end >= at) {
-      if (samples[i].stage.displayInTimeline && samples[i].start <= at) return samples[i]
-      i--
-    }
-    i = mid + 1
-    while (i <= samples.lastIndex && samples[i].start <= at) {
-      if (samples[i].stage.displayInTimeline && samples[i].end >= at) return samples[i]
-      i++
-    }
-    return null
-  }
+  ): SleepStageSample? =
+      samples
+          .firstOrNull { it.stage.displayInTimeline && it.start <= at && it.end >= at }
+          ?.let { collapseSleepStage(it, withSleepStages) }
 
   private fun collapseSleepStage(
       sample: SleepStageSample,

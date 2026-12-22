@@ -448,4 +448,56 @@ class AddGroupItemConfigViewModelTest {
     assertEquals("Oral · 100 mg", formatItemDose(withoutSalt))
     assertNull(withoutSalt.saltForm)
   }
+
+  @Test
+  fun `re-selecting same route keeps custom units and changing units clears customUnitId`() =
+      runTest(testDispatcher) {
+        every { substanceRepo.getSubstance("LSD") } returns lsdSubstance()
+        val existingItem =
+            SubstanceGroupItem(
+                id = 16,
+                groupId = 3,
+                sortOrder = 0,
+                substanceName = "LSD",
+                isCustomSubstance = false,
+                administrationRoute = AdministrationRoute.SUBLINGUAL,
+                dose = 1.0,
+                units = "tab",
+                customUnitId = 42,
+            )
+        coEvery { groupRepo.getItem(16) } returns existingItem
+
+        val vm =
+            AddGroupItemConfigViewModel(
+                substanceRepo = substanceRepo,
+                experienceRepo = experienceRepo,
+                groupRepo = groupRepo,
+                state =
+                    SavedStateHandle(
+                        mapOf(
+                            "groupId" to 3,
+                            "substanceName" to "LSD",
+                            "isCustomSubstance" to false,
+                            "itemId" to 16,
+                        )
+                    ),
+            )
+        try {
+          advanceUntilIdle()
+          vm.onRouteChange(AdministrationRoute.SUBLINGUAL)
+          assertEquals("tab", vm.unitsText)
+
+          vm.onUnitsChange("ug")
+          vm.saveAndDismiss {}
+          advanceUntilIdle()
+
+          coVerify(exactly = 1) {
+            groupRepo.updateItem(
+                match { it.id == 16 && it.units == "ug" && it.customUnitId == null }
+            )
+          }
+        } finally {
+          vm.viewModelScope.cancel()
+        }
+      }
 }

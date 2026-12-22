@@ -78,10 +78,13 @@ enum class VitalKind(
       Color(0xFFAB47BC),
   );
 
+  val readPermission: String
+    get() = HealthPermission.getReadPermission(recordType)
+
   val permissions: Set<String>
     get() =
         setOf(
-            HealthPermission.getReadPermission(recordType),
+            readPermission,
             HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY,
         )
 
@@ -101,10 +104,14 @@ enum class VitalKind(
 }
 
 internal fun isSkinTemperatureSupported(context: Context): Boolean =
-    HealthConnectClient.getOrCreate(context)
-        .features
-        .getFeatureStatus(HealthConnectFeatures.FEATURE_SKIN_TEMPERATURE) ==
-        HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
+    isHealthConnectAvailable(context) &&
+        runCatching {
+              HealthConnectClient.getOrCreate(context)
+                  .features
+                  .getFeatureStatus(HealthConnectFeatures.FEATURE_SKIN_TEMPERATURE) ==
+                  HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
+            }
+            .getOrDefault(false)
 
 /** How often vitals are re-read while a timeline still reaches past now (experience ongoing). */
 val VITALS_REFRESH_INTERVAL: Duration = Duration.ofMinutes(5)
@@ -125,6 +132,7 @@ object VitalsHealthConnect {
       start: Instant,
       end: Instant,
       grantedPermissions: Set<String>? = null,
+      downsample: Boolean = true,
   ): List<VitalSeries> {
     if (kinds.isEmpty()) return emptyList()
     return withContext(Dispatchers.IO) {
@@ -137,8 +145,7 @@ object VitalsHealthConnect {
       val supportedSkinTemp =
           if (VitalKind.SKIN_TEMPERATURE in kinds) isSkinTemperatureSupported(context) else false
       val eligibleKinds = kinds.filter { kind ->
-        granted.containsAll(kind.permissions) &&
-            (kind != VitalKind.SKIN_TEMPERATURE || supportedSkinTemp)
+        kind.readPermission in granted && (kind != VitalKind.SKIN_TEMPERATURE || supportedSkinTemp)
       }
       if (eligibleKinds.isEmpty()) return@withContext emptyList()
       coroutineScope {
@@ -161,7 +168,9 @@ object VitalsHealthConnect {
                     }
                 samples
                     .takeIf { it.isNotEmpty() }
-                    ?.let { VitalSeries(kind, downsampleVitals(it, start, end)) }
+                    ?.let {
+                      VitalSeries(kind, if (downsample) downsampleVitals(it, start, end) else it)
+                    }
               }
             }
             .awaitAll()

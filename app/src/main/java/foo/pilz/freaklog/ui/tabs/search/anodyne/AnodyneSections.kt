@@ -333,7 +333,7 @@ fun AnodyneReagentsSection(reagents: List<Reagent>) {
 
 private fun parseReagentColor(str: String): Color {
   val clean = str.trim().removePrefix("#")
-  return when (clean.lowercase()) {
+  return when (clean.lowercase(java.util.Locale.ROOT)) {
     "red" -> Color(0xFFE53935)
     "yellow" -> Color(0xFFFFD600)
     "blue" -> Color(0xFF1E88E5)
@@ -345,6 +345,15 @@ private fun parseReagentColor(str: String): Color {
     "clear",
     "white" -> Color(0xFFFAFAFA)
     else -> runCatching { Color("#$clean".toColorInt()) }.getOrDefault(Color.Gray)
+  }
+}
+
+internal fun androidx.compose.ui.platform.UriHandler.openHttpUriSafely(raw: String) {
+  val trimmed = raw.trim()
+  val uri = runCatching { java.net.URI(trimmed) }.getOrNull() ?: return
+  val scheme = uri.scheme?.lowercase(java.util.Locale.ROOT)
+  if ((scheme == "http" || scheme == "https") && !uri.host.isNullOrBlank()) {
+    runCatching { openUri(trimmed) }
   }
 }
 
@@ -402,7 +411,7 @@ fun AnodyneSourcesSection(
 
   AnodyneCard("Sources") {
     OutlinedButton(
-        onClick = { uriHandler.openUri(wikiUrl) },
+        onClick = { uriHandler.openHttpUriSafely(wikiUrl) },
         modifier = Modifier.fillMaxWidth(),
     ) {
       Icon(
@@ -428,7 +437,7 @@ fun AnodyneSourcesSection(
             color = MaterialTheme.colorScheme.primary,
             modifier =
                 Modifier.fillMaxWidth()
-                    .clickable { uriHandler.openUri(link.url) }
+                    .clickable { uriHandler.openHttpUriSafely(link.url) }
                     .padding(vertical = 2.dp),
         )
       }

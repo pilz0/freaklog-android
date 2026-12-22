@@ -172,7 +172,7 @@ constructor(
           val s = exp.experience.sortDate.minus(Duration.ofMinutes(30))
           val defaultEnd = exp.experience.sortDate.plus(Duration.ofHours(6))
           val e = if (defaultEnd.isAfter(now) && !s.isAfter(now)) now else defaultEnd
-          s to e
+          s to if (e.isAfter(s)) e else s.plus(Duration.ofMinutes(1))
         } else {
           val firstEvent = eventTimes.min()
           val lastEvent = (eventTimes + expectedEnds).max()

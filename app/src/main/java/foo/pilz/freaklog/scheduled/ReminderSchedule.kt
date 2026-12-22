@@ -81,7 +81,7 @@ object ReminderSchedule {
         }
     return when {
       anchor == null -> null
-      reminder.intervalUnit.uppercase() == "DAYS" ->
+      reminder.intervalUnit.uppercase(Locale.ROOT) == "DAYS" ->
           nextCalendarDayFire(anchor, reminder.intervalValue.toLong(), fromMillis, mask, zone)
       else ->
           nextIntervalAfter(anchor, fromMillis, intervalMs)?.let {
@@ -228,7 +228,7 @@ object ReminderSchedule {
 
   fun intervalMillis(value: Int, unit: String): Long? {
     val v = value.toLong()
-    return when (unit.uppercase()) {
+    return when (unit.uppercase(Locale.ROOT)) {
       "MINUTES" -> v * 60_000L
       "HOURS" -> v * 60L * 60_000L
       "DAYS" -> v * 24L * 60L * 60_000L
@@ -245,7 +245,7 @@ object ReminderSchedule {
     val days = daysSummary(reminder.daysOfWeekMask)
     return when (reminder.scheduleType) {
       SCHEDULE_TYPE_INTERVAL -> {
-        val unit = reminder.intervalUnit.lowercase().trimEnd('s')
+        val unit = reminder.intervalUnit.lowercase(Locale.ROOT).trimEnd('s')
         val plural = if (reminder.intervalValue == 1) unit else "${unit}s"
         val base = "Every ${reminder.intervalValue} $plural"
         if (days == "Daily") base else "$base · $days"

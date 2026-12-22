@@ -149,8 +149,11 @@ class AnthropicMessagesClient(private val endpoint: AiEndpoint) : AiChatClient {
     private fun finishBlock(index: Int) {
       text.remove(index)?.let { blocks[index]?.put("text", it.toString()) }
       thinking.remove(index)?.let { blocks[index]?.put("thinking", it.toString()) }
-      toolInput.remove(index)?.let {
-        blocks[index]?.put("input", AiJson.parseArguments(it.toString()))
+      toolInput.remove(index)?.let { buf ->
+        val block = blocks[index]
+        if (block != null && (buf.isNotEmpty() || block.optJSONObject("input") == null)) {
+          block.put("input", AiJson.parseArguments(buf.toString()))
+        }
       }
     }
 
@@ -170,7 +173,12 @@ class AnthropicMessagesClient(private val endpoint: AiEndpoint) : AiChatClient {
           thinking.getOrPut(index) { StringBuilder(block.optString("thinking")) }.append(piece)
           return listOfNotNull(boundedThinkingEvent(piece))
         }
-        "signature_delta" -> block.put("signature", delta.optString("signature"))
+        "signature_delta" -> {
+          val piece = delta.optString("signature")
+          if (piece.isNotEmpty()) {
+            block.put("signature", block.optString("signature") + piece)
+          }
+        }
       }
       return emptyList()
     }
@@ -211,7 +219,31 @@ class AnthropicMessagesClient(private val endpoint: AiEndpoint) : AiChatClient {
         request.temperature?.let { put("temperature", it) }
         put("stream", true)
         put("system", request.system)
-        put("messages", JSONArray().apply { request.messages.forEach { put(toMessage(it)) } })
+        val messages = JSONArray()
+        var assistantIdx = 0
+        var lastToolCallIds: List<String> = emptyList()
+        request.messages.forEach { message ->
+          when (message) {
+            is AiMessage.User -> {
+              lastToolCallIds = emptyList()
+              messages.put(toMessage(message, 0, emptyList()))
+            }
+            is AiMessage.Assistant -> {
+              val currentIdx = assistantIdx++
+              val resolvedIds =
+                  message.toolCalls.mapIndexed { callIdx, call ->
+                    call.id?.takeIf { it.isNotBlank() } ?: "call_${currentIdx}_$callIdx"
+                  }
+              lastToolCallIds = resolvedIds
+              messages.put(toMessage(message, currentIdx, resolvedIds))
+            }
+            is AiMessage.ToolResults -> {
+              messages.put(toMessage(message, assistantIdx, lastToolCallIds))
+              lastToolCallIds = emptyList()
+            }
+          }
+        }
+        put("messages", messages)
         if (request.tools.isNotEmpty()) {
           put(
               "tools",
@@ -230,7 +262,11 @@ class AnthropicMessagesClient(private val endpoint: AiEndpoint) : AiChatClient {
         if (useFallbacks(request.model)) put("fallbacks", "default")
       }
 
-  private fun toMessage(message: AiMessage): JSONObject =
+  private fun toMessage(
+      message: AiMessage,
+      assistantIdx: Int,
+      toolCallIds: List<String>,
+  ): JSONObject =
       when (message) {
         is AiMessage.User ->
             JSONObject()
@@ -246,11 +282,15 @@ class AnthropicMessagesClient(private val endpoint: AiEndpoint) : AiChatClient {
                   ?: JSONArray().apply {
                     if (message.text.isNotBlank())
                         put(JSONObject().put("type", "text").put("text", message.text))
-                    message.toolCalls.forEach { call ->
+                    message.toolCalls.forEachIndexed { callIdx, call ->
+                      val callId =
+                          toolCallIds.getOrNull(callIdx)
+                              ?: call.id?.takeIf { it.isNotBlank() }
+                              ?: "call_${assistantIdx}_$callIdx"
                       put(
                           JSONObject()
                               .put("type", "tool_use")
-                              .put("id", call.id)
+                              .put("id", callId)
                               .put("name", call.name)
                               .put("input", AiJson.fromMap(call.args)),
                       )
@@ -265,11 +305,15 @@ class AnthropicMessagesClient(private val endpoint: AiEndpoint) : AiChatClient {
                 .put(
                     "content",
                     JSONArray().apply {
-                      message.results.forEach { result ->
+                      message.results.forEachIndexed { idx, result ->
+                        val callId =
+                            result.callId?.takeIf { it.isNotBlank() }
+                                ?: toolCallIds.getOrNull(idx)
+                                ?: "call_${(assistantIdx - 1).coerceAtLeast(0)}_$idx"
                         val block =
                             JSONObject()
                                 .put("type", "tool_result")
-                                .put("tool_use_id", result.callId)
+                                .put("tool_use_id", callId)
                                 .put("content", result.result.toString())
                         if (result.isError) block.put("is_error", true)
                         put(block)

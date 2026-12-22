@@ -37,6 +37,9 @@ constructor(
           )
 
   fun toggleEnabled(webhook: Webhook) {
+    if (!webhook.isEnabled && !foo.pilz.freaklog.data.webhook.isSecureWebhookUrl(webhook.url)) {
+      return
+    }
     viewModelScope.launch {
       webhookRepository.update(webhook.copy(isEnabled = !webhook.isEnabled))
     }

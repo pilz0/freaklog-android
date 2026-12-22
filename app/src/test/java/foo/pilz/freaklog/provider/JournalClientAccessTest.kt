@@ -82,4 +82,19 @@ class JournalClientAccessTest {
     access.enforce(null)
     assertTrue(access.clients().isEmpty())
   }
+
+  @Test
+  fun stalePendingEntryIsPrunedOnSetApprovedAndClients() {
+    assertThrows(SecurityException::class.java) { access.enforce(clientName) }
+    val pending = access.clients().single()
+    install("9999")
+
+    assertThrows(IllegalStateException::class.java) { access.setApproved(pending, true) }
+    assertTrue(access.clients().isEmpty())
+
+    // Re-add via enforce with new cert, then change again before calling clients().
+    assertThrows(SecurityException::class.java) { access.enforce(clientName) }
+    install("abcd")
+    assertTrue(access.clients().isEmpty())
+  }
 }

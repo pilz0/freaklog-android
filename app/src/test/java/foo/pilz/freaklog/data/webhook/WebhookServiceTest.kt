@@ -405,4 +405,41 @@ class WebhookServiceTest {
         )
     assertEquals("Alice: 118/74 mmHg", result)
   }
+
+  @Test
+  fun testIsSecureWebhookUrl_rejectsFragmentsAndInvalidPortsAndHandlesTurkishLocale() {
+    val previous = java.util.Locale.getDefault()
+    java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"))
+    try {
+      org.junit.Assert.assertTrue(isSecureWebhookUrl("HTTP://LOCALHOST:8080/hook"))
+      org.junit.Assert.assertFalse(isSecureWebhookUrl("https://discord.com/api/webhooks/1/a#frag"))
+      org.junit.Assert.assertFalse(isSecureWebhookUrl("https://discord.com/api/webhooks/1/a#"))
+      org.junit.Assert.assertFalse(isSecureWebhookUrl("https://discord.com:99999/hook"))
+      org.junit.Assert.assertFalse(isSecureWebhookUrl("https://discord.com:0/hook"))
+    } finally {
+      java.util.Locale.setDefault(previous)
+    }
+  }
+
+  @Test
+  fun testIsValidMessageId_rejectsUnsafeValues() {
+    org.junit.Assert.assertTrue(webhookService.isValidMessageId("1234567890"))
+    for (bad in listOf("", "   ", ".", "..", "a/b", "a\\b", "a?b", "a#b", "a\nb", "a\u0000b")) {
+      org.junit.Assert.assertFalse("expected invalid: $bad", webhookService.isValidMessageId(bad))
+    }
+  }
+
+  @Test
+  fun testMessageUrl_rejectsInvalidIdAndFragmentAndEncodesSpaceAsPercent20() {
+    org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+      webhookService.messageUrl("https://discord.com/api/webhooks/1/a", "../evil")
+    }
+    org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+      webhookService.messageUrl("https://discord.com/api/webhooks/1/a#frag", "123")
+    }
+    assertEquals(
+        "https://discord.com/api/webhooks/1/a/messages/msg%201?thread_id=9",
+        webhookService.messageUrl("https://discord.com/api/webhooks/1/a?thread_id=9", "msg 1"),
+    )
+  }
 }

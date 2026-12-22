@@ -207,7 +207,7 @@ private fun toReportIngestion(it: IngestionWithCompanionAndCustomUnit) =
         time = it.ingestion.time,
         substanceName = it.ingestion.substanceName,
         dose = if (it.ingestion.dose == null) "dose not recorded" else it.doseDescription,
-        route = it.ingestion.administrationRoute.displayText.lowercase(),
+        route = it.ingestion.administrationRoute.displayText.lowercase(Locale.ROOT),
     )
 
 private fun summarize(
@@ -246,7 +246,7 @@ private fun summarize(
       routes =
           uses
               .groupingBy {
-                it.ingestion.administrationRoute.displayText.lowercase(Locale.getDefault())
+                it.ingestion.administrationRoute.displayText.lowercase(Locale.ROOT)
               }
               .eachCount()
               .entries
@@ -382,8 +382,11 @@ fun ClinicianReport.toText(): String =
             appendLine()
             appendLine("Experiences:")
             experiences.forEach {
+              val title = it.title.ifBlank { "Untitled" }
               val rating = it.ratings.takeIf { r -> r.isNotEmpty() }?.joinToString(" ", " (", ")")
-              appendLine("- ${date(it.start)}: ${it.title}${rating.orEmpty()}")
+              appendLine("- ${date(it.start)}: $title${rating.orEmpty()}")
+              if (it.notes.isNotBlank()) appendLine("  ${it.notes}")
+              it.timedNotes.forEach { note -> appendLine("  ${time(note.time)}: ${note.note}") }
             }
           }
         }

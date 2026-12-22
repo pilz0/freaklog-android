@@ -68,6 +68,7 @@ class ExportBackupViewModelTest {
               auth = auth,
               customSubstanceRepository = customSubstanceRepository,
               notificationScheduler = notificationScheduler,
+              healthConnectIngestionSync = mockk(relaxed = true),
           )
           .also { viewModels += it }
 

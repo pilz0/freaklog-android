@@ -189,6 +189,15 @@ constructor(
           started = SharingStarted.WhileSubscribed(5000),
       )
 
+  private val localHeartRateSamples = MutableStateFlow<List<HeartRateSample>>(emptyList())
+  val heartRateSamplesFlow: StateFlow<List<HeartRateSample>> = localHeartRateSamples
+  private val localSleepSamples = MutableStateFlow<List<SleepSessionSample>>(emptyList())
+  val sleepSamplesFlow: StateFlow<List<SleepSessionSample>> = localSleepSamples
+  private val localVitalSeries = MutableStateFlow<List<VitalSeries>>(emptyList())
+  val vitalSeriesFlow: StateFlow<List<VitalSeries>> = localVitalSeries
+  private var vitalsJob: Job? = null
+  private var bloodPressureJob: Job? = null
+
   init {
     val expId: Int =
         state.get<Int>("experienceId")
@@ -205,6 +214,16 @@ constructor(
     viewModelScope.launch(Dispatchers.IO) {
       achievementDefsFlow.value =
           runCatching { loadAchievements(context) }.getOrElse { emptyList() }
+    }
+    viewModelScope.launch {
+      userPreferences.isVitalsEnabledFlow.collect { enabled ->
+        if (!enabled) {
+          vitalsJob?.cancel()
+          localHeartRateSamples.value = emptyList()
+          localSleepSamples.value = emptyList()
+          localVitalSeries.value = emptyList()
+        }
+      }
     }
   }
 
@@ -609,17 +628,9 @@ constructor(
     userPreferences.saveActiveNotificationExperienceId(null)
   }
 
-  private val localHeartRateSamples = MutableStateFlow<List<HeartRateSample>>(emptyList())
-  val heartRateSamplesFlow: StateFlow<List<HeartRateSample>> = localHeartRateSamples
-  private val localSleepSamples = MutableStateFlow<List<SleepSessionSample>>(emptyList())
-  val sleepSamplesFlow: StateFlow<List<SleepSessionSample>> = localSleepSamples
   val sleepStagesEnabledFlow =
       userPreferences.areSleepStagesEnabledFlow.stateInVm(viewModelScope, false)
   val isVitalsEnabledFlow = userPreferences.isVitalsEnabledFlow.stateInVm(viewModelScope, false)
-
-  private val localVitalSeries = MutableStateFlow<List<VitalSeries>>(emptyList())
-  val vitalSeriesFlow: StateFlow<List<VitalSeries>> = localVitalSeries
-  private var vitalsJob: Job? = null
 
   /**
    * Shows or hides heart rate, sleep and the extra vitals enabled in Settings. While the experience
@@ -640,9 +651,7 @@ constructor(
     }
     vitalsJob = viewModelScope.launch {
       try {
-        val grantedPermissions =
-            HealthConnectClient.getOrCreate(context).permissionController.getGrantedPermissions()
-        if (!pollActiveVitals(context, grantedPermissions)) {
+        if (!pollActiveVitals(context)) {
           requestPermission()
         }
       } catch (e: CancellationException) {
@@ -658,22 +667,23 @@ constructor(
     }
   }
 
-  private suspend fun pollActiveVitals(
-      context: Context,
-      grantedPermissions: Set<String>,
-  ): Boolean {
-    val isHeartRateGranted = grantedPermissions.containsAll(HeartRateHealthConnect.permissions)
-    val isSleepGranted = grantedPermissions.containsAll(SleepHealthConnect.permissions)
-    val extraKinds =
-        userPreferences.extraVitalsFlow.first().filterTo(mutableSetOf()) {
-          grantedPermissions.containsAll(it.permissions)
-        }
-    if (!isHeartRateGranted && !isSleepGranted && extraKinds.isEmpty()) {
-      return false
-    }
+  private suspend fun pollActiveVitals(context: Context): Boolean {
     var isFirstRead = true
     var keepPolling = true
     while (keepPolling) {
+      val grantedPermissions =
+          withContext(Dispatchers.IO) {
+            HealthConnectClient.getOrCreate(context).permissionController.getGrantedPermissions()
+          }
+      val isHeartRateGranted = HeartRateHealthConnect.readPermission in grantedPermissions
+      val isSleepGranted = SleepHealthConnect.readPermission in grantedPermissions
+      val extraKinds =
+          userPreferences.extraVitalsFlow.first().filterTo(mutableSetOf()) {
+            it.readPermission in grantedPermissions
+          }
+      if (!isHeartRateGranted && !isSleepGranted && extraKinds.isEmpty()) {
+        return !isFirstRead
+      }
       val model =
           (timelineDisplayOptionFlow.value as? TimelineDisplayOption.Shown)?.allTimelinesModel
       keepPolling =
@@ -700,6 +710,7 @@ constructor(
     return true
   }
 
+  @Suppress("TooGenericExceptionCaught")
   private suspend fun readVitalsSnapshot(
       context: Context,
       model: AllTimelinesModel,
@@ -714,12 +725,30 @@ constructor(
         withContext(Dispatchers.IO) {
           coroutineScope {
             val hrDeferred = async {
-              if (isHeartRateGranted) HeartRateHealthConnect.read(context, model.startTime, end)
-              else emptyList()
+              if (!isHeartRateGranted) {
+                emptyList()
+              } else {
+                try {
+                  HeartRateHealthConnect.read(context, model.startTime, end)
+                } catch (ce: CancellationException) {
+                  throw ce
+                } catch (_: Exception) {
+                  emptyList()
+                }
+              }
             }
             val sleepDeferred = async {
-              if (isSleepGranted) SleepHealthConnect.read(context, model.startTime, end)
-              else emptyList()
+              if (!isSleepGranted) {
+                emptyList()
+              } else {
+                try {
+                  SleepHealthConnect.read(context, model.startTime, end)
+                } catch (ce: CancellationException) {
+                  throw ce
+                } catch (_: Exception) {
+                  emptyList()
+                }
+              }
             }
             val vitalsDeferred = async {
               VitalsHealthConnect.read(
@@ -761,6 +790,7 @@ constructor(
                   time = it.time,
                   systolic = it.systolic.toDouble(),
                   diastolic = it.diastolic.toDouble(),
+                  isEditable = false,
               )
             }
             (fromHealthConnect + legacyReadings).sortedBy { it.time }
@@ -778,24 +808,38 @@ constructor(
     viewModelScope.launch { userPreferences.saveBloodPressureDisplay(value) }
   }
 
+  private fun bloodPressureWindow(): Pair<Instant, Instant>? {
+    val shown = (timelineDisplayOptionFlow.value as? TimelineDisplayOption.Shown)?.allTimelinesModel
+    if (shown != null) {
+      return shown.startTime to shown.startTime.plusSeconds(shown.widthInSeconds.toLong())
+    }
+    val times =
+        ingestionsWithCompanionsFlow.value.flatMap {
+          listOfNotNull(it.ingestion.time, it.ingestion.endTime)
+        }
+    val first = times.minOrNull() ?: experienceFlow.value?.sortDate ?: return null
+    val last = times.maxOrNull() ?: first
+    val start = first.minusSeconds(30 * 60L)
+    val end = maxOf(last.plusSeconds(6 * 3600L), start.plusSeconds(60L))
+    return start to end
+  }
+
   @Suppress("TooGenericExceptionCaught")
   fun loadBloodPressure(context: Context, requestPermission: () -> Unit = {}) {
-    viewModelScope.launch {
-      val model =
-          (timelineDisplayOptionFlow.value as? TimelineDisplayOption.Shown)?.allTimelinesModel
-              ?: return@launch
+    bloodPressureJob?.cancel()
+    bloodPressureJob = viewModelScope.launch {
+      val (start, end) = bloodPressureWindow() ?: return@launch
       try {
         val granted =
-            kotlinx.coroutines.withContext(Dispatchers.IO) {
+            withContext(Dispatchers.IO) {
               BloodPressureHealthConnect.isPermissionGranted(context)
             }
         if (!granted) {
           requestPermission()
           return@launch
         }
-        val end = model.startTime.plusSeconds(model.widthInSeconds.toLong())
         healthConnectBloodPressureReadings.value =
-            BloodPressureHealthConnect.read(context, model.startTime, end)
+            BloodPressureHealthConnect.read(context, start, end)
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -810,6 +854,8 @@ constructor(
   }
 
   fun clearBloodPressure() {
+    bloodPressureJob?.cancel()
+    bloodPressureJob = null
     healthConnectBloodPressureReadings.value = emptyList()
   }
 

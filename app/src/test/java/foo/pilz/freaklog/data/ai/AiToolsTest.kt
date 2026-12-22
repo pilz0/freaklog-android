@@ -470,4 +470,33 @@ class AiToolsTest {
     assertThat(filteredDisabled.getJSONArray("limits").getJSONObject(0).getString("substance"))
         .isEqualTo("Nicotine")
   }
+
+  @Test
+  fun recentIngestionsIncludesConsumerAndUsageStatsExcludesOtherConsumers() = runTest {
+    val now = Instant.now()
+    coEvery { experienceDao.getIngestionsSince(any<Instant>(), any<Int>()) } returns
+        listOf(
+            EntityBuilders.ingestion(
+                id = 1,
+                substanceName = "Caffeine",
+                time = now,
+                consumerName = null,
+            ),
+            EntityBuilders.ingestion(
+                id = 2,
+                substanceName = "MDMA",
+                time = now,
+                consumerName = "Alex",
+            ),
+        )
+    val recent = aiTools.execute("get_recent_ingestions", mapOf("days_back" to 7))
+    val arr = recent.getJSONArray("ingestions")
+    assertThat(arr.length()).isEqualTo(2)
+    assertThat(arr.getJSONObject(1).getString("consumer")).isEqualTo("Alex")
+
+    val stats = aiTools.execute("get_substance_usage_stats", mapOf("days_back" to 30))
+    val statsArr = stats.getJSONArray("substances")
+    assertThat(statsArr.length()).isEqualTo(1)
+    assertThat(statsArr.getJSONObject(0).getString("substance")).isEqualTo("Caffeine")
+  }
 }

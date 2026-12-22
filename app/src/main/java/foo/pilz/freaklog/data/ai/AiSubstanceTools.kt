@@ -302,6 +302,7 @@ constructor(
         experienceDao.getIngestionsSince(now.minusSeconds(hours * SECONDS_PER_HOUR), 200)
     val result = JSONArray()
     ingestions
+        .filter { it.consumerName.isNullOrBlank() }
         .sortedBy { it.time }
         .forEach { ing ->
           val roa =

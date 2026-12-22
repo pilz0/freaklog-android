@@ -162,4 +162,62 @@ class RenderTest {
       java.util.TimeZone.setDefault(tz)
     }
   }
+
+  @Test
+  fun configDefaultsApplyWhenDisplayFlagsUnsetAndTimeIsoWorks() {
+    val tz = java.util.TimeZone.getDefault()
+    java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"))
+    try {
+      val rows =
+          listOf(
+              mapOf(
+                  "substance" to "LSD",
+                  "dose" to 100.0,
+                  "unit" to "ug",
+                  "time" to 1_700_000_000_000L,
+              )
+          )
+      val cfg = FreakQueryConfig(renderDose = false, renderUnit = false, renderTimeFormat = "iso")
+      assertEquals("2023-11-14T22:13:20 LSD", FreakQuery.query("timeline", rows, cfg))
+      assertEquals(
+          "2023-11-14 LSD",
+          FreakQuery.query("timeline | time=date", rows, FreakQueryConfig(renderDose = false)),
+      )
+    } finally {
+      java.util.TimeZone.setDefault(tz)
+    }
+  }
+
+  @Test
+  fun unitsCleanNonAsciiAndAliasesRowGetPreservesPriority() {
+    assertEquals("µg", Units.cleanUnit("μg"))
+    assertEquals("µg", Units.cleanUnit("µg"))
+    assertEquals("café", Units.cleanUnit("CAFÉ"))
+    assertEquals("mg", Units.cleanUnit("MG"))
+    val cfg =
+        FreakQueryConfig(
+            fieldNames = mapOf("substance" to listOf("substance", "drug")),
+        )
+    // Normalized match on higher-priority key "substance" beats exact match on "drug".
+    val row = mapOf("Substance" to "LSD", "drug" to "Caffeine")
+    assertEquals("LSD", Aliases.rowGet(cfg, row, "substance"))
+    assertEquals(
+        "LSD",
+        Aliases.rowGet(cfg, mapOf("substance" to "LSD", "drug" to "Caffeine"), "substance"),
+    )
+  }
+
+  @Test
+  fun rowTimeRejectsNonIntegerNumbersAndJsonLoaderTracksSingleQuotes() {
+    val cfg = FreakQueryConfig()
+    assertEquals(1700000000000L, rowTime(mapOf("time" to 1700000000000L), cfg))
+    assertEquals(0L, rowTime(mapOf("time" to 123.45), cfg))
+    val deep = "[".repeat(80) + "]".repeat(80)
+    assertEquals(emptyList<Map<String, Any?>>(), FreakQueryLoader.loadLogs(deep))
+    org.junit.Assert.assertFalse(FreakQueryLoader.exceedsMaxJsonDepth("['" + "[".repeat(80) + "']"))
+    org.junit.Assert.assertFalse(
+        FreakQueryLoader.exceedsMaxJsonDepth("""[{"s":"St. John's wort"}]""")
+    )
+    org.junit.Assert.assertTrue(FreakQueryLoader.exceedsMaxJsonDepth(deep))
+  }
 }

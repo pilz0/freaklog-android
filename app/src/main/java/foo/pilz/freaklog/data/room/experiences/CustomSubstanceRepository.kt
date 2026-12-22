@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flowOn
 
+internal const val SQLITE_IN_CHUNK_SIZE = 900
+
 @Singleton
 class CustomSubstanceRepository @Inject constructor(private val dao: ExperienceDao) {
 
@@ -29,10 +31,21 @@ class CustomSubstanceRepository @Inject constructor(private val dao: ExperienceD
       dao.getCustomSubstanceWithEverythingByName(name)
 
   suspend fun getWithEverythingByNames(names: List<String>): List<CustomSubstanceWithEverything> =
-      if (names.isEmpty()) emptyList() else dao.getCustomSubstancesWithEverythingByNames(names)
+      names
+          .distinct()
+          .takeIf { it.isNotEmpty() }
+          ?.chunked(SQLITE_IN_CHUNK_SIZE)
+          ?.flatMap { dao.getCustomSubstancesWithEverythingByNames(it) }
+          .orEmpty()
 
   suspend fun getExistingNames(names: List<String>): Set<String> =
-      if (names.isEmpty()) emptySet() else dao.getExistingCustomSubstanceNames(names).toSet()
+      names
+          .distinct()
+          .takeIf { it.isNotEmpty() }
+          ?.chunked(SQLITE_IN_CHUNK_SIZE)
+          ?.flatMap { dao.getExistingCustomSubstanceNames(it) }
+          ?.toSet()
+          .orEmpty()
 
   suspend fun update(substance: CustomSubstance) = dao.update(substance)
 

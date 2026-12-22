@@ -25,22 +25,31 @@ constructor(
   private val _currentIcon = MutableStateFlow(readCurrentIcon())
   val currentIcon: StateFlow<AppIcon> = _currentIcon.asStateFlow()
 
+  private fun isAliasEnabled(pm: PackageManager, pkg: String, icon: AppIcon): Boolean {
+    val state = pm.getComponentEnabledSetting(ComponentName(pkg, icon.aliasClassName))
+    return state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
+        (icon.enabledByDefault && state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+  }
+
   fun readCurrentIcon(): AppIcon {
     val pm = appContext.packageManager
     val pkg = appContext.packageName
     return AppIcon.entries.firstOrNull { icon ->
       pm.getComponentEnabledSetting(ComponentName(pkg, icon.aliasClassName)) ==
           PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-    } ?: AppIcon.DEFAULT
+    } ?: AppIcon.entries.firstOrNull { icon -> isAliasEnabled(pm, pkg, icon) } ?: AppIcon.DEFAULT
   }
 
   fun selectIcon(target: AppIcon): Boolean {
-    if (readCurrentIcon() == target) {
+    val pm = appContext.packageManager
+    val pkg = appContext.packageName
+    val alreadySoleEnabled =
+        isAliasEnabled(pm, pkg, target) &&
+            AppIcon.entries.all { it == target || !isAliasEnabled(pm, pkg, it) }
+    if (alreadySoleEnabled) {
       _currentIcon.value = target
       return false
     }
-    val pm = appContext.packageManager
-    val pkg = appContext.packageName
     pm.setComponentEnabledSetting(
         ComponentName(pkg, target.aliasClassName),
         PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
@@ -48,14 +57,9 @@ constructor(
     )
     for (other in AppIcon.entries) {
       if (other == target) continue
-      val component = ComponentName(pkg, other.aliasClassName)
-      val state = pm.getComponentEnabledSetting(component)
-      val isEnabled =
-          state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
-              (other.enabledByDefault && state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
-      if (isEnabled) {
+      if (isAliasEnabled(pm, pkg, other)) {
         pm.setComponentEnabledSetting(
-            component,
+            ComponentName(pkg, other.aliasClassName),
             PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
             PackageManager.DONT_KILL_APP,
         )

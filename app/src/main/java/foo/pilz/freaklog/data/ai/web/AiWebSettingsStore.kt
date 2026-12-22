@@ -59,8 +59,12 @@ constructor(
 
   suspend fun searxngUrl(): String = searxngUrlFlow.first()
 
-  suspend fun braveApiKey(): String =
-      dataStore.data.first()[AI_WEB_BRAVE_API_KEY]?.let { cipher.decrypt(it) }.orEmpty()
+  suspend fun braveApiKey(): String {
+    val sealed = dataStore.data.first()[AI_WEB_BRAVE_API_KEY] ?: return ""
+    return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+      cipher.decrypt(sealed).orEmpty()
+    }
+  }
 
   suspend fun setEnabled(value: Boolean) {
     dataStore.edit { it[AI_WEB_ENABLED] = value }

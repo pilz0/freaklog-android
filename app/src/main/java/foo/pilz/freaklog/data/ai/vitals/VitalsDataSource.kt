@@ -157,11 +157,11 @@ constructor(
 
     suspend fun <T> read(
         type: String,
-        permissions: Set<String>,
+        readPermission: String,
         block: suspend () -> List<T>,
     ): List<T> {
       if (type !in targetTypes) return emptyList()
-      return if (grantedPermissions.containsAll(permissions)) {
+      return if (readPermission in grantedPermissions) {
         grantedTypes += type
         safeRead(block)
       } else {
@@ -200,19 +200,19 @@ constructor(
 
     val reader = PermissionReader(targetTypes, grantedPermissions)
     val heartRate =
-        reader.read(VitalsTypes.HEART_RATE, HeartRateHealthConnect.permissions) {
-          HeartRateHealthConnect.read(context, start, end)
+        reader.read(VitalsTypes.HEART_RATE, HeartRateHealthConnect.readPermission) {
+          HeartRateHealthConnect.read(context, start, end, downsample = false)
         }
     val bloodPressure =
-        reader.read(VitalsTypes.BLOOD_PRESSURE, BloodPressureHealthConnect.permissions) {
+        reader.read(VitalsTypes.BLOOD_PRESSURE, BloodPressureHealthConnect.readPermission) {
           BloodPressureHealthConnect.read(context, start, end)
         }
     val bloodGlucose =
-        reader.read(VitalsTypes.BLOOD_GLUCOSE, BloodGlucoseHealthConnect.permissions) {
+        reader.read(VitalsTypes.BLOOD_GLUCOSE, BloodGlucoseHealthConnect.readPermission) {
           BloodGlucoseHealthConnect.read(context, start, end)
         }
     val sleep =
-        reader.read(VitalsTypes.SLEEP, SleepHealthConnect.permissions) {
+        reader.read(VitalsTypes.SLEEP, SleepHealthConnect.readPermission) {
           SleepHealthConnect.read(context, start, end)
         }
 
@@ -220,7 +220,7 @@ constructor(
     VitalKind.entries.forEach { kind ->
       val key = VitalsTypes.keyFor(kind)
       if (key in targetTypes && kind.isSupported(context)) {
-        if (grantedPermissions.containsAll(kind.permissions)) {
+        if (kind.readPermission in grantedPermissions) {
           reader.grantedTypes += key
           extraKinds += kind
         } else {
@@ -230,7 +230,18 @@ constructor(
     }
     val extraVitals =
         if (extraKinds.isEmpty()) emptyList()
-        else reader.safeRead { VitalsHealthConnect.read(context, extraKinds, start, end) }
+        else {
+          reader.safeRead {
+            VitalsHealthConnect.read(
+                context = context,
+                kinds = extraKinds,
+                start = start,
+                end = end,
+                grantedPermissions = grantedPermissions,
+                downsample = false,
+            )
+          }
+        }
 
     return VitalsSnapshot(
         healthConnectAvailable = true,

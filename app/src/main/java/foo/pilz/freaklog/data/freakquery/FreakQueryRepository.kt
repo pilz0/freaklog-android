@@ -28,7 +28,9 @@ constructor(private val experienceRepository: ExperienceRepository) {
   }
 
   suspend fun render(template: String, config: FreakQueryConfig = FreakQueryConfig()): String {
-    if (!template.contains("{{")) return template
+    if (!template.contains("{{")) {
+      return config.maxOutputLength?.let(template::take) ?: template
+    }
     val logs = getLogs()
     return withContext(Dispatchers.Default) { FreakQuery.render(template, logs, config) }
   }

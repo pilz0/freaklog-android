@@ -125,9 +125,9 @@ private fun render(report: ClinicianReport, totalPages: Int?, write: (PdfDocumen
         pages.log()
       }
       ReportStyle.THERAPY -> {
+        pages.experiences()
         pages.summary()
         pages.pattern()
-        pages.experiences()
         pages.calendar()
       }
     }
@@ -220,11 +220,20 @@ private class PageWriter(
     y = MARGIN
     if (pageNumber > 1) {
       // Pages get separated in a paper file; each one says whose report it is.
+      val rightWidth = smallPaint.measureText(report.periodRange)
       val left = listOf(REPORT_TITLE, report.patientName).filter { it.isNotEmpty() }
-      canvas.drawText(left.joinToString(" · "), MARGIN, y, smallPaint)
+      val leftText =
+          TextUtils.ellipsize(
+                  left.joinToString(" · "),
+                  smallPaint,
+                  (CONTENT_WIDTH - rightWidth - 12f).coerceAtLeast(0f),
+                  TextUtils.TruncateAt.END,
+              )
+              .toString()
+      canvas.drawText(leftText, MARGIN, y, smallPaint)
       canvas.drawText(
           report.periodRange,
-          PAGE_WIDTH - MARGIN - smallPaint.measureText(report.periodRange),
+          PAGE_WIDTH - MARGIN - rightWidth,
           y,
           smallPaint,
       )
@@ -305,10 +314,33 @@ private class PageWriter(
   }
 
   /** A table row; cells wrap within their column. */
-  fun row(cells: List<String>, widths: List<Float>, paint: TextPaint, fill: Int? = null) {
-    val layouts = cells.mapIndexed { i, cell -> layout(cell, paint, widths[i] - 2 * CELL_PADDING) }
-    val height = layouts.maxOf { it.height }.toFloat() + 2 * CELL_PADDING
+  fun row(
+      cells: List<String>,
+      widths: List<Float>,
+      paint: TextPaint,
+      fill: Int? = null,
+      repeatFirstCellOnPageBreak: String? = null,
+  ) {
+    var effectiveCells = cells
+    var layouts = effectiveCells.mapIndexed { i, cell ->
+      layout(cell, paint, widths[i] - 2 * CELL_PADDING)
+    }
+    var height = layouts.maxOf { it.height }.toFloat() + 2 * CELL_PADDING
+    val pageBefore = pageNumber
     ensure(height)
+    if (
+        pageNumber != pageBefore &&
+            repeatFirstCellOnPageBreak != null &&
+            effectiveCells.isNotEmpty() &&
+            effectiveCells[0].isEmpty()
+    ) {
+      effectiveCells = listOf(repeatFirstCellOnPageBreak) + effectiveCells.drop(1)
+      layouts = effectiveCells.mapIndexed { i, cell ->
+        layout(cell, paint, widths[i] - 2 * CELL_PADDING)
+      }
+      height = layouts.maxOf { it.height }.toFloat() + 2 * CELL_PADDING
+      ensure(height)
+    }
     fill?.let { canvas.drawRect(MARGIN, y, MARGIN + CONTENT_WIDTH, y + height, solid(it)) }
     var x = MARGIN
     layouts.forEachIndexed { i, layout ->
@@ -471,18 +503,25 @@ private class PageWriter(
     val step = (months / 12 + 1).toInt()
     var index = 0
     val formatter = DateTimeFormatter.ofPattern("MMM yy", Locale.getDefault())
+    var lastLabelRight = Float.NEGATIVE_INFINITY
     while (month.atDay(1) <= report.to) {
       if (index % step == 0) {
         val offset =
             ChronoUnit.DAYS.between(report.from, month.atDay(1)).toFloat() / report.periodDays
         val x = MARGIN + labelWidth + offset * gridWidth
+        val label = month.atDay(1).format(formatter)
+        val labelX = x + 1.5f
+        val labelRight = labelX + smallPaint.measureText(label)
         canvas.drawLine(x, y - 2f, x, y + 2f, linePaint)
-        canvas.drawText(
-            month.atDay(1).format(formatter),
-            x + 1.5f,
-            y + smallPaint.textSize + 1f,
-            smallPaint,
-        )
+        if (labelX >= lastLabelRight + 2f && labelRight <= MARGIN + CONTENT_WIDTH) {
+          canvas.drawText(
+              label,
+              labelX,
+              y + smallPaint.textSize + 1f,
+              smallPaint,
+          )
+          lastLabelRight = labelRight
+        }
       }
       index++
       month = month.plusMonths(1)
@@ -495,11 +534,13 @@ private class PageWriter(
     if (report.days.isEmpty()) return
     val last = YearMonth.from(report.to)
     val first = maxOf(YearMonth.from(report.from), last.minusMonths(MAX_CALENDAR_MONTHS - 1L))
-    heading("Calendar", keepWith = boldPaint.textSize * 3 + 5 * CELL_HEIGHT)
+    val firstDayOfWeek = WeekFields.of(Locale.getDefault()).firstDayOfWeek
+    val firstOffset = (first.atDay(1).dayOfWeek.value - firstDayOfWeek.value + 7) % 7
+    val firstWeeks = (firstOffset + first.lengthOfMonth() + 6) / 7
+    heading("Calendar", keepWith = boldPaint.textSize * 4 + firstWeeks * CELL_HEIGHT)
     if (first != YearMonth.from(report.from)) {
       text("Shows the last $MAX_CALENDAR_MONTHS months of the period.", smallPaint)
     }
-    val firstDayOfWeek = WeekFields.of(Locale.getDefault()).firstDayOfWeek
     val cellWidth = CONTENT_WIDTH / 7
     var month = first
     while (month <= last) {
@@ -571,10 +612,11 @@ private class PageWriter(
           .groupBy { it.time.atZone(report.zone).toLocalDate() }
           .entries
           .forEachIndexed { dayIndex, (day, entries) ->
+            val dayLabel = day.format(reportDayFormat)
             entries.forEachIndexed { i, entry ->
               row(
                   listOf(
-                      if (i == 0) day.format(reportDayFormat) else "",
+                      if (i == 0) dayLabel else "",
                       report.time(entry.time),
                       entry.substanceName,
                       entry.dose,
@@ -583,6 +625,7 @@ private class PageWriter(
                   widths,
                   bodyPaint,
                   fill = if (dayIndex % 2 == 1) FILL_LIGHT else null,
+                  repeatFirstCellOnPageBreak = dayLabel,
               )
             }
           }

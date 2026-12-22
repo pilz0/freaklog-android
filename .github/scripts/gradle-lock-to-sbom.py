@@ -53,6 +53,17 @@ def _select_primary_hash(artifacts: dict[str, Any]) -> str | None:
     return None
 
 
+def _has_binary_artifact(artifacts: Any) -> bool:
+    if not isinstance(artifacts, dict):
+        return False
+    return any(
+        isinstance(name, str)
+        and name.endswith((".jar", ".aar"))
+        and not name.endswith(("-sources.jar", "-javadoc.jar"))
+        for name in artifacts.keys()
+    )
+
+
 def lock_data_to_sbom(lock_data: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(lock_data, dict):
         raise ValueError("Expected top-level JSON object in gradle.lock")
@@ -62,6 +73,11 @@ def lock_data_to_sbom(lock_data: dict[str, Any]) -> dict[str, Any]:
         parts = coord.rsplit(":", 2)
         if len(parts) != 3 or any(not part for part in parts):
             raise ValueError(f"Invalid Maven coordinate in gradle.lock: {coord!r}")
+        artifacts = lock_data.get(coord, {})
+        # gradle2nix records .pom/.module-only metadata for superseded versions consulted
+        # during Gradle conflict resolution; they are never packaged or loaded as code.
+        if not _has_binary_artifact(artifacts):
+            continue
         group, name, version = parts
         purl = (
             "pkg:maven/"
@@ -77,7 +93,7 @@ def lock_data_to_sbom(lock_data: dict[str, Any]) -> dict[str, Any]:
             "purl": purl,
             "bom-ref": purl,
         }
-        sha256_hex = _select_primary_hash(lock_data.get(coord, {}))
+        sha256_hex = _select_primary_hash(artifacts)
         if sha256_hex is not None:
             component["hashes"] = [{"alg": "SHA-256", "content": sha256_hex}]
         components.append(component)
@@ -127,10 +143,23 @@ class _SbomSelfTest(unittest.TestCase):
             [{"alg": "SHA-256", "content": digest.hex()}],
         )
 
+    def test_skips_metadata_only_coordinates(self) -> None:
+        sample = {
+            "com.example:pom-only:1.0.0": {"pom-only-1.0.0.pom": {}},
+            "com.example:module-only:1.0.0": {"module-only-1.0.0.module": {}},
+            "com.example:sources-only:1.0.0": {"sources-only-1.0.0-sources.jar": {}},
+            "com.example:binary:1.0.0": {"binary-1.0.0.jar": {}},
+        }
+        sbom = lock_data_to_sbom(sample)
+        self.assertEqual(
+            [c["purl"] for c in sbom["components"]],
+            ["pkg:maven/com.example/binary@1.0.0"],
+        )
+
     def test_round_trip_from_temp_file_and_rejects_bad_coord(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "gradle.lock"
-            path.write_text('{"foo.bar:baz:1.0": {}}', encoding="utf-8")
+            path.write_text('{"foo.bar:baz:1.0": {"baz-1.0.jar": {}}}', encoding="utf-8")
             sbom = lockfile_to_sbom(path)
             self.assertEqual(len(sbom["components"]), 1)
             self.assertEqual(sbom["components"][0]["purl"], "pkg:maven/foo.bar/baz@1.0")

@@ -74,13 +74,24 @@ class JournalClientAccess(private val context: Context) {
   }
 
   fun clients(): List<Client> {
-    val approved = prefs.getStringSet("approved", emptySet()).orEmpty()
-    return (approved + prefs.getStringSet("pending", emptySet()).orEmpty())
-        .mapNotNull { key ->
-          val parts = key.split('|', limit = 2)
-          if (parts.size != 2) null else Client(parts[0], parts[1], key in approved)
-        }
-        .sortedBy { it.packageName }
+    synchronized(JournalClientAccess::class.java) {
+      val approved = prefs.getStringSet("approved", emptySet()).orEmpty()
+      val rawPending = prefs.getStringSet("pending", emptySet()).orEmpty()
+      val validPending =
+          rawPending.filterTo(mutableSetOf()) { key ->
+            val parts = key.split('|', limit = 2)
+            parts.size == 2 && (key in approved || certificate(parts[0]) == parts[1])
+          }
+      if (validPending.size != rawPending.size) {
+        prefs.edit(commit = true) { putStringSet("pending", validPending) }
+      }
+      return (approved + validPending)
+          .mapNotNull { key ->
+            val parts = key.split('|', limit = 2)
+            if (parts.size != 2) null else Client(parts[0], parts[1], key in approved)
+          }
+          .sortedBy { it.packageName }
+    }
   }
 
   fun setApproved(client: Client, approved: Boolean) {
@@ -88,8 +99,9 @@ class JournalClientAccess(private val context: Context) {
       val grants = prefs.getStringSet("approved", emptySet()).orEmpty() - client.key
       val pending = prefs.getStringSet("pending", emptySet()).orEmpty() - client.key
       // A signing change requires a new, independently reviewed grant.
-      check(!approved || certificate(client.packageName) == client.certificate) {
-        "Client identity changed"
+      if (approved && certificate(client.packageName) != client.certificate) {
+        prefs.edit(commit = true) { putStringSet("pending", pending) }
+        error("Client identity changed")
       }
       prefs.edit(commit = true) {
         putStringSet("approved", if (approved) grants + client.key else grants)

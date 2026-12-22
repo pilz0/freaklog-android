@@ -1405,4 +1405,27 @@ class WebhookServiceHttpTest {
     coVerify(exactly = 0) { repo.render(any(), any()) }
     coVerify(exactly = 1) { repo.renderTags(listOf("{{count}}", "{{last|substance}}"), any()) }
   }
+
+  @Test
+  fun sendWebhook_ignoresInvalidMessageIdFromResponse() = runBlocking {
+    enqueue(200, """{"id":"../evil"}""")
+
+    val result =
+        service.sendWebhook(
+            url = baseUrl,
+            user = "Alice",
+            substance = "Caffeine",
+            dose = 100.0,
+            units = "mg",
+            isEstimate = false,
+            route = "oral",
+            site = null,
+            note = null,
+            template = "{user}",
+            isHyperlinked = false,
+        )
+
+    assertTrue(result.success)
+    assertNull(result.messageId)
+  }
 }

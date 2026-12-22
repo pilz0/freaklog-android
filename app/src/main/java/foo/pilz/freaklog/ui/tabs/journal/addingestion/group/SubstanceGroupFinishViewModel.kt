@@ -418,21 +418,25 @@ constructor(
       endTime: Instant?,
       multiplier: Double,
   ): Pair<Int, Ingestion> {
-    val newId = (experienceRepo.getMaxExperienceIdFlow().firstOrNull() ?: 0) + 1
     val newExperience =
         Experience(
-            id = newId,
+            id = 0,
             title = enteredTitle.trim(),
             text = "",
             creationDate = Instant.now(),
             sortDate = startTime,
             location = null,
         )
-    val ingestion = buildIngestion(firstItem, newId, startTime, endTime, multiplier)
+    val ingestion = buildIngestion(firstItem, 0, startTime, endTime, multiplier)
     val companion = companionFor(firstItem.substanceName)
-    val insertedId =
-        experienceRepo.insertIngestionExperienceAndCompanion(ingestion, newExperience, companion)
-    return newId to ingestion.copy(id = insertedId.toInt())
+    val created =
+        experienceRepo.insertNewExperienceWithIngestionAndCompanion(
+            ingestion = ingestion,
+            experience = newExperience,
+            substanceCompanion = companion,
+        )
+    return created.experienceId to
+        ingestion.copy(id = created.ingestionId.toInt(), experienceId = created.experienceId)
   }
 
   private suspend fun insertIngestion(

@@ -38,4 +38,15 @@ class JournalProviderTest {
     }
     assertTrue(checkedLock)
   }
+
+  @Test
+  fun `parsePositiveIntId accepts positive int and rejects invalid ids`() {
+    val validUri =
+        io.mockk.mockk<android.net.Uri> { io.mockk.every { lastPathSegment } returns "42" }
+    assertEquals(42, parsePositiveIntId(validUri))
+    for (bad in listOf(null, "", "0", "-5", "abc", "2147483648")) {
+      val uri = io.mockk.mockk<android.net.Uri> { io.mockk.every { lastPathSegment } returns bad }
+      assertThrows(IllegalArgumentException::class.java) { parsePositiveIntId(uri) }
+    }
+  }
 }

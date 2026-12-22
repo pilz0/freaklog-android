@@ -76,4 +76,61 @@ class SleepTest {
         SleepHealthConnect.buildGraphShapes(listOf(SleepSessionSample(stages)), start, 20_000f)
     assertEquals(20_000, shapes.size)
   }
+
+  @Test
+  fun `sleepStateAt handles nested overlapping intervals`() {
+    val base = Instant.parse("2026-01-01T22:00:00Z")
+    val samples =
+        listOf(
+            SleepStageSample(base, base.plusSeconds(8 * 3600L), SleepStageType.Sleeping),
+            SleepStageSample(
+                base.plusSeconds(1800),
+                base.plusSeconds(3600),
+                SleepStageType.SleepingREM,
+            ),
+            SleepStageSample(
+                base.plusSeconds(3600),
+                base.plusSeconds(5400),
+                SleepStageType.SleepingLight,
+            ),
+            SleepStageSample(
+                base.plusSeconds(5400),
+                base.plusSeconds(7200),
+                SleepStageType.SleepingDeep,
+            ),
+        )
+    val match = SleepHealthConnect.sleepStateAt(samples, base.plusSeconds(5 * 3600L))
+    assertEquals(SleepStageType.Sleeping, match?.stage)
+  }
+
+  @Test
+  fun `flattenSleepSessions sorts stages from overlapping sessions`() {
+    val base = Instant.parse("2026-01-01T22:00:00Z")
+    val s1 =
+        SleepSessionSample(
+            listOf(
+                SleepStageSample(base, base.plusSeconds(3600), SleepStageType.SleepingLight),
+                SleepStageSample(
+                    base.plusSeconds(7200),
+                    base.plusSeconds(10_800),
+                    SleepStageType.SleepingDeep,
+                ),
+            )
+        )
+    val s2 =
+        SleepSessionSample(
+            listOf(
+                SleepStageSample(
+                    base.plusSeconds(1800),
+                    base.plusSeconds(5400),
+                    SleepStageType.SleepingREM,
+                )
+            )
+        )
+    val flattened = SleepHealthConnect.flattenSleepSessions(listOf(s1, s2))
+    assertEquals(
+        listOf(base, base.plusSeconds(1800), base.plusSeconds(7200)),
+        flattened.map { it.start },
+    )
+  }
 }

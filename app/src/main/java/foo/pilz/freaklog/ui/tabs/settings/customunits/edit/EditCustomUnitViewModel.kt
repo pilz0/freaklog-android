@@ -26,15 +26,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
+import foo.pilz.freaklog.data.health.HealthConnectIngestionSync
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.data.room.experiences.entities.CustomUnit
 import foo.pilz.freaklog.data.substances.AdministrationRoute
 import foo.pilz.freaklog.data.substances.classes.roa.DoseClass
 import foo.pilz.freaklog.data.substances.classes.roa.RoaDose
 import foo.pilz.freaklog.data.substances.repositories.SubstanceRepository
+import foo.pilz.freaklog.di.ApplicationScope
 import foo.pilz.freaklog.ui.main.navigation.graphs.EditCustomUnitRoute
 import foo.pilz.freaklog.ui.tabs.search.substance.roa.toPreservedString
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -46,6 +49,8 @@ constructor(
     private val experienceRepo: ExperienceRepository,
     substanceRepository: SubstanceRepository,
     state: SavedStateHandle,
+    private val healthConnectIngestionSync: HealthConnectIngestionSync,
+    @ApplicationScope private val externalScope: CoroutineScope,
 ) : ViewModel() {
 
   private var customUnit: CustomUnit? = null
@@ -126,7 +131,7 @@ constructor(
     isBusy = true
     viewModelScope.launch {
       try {
-        customUnit?.let {
+        val updated = customUnit?.also {
           it.dose = dose
           it.name = name
           it.isEstimate = isEstimate
@@ -138,6 +143,13 @@ constructor(
           it.unit = unit
           it.note = note
           experienceRepo.update(it)
+        }
+        if (updated != null) {
+          val affected =
+              experienceRepo.getCustomUnitWithIngestions(updated.id)?.ingestions.orEmpty()
+          if (affected.isNotEmpty()) {
+            externalScope.launch { healthConnectIngestionSync.syncIngestions(affected) }
+          }
         }
         withContext(Dispatchers.Main) { dismiss() }
       } finally {
@@ -151,7 +163,15 @@ constructor(
     isBusy = true
     viewModelScope.launch {
       try {
-        customUnit?.let { experienceRepo.delete(customUnit = it) }
+        customUnit?.let { unitToDelete ->
+          val affected =
+              experienceRepo.getCustomUnitWithIngestions(unitToDelete.id)?.ingestions.orEmpty()
+          experienceRepo.delete(customUnit = unitToDelete)
+          if (affected.isNotEmpty()) {
+            val detached = affected.map { it.copy(customUnitId = null) }
+            externalScope.launch { healthConnectIngestionSync.syncIngestions(detached) }
+          }
+        }
         withContext(Dispatchers.Main) { dismiss() }
       } finally {
         isBusy = false

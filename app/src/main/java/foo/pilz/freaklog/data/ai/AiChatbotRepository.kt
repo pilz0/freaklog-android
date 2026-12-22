@@ -26,6 +26,7 @@ sealed interface AiChatSessionResult {
       val conversation: AiConversation,
       val profile: AiProfile,
       val contextLabel: String,
+      val configKey: String = "",
   ) : AiChatSessionResult
 
   data object Disabled : AiChatSessionResult
@@ -62,9 +63,57 @@ constructor(
       val timedNotes: List<TimedNote>,
   )
 
+  suspend fun currentSessionConfigKey(): String {
+    val enabled = userPreferences.aiAssistantEnabledFlow.firstOrNull() ?: false
+    val profile = profileStore.activeProfile()
+    val apiKey = profile?.let { profileStore.apiKey(it.id) }.orEmpty()
+    val customInstructions = userPreferences.aiCustomInstructionsFlow.firstOrNull().orEmpty().trim()
+    val anodyneUsername = userPreferences.anodyneUsernameFlow.firstOrNull().orEmpty().trim()
+    val activeSpecs = tools.specs()
+    return buildConfigKey(
+        enabled = enabled,
+        profile = profile,
+        apiKey = apiKey,
+        customInstructions = customInstructions,
+        anodyneUsername = anodyneUsername,
+        toolSpecs = activeSpecs,
+    )
+  }
+
+  private fun buildConfigKey(
+      enabled: Boolean,
+      profile: AiProfile?,
+      apiKey: String,
+      customInstructions: String,
+      anodyneUsername: String,
+      toolSpecs: List<foo.pilz.freaklog.data.ai.provider.AiToolSpec>,
+  ): String {
+    val keyDigest =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(apiKey.toByteArray(Charsets.UTF_8))
+            .take(6)
+            .joinToString("") { String.format(Locale.ROOT, "%02x", it.toInt() and 0xFF) }
+    val toolNames = toolSpecs.map { it.name }.sorted().joinToString(",")
+    return listOf(
+            enabled,
+            profile?.id.orEmpty(),
+            profile?.standard?.name.orEmpty(),
+            profile?.baseUrl.orEmpty(),
+            profile?.model.orEmpty(),
+            profile?.maxOutputTokens ?: 0,
+            profile?.temperature?.toString().orEmpty(),
+            keyDigest,
+            customInstructions.hashCode(),
+            anodyneUsername,
+            toolNames,
+        )
+        .joinToString("|")
+  }
+
   suspend fun createChatSession(
       experienceId: Int?,
       initialHistory: List<AiMessage> = emptyList(),
+      initialLastTurnInHistory: Boolean? = null,
   ): AiChatSessionResult {
     val enabled = userPreferences.aiAssistantEnabledFlow.firstOrNull() ?: false
     if (!enabled) {
@@ -112,11 +161,24 @@ constructor(
               maxOutputTokens = profile.maxOutputTokens,
               executeTool = { call -> tools.execute(call.name, call.args) },
               temperature = profile.temperature,
-              initialHistory = initialHistory,
+              initialState =
+                  foo.pilz.freaklog.data.ai.provider.AiConversationState(
+                      history = initialHistory,
+                      lastTurnInHistory = initialLastTurnInHistory,
+                  ),
           )
       val label =
           context?.details?.experience?.title?.let { "This experience: $it" } ?: "Whole journal"
-      AiChatSessionResult.Ready(conversation, profile, label)
+      val configKey =
+          buildConfigKey(
+              enabled = enabled,
+              profile = profile,
+              apiKey = apiKey,
+              customInstructions = customInstructions,
+              anodyneUsername = anodyneUsername,
+              toolSpecs = activeSpecs,
+          )
+      AiChatSessionResult.Ready(conversation, profile, label, configKey)
     } catch (ce: CancellationException) {
       throw ce
     } catch (e: Exception) {
@@ -240,9 +302,11 @@ constructor(
           .forEach { ic ->
             val ing = ic.ingestion
             val dose = ing.dose?.let { "$it ${ing.units.orEmpty()}".trim() } ?: "unknown dose"
+            val consumer =
+                ing.consumerName?.takeIf { it.isNotBlank() }?.let { " • consumer: $it" }.orEmpty()
             sb.append(
                 "    - ${AI_DATE_FORMATTER.format(ing.time)} • ${ing.substanceName}" +
-                    " • $dose • ${ing.administrationRoute.name}\n"
+                    " • $dose • ${ing.administrationRoute.name}$consumer\n"
             )
           }
     }

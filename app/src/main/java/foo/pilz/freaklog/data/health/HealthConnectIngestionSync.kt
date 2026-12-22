@@ -15,7 +15,9 @@ import androidx.health.connect.client.request.GetMedicalDataSourcesRequest
 import androidx.health.connect.client.request.UpsertMedicalResourceRequest
 import dagger.hilt.android.qualifiers.ApplicationContext
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
+import foo.pilz.freaklog.data.room.experiences.entities.CustomUnit
 import foo.pilz.freaklog.data.room.experiences.entities.Ingestion
+import foo.pilz.freaklog.data.room.experiences.entities.SubstanceCompanion
 import foo.pilz.freaklog.data.substances.classes.IngestionCategory
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import foo.pilz.freaklog.ui.utils.isHealthConnectAvailable
@@ -23,11 +25,29 @@ import foo.pilz.freaklog.ui.utils.isPersonalHealthRecordSupported
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 private const val TAG = "HealthConnectSync"
+private const val NUTRITION_BATCH_SIZE = 500
+private const val MEDICATION_BATCH_SIZE = 50
+
+sealed interface HealthConnectResyncResult {
+  data object Disabled : HealthConnectResyncResult
+
+  data object Unavailable : HealthConnectResyncResult
+
+  data object MissingPermission : HealthConnectResyncResult
+
+  data class Completed(
+      val nutritionUpserted: Int,
+      val medicationUpserted: Int,
+      val failedBatches: Int,
+  ) : HealthConnectResyncResult
+}
 
 internal interface HealthConnectWriteGateway {
   fun isAvailable(): Boolean
@@ -36,11 +56,11 @@ internal interface HealthConnectWriteGateway {
 
   suspend fun getGrantedPermissions(): Set<String>
 
-  suspend fun upsertNutrition(record: NutritionRecord)
+  suspend fun upsertNutritionBatch(records: List<NutritionRecord>)
 
   suspend fun deleteNutrition(clientRecordIds: List<String>)
 
-  suspend fun upsertMedicationStatement(resourceJson: String, patientJson: String)
+  suspend fun upsertMedicationStatements(resourceJsons: List<String>, patientJson: String)
 
   suspend fun deleteMedicationStatements(resourceIds: List<String>)
 }
@@ -52,7 +72,9 @@ internal class AndroidHealthConnectWriteGateway(
   private val dataSourceMutex = Mutex()
   private var cachedDataSourceId: String? = null
   private var patientUpserted = false
-  private val fhirR4 = FhirVersion(4, 0, 1)
+  // Lazy because FhirVersion() enforces FEATURE_PERSONAL_HEALTH_RECORD at construction time and
+  // throws UnsupportedOperationException on Android 12-15 (API 31-35).
+  private val fhirR4: FhirVersion by lazy { FhirVersion(4, 0, 1) }
 
   override fun isAvailable(): Boolean = isHealthConnectAvailable(context)
 
@@ -61,36 +83,60 @@ internal class AndroidHealthConnectWriteGateway(
   override suspend fun getGrantedPermissions(): Set<String> =
       HealthConnectClient.getOrCreate(context).permissionController.getGrantedPermissions()
 
-  override suspend fun upsertNutrition(record: NutritionRecord) {
-    HealthConnectClient.getOrCreate(context).insertRecords(listOf(record))
+  override suspend fun upsertNutritionBatch(records: List<NutritionRecord>) {
+    if (records.isEmpty()) return
+    val client = HealthConnectClient.getOrCreate(context)
+    records.chunked(NUTRITION_BATCH_SIZE).forEach { chunk -> client.insertRecords(chunk) }
   }
 
   override suspend fun deleteNutrition(clientRecordIds: List<String>) {
     if (clientRecordIds.isEmpty()) return
-    HealthConnectClient.getOrCreate(context)
-        .deleteRecords(NutritionRecord::class, emptyList(), clientRecordIds)
+    val client = HealthConnectClient.getOrCreate(context)
+    clientRecordIds.chunked(NUTRITION_BATCH_SIZE).forEach { chunk ->
+      client.deleteRecords(NutritionRecord::class, emptyList(), chunk)
+    }
   }
 
   @OptIn(ExperimentalPersonalHealthRecordApi::class)
-  override suspend fun upsertMedicationStatement(resourceJson: String, patientJson: String) {
+  override suspend fun upsertMedicationStatements(
+      resourceJsons: List<String>,
+      patientJson: String,
+  ) {
+    if (resourceJsons.isEmpty() || !isPersonalHealthRecordSupported()) return
     val client = HealthConnectClient.getOrCreate(context)
+    try {
+      upsertMedicationsWithDataSource(client, resourceJsons, patientJson)
+    } catch (ce: CancellationException) {
+      throw ce
+    } catch (_: Exception) {
+      invalidateDataSource()
+      upsertMedicationsWithDataSource(client, resourceJsons, patientJson)
+    }
+  }
+
+  private suspend fun upsertMedicationsWithDataSource(
+      client: HealthConnectClient,
+      resourceJsons: List<String>,
+      patientJson: String,
+  ) {
     val dataSourceId = ensureDataSourceAndPatient(client, patientJson)
-    client.upsertMedicalResources(
-        listOf(
-            UpsertMedicalResourceRequest(
-                dataSourceId = dataSourceId,
-                fhirVersion = fhirR4,
-                data = resourceJson,
-            )
-        )
-    )
+    val requests = resourceJsons.map { resourceJson ->
+      UpsertMedicalResourceRequest(
+          dataSourceId = dataSourceId,
+          fhirVersion = fhirR4,
+          data = resourceJson,
+      )
+    }
+    requests.chunked(MEDICATION_BATCH_SIZE).forEach { chunk ->
+      client.upsertMedicalResources(chunk)
+    }
   }
 
   @OptIn(ExperimentalPersonalHealthRecordApi::class)
   override suspend fun deleteMedicationStatements(resourceIds: List<String>) {
-    if (resourceIds.isEmpty()) return
+    if (resourceIds.isEmpty() || !isPersonalHealthRecordSupported()) return
     val client = HealthConnectClient.getOrCreate(context)
-    val dataSourceId = findExistingDataSourceId(client) ?: return
+    val dataSourceId = dataSourceMutex.withLock { findExistingDataSourceIdLocked(client) } ?: return
     val ids = resourceIds.map { resourceId ->
       MedicalResourceId(
           dataSourceId = dataSourceId,
@@ -98,7 +144,21 @@ internal class AndroidHealthConnectWriteGateway(
           fhirResourceId = resourceId,
       )
     }
-    client.deleteMedicalResources(ids)
+    try {
+      ids.chunked(MEDICATION_BATCH_SIZE).forEach { chunk -> client.deleteMedicalResources(chunk) }
+    } catch (ce: CancellationException) {
+      throw ce
+    } catch (e: Exception) {
+      invalidateDataSource()
+      throw e
+    }
+  }
+
+  private suspend fun invalidateDataSource() {
+    dataSourceMutex.withLock {
+      cachedDataSourceId = null
+      patientUpserted = false
+    }
   }
 
   @OptIn(ExperimentalPersonalHealthRecordApi::class)
@@ -107,7 +167,7 @@ internal class AndroidHealthConnectWriteGateway(
       patientJson: String,
   ): String = dataSourceMutex.withLock {
     val dataSourceId =
-        findExistingDataSourceId(client)
+        findExistingDataSourceIdLocked(client)
             ?: client
                 .createMedicalDataSource(
                     CreateMedicalDataSourceRequest(
@@ -134,7 +194,7 @@ internal class AndroidHealthConnectWriteGateway(
   }
 
   @OptIn(ExperimentalPersonalHealthRecordApi::class)
-  private suspend fun findExistingDataSourceId(client: HealthConnectClient): String? {
+  private suspend fun findExistingDataSourceIdLocked(client: HealthConnectClient): String? {
     cachedDataSourceId?.let {
       return it
     }
@@ -167,63 +227,22 @@ internal constructor(
       userPreferences: UserPreferences,
   ) : this(experienceRepo, userPreferences, AndroidHealthConnectWriteGateway(context))
 
+  private val syncMutex = Mutex()
   private val nutritionWritePermission: String =
       HealthPermission.getWritePermission(NutritionRecord::class)
 
-  @OptIn(ExperimentalPersonalHealthRecordApi::class)
   suspend fun syncIngestions(ingestions: List<Ingestion>) {
-    val validIngestions = ingestions.filter { it.id > 0 }
-    if (validIngestions.isEmpty()) return
-    try {
-      val writeNutrition = userPreferences.hcWriteNutritionEnabledFlow.first()
-      val writeMedications = userPreferences.hcWriteMedicationsEnabledFlow.first()
-      if ((!writeNutrition && !writeMedications) || !gateway.isAvailable()) return
-
-      val granted = gateway.getGrantedPermissions()
-      val canWriteNutrition = writeNutrition && nutritionWritePermission in granted
-      val canWriteMedications =
-          writeMedications &&
-              gateway.isPersonalHealthRecordSupported() &&
-              HealthPermission.PERMISSION_WRITE_MEDICAL_DATA in granted
-      if (!canWriteNutrition && !canWriteMedications) return
-      val includeRecreational =
-          if (canWriteMedications) userPreferences.hcWriteRecreationalMedicationsFlow.first()
-          else false
-
-      for (ingestion in validIngestions) {
-        try {
-          val resolved = resolveDoseAndCategory(ingestion)
-          if (canWriteNutrition) {
-            syncNutrition(ingestion, resolved.pureDose, resolved.unit)
-          }
-          if (canWriteMedications) {
-            syncMedication(
-                ingestion = ingestion,
-                includeRecreational = includeRecreational,
-                category = resolved.category,
-                pureDose = resolved.pureDose,
-                unit = resolved.unit,
-            )
-          }
-        } catch (ce: CancellationException) {
-          throw ce
-        } catch (e: Exception) {
-          Log.w(TAG, "Failed to sync ingestion ${ingestion.id} to Health Connect", e)
-        }
-      }
-    } catch (ce: CancellationException) {
-      throw ce
-    } catch (e: Exception) {
-      Log.w(TAG, "Failed to sync ${validIngestions.size} ingestions to Health Connect", e)
-    }
+    syncIngestionsInternal(ingestions, preloadedCompanions = null)
   }
 
   /** Re-writes every logged ingestion (past included) using the current Health Connect settings. */
-  suspend fun resyncAll() {
-    syncIngestions(experienceRepo.getAllIngestionsWithCompanions().map { it.ingestion })
-  }
+  suspend fun resyncAll(): HealthConnectResyncResult =
+      withContext(Dispatchers.IO) {
+        val rows = experienceRepo.getAllIngestionsWithCompanions()
+        val companions = rows.mapNotNull { it.substanceCompanion }.associateBy { it.substanceName }
+        syncIngestionsInternal(rows.map { it.ingestion }, preloadedCompanions = companions)
+      }
 
-  @OptIn(ExperimentalPersonalHealthRecordApi::class)
   suspend fun syncIngestion(ingestion: Ingestion) {
     syncIngestions(listOf(ingestion))
   }
@@ -236,60 +255,228 @@ internal constructor(
   suspend fun deleteIngestions(ingestionIds: List<Int>) {
     val validIds = ingestionIds.filter { it > 0 }.distinct()
     if (validIds.isEmpty()) return
-    try {
-      if (!gateway.isAvailable()) return
-      val granted = gateway.getGrantedPermissions()
-      if (nutritionWritePermission in granted) {
-        gateway.deleteNutrition(validIds.map(HealthConnectNutritionMapper::clientRecordId))
-      }
-      if (
-          gateway.isPersonalHealthRecordSupported() &&
-              HealthPermission.PERMISSION_WRITE_MEDICAL_DATA in granted
-      ) {
-        gateway.deleteMedicationStatements(validIds.map(HealthConnectMedicationFhir::resourceId))
-      }
-    } catch (ce: CancellationException) {
-      throw ce
-    } catch (e: Exception) {
-      Log.w(TAG, "Failed to delete ${validIds.size} Health Connect entries", e)
-    }
-  }
-
-  private suspend fun syncNutrition(ingestion: Ingestion, pureDose: Double?, unit: String?) {
-    val record = HealthConnectNutritionMapper.toNutritionRecord(ingestion, pureDose, unit)
-    if (record != null) {
-      gateway.upsertNutrition(record)
-    } else {
-      gateway.deleteNutrition(listOf(HealthConnectNutritionMapper.clientRecordId(ingestion.id)))
-    }
-  }
-
-  private suspend fun syncMedication(
-      ingestion: Ingestion,
-      includeRecreational: Boolean,
-      category: IngestionCategory,
-      pureDose: Double?,
-      unit: String?,
-  ) {
-    val categoryAllowed = category == IngestionCategory.MEDICINAL || includeRecreational
-    val eligible = categoryAllowed && ingestion.consumerName.isNullOrBlank()
-    val json =
-        if (eligible) {
-          HealthConnectMedicationFhir.buildMedicationStatementJson(ingestion, pureDose, unit)
-        } else {
-          null
+    withContext(Dispatchers.IO) {
+      syncMutex.withLock {
+        try {
+          if (!gateway.isAvailable()) return@withLock
+          val granted = gateway.getGrantedPermissions()
+          if (nutritionWritePermission in granted) {
+            runIsolated("Failed to delete ${validIds.size} Health Connect nutrition entries") {
+              gateway.deleteNutrition(validIds.map(HealthConnectNutritionMapper::clientRecordId))
+            }
+          }
+          if (
+              gateway.isPersonalHealthRecordSupported() &&
+                  HealthPermission.PERMISSION_WRITE_MEDICAL_DATA in granted
+          ) {
+            runIsolated("Failed to delete ${validIds.size} Health Connect medication entries") {
+              gateway.deleteMedicationStatements(
+                  validIds.map(HealthConnectMedicationFhir::resourceId)
+              )
+            }
+          }
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (e: Exception) {
+          Log.w(TAG, "Failed to delete ${validIds.size} Health Connect entries", e)
         }
-    if (json != null) {
-      gateway.upsertMedicationStatement(
-          resourceJson = json,
-          patientJson = HealthConnectMedicationFhir.buildSelfPatientJson(),
-      )
-    } else {
-      gateway.deleteMedicationStatements(
-          listOf(HealthConnectMedicationFhir.resourceId(ingestion.id))
-      )
+      }
     }
   }
+
+  @OptIn(ExperimentalPersonalHealthRecordApi::class)
+  private suspend fun syncIngestionsInternal(
+      ingestions: List<Ingestion>,
+      preloadedCompanions: Map<String, SubstanceCompanion>?,
+  ): HealthConnectResyncResult =
+      withContext(Dispatchers.IO) {
+        syncMutex.withLock {
+          try {
+            val writeNutrition = userPreferences.hcWriteNutritionEnabledFlow.first()
+            val writeMedications = userPreferences.hcWriteMedicationsEnabledFlow.first()
+            if (!writeNutrition && !writeMedications)
+                return@withLock HealthConnectResyncResult.Disabled
+            if (!gateway.isAvailable()) return@withLock HealthConnectResyncResult.Unavailable
+
+            val granted = gateway.getGrantedPermissions()
+            val canWriteNutrition = writeNutrition && nutritionWritePermission in granted
+            val canWriteMedications =
+                writeMedications &&
+                    gateway.isPersonalHealthRecordSupported() &&
+                    HealthPermission.PERMISSION_WRITE_MEDICAL_DATA in granted
+            if (!canWriteNutrition && !canWriteMedications) {
+              return@withLock HealthConnectResyncResult.MissingPermission
+            }
+            val validIngestions = ingestions.filter { it.id > 0 }
+            if (validIngestions.isEmpty()) {
+              return@withLock HealthConnectResyncResult.Completed(0, 0, 0)
+            }
+            val includeRecreational =
+                if (canWriteMedications) userPreferences.hcWriteRecreationalMedicationsFlow.first()
+                else false
+
+            val batch =
+                buildSyncBatch(
+                    ingestions = validIngestions,
+                    canWriteNutrition = canWriteNutrition,
+                    canWriteMedications = canWriteMedications,
+                    includeRecreational = includeRecreational,
+                    preloadedCompanions = preloadedCompanions,
+                )
+            dispatchSyncBatch(batch)
+          } catch (ce: CancellationException) {
+            throw ce
+          } catch (e: Exception) {
+            Log.w(TAG, "Failed to sync ${ingestions.size} ingestions to Health Connect", e)
+            HealthConnectResyncResult.Completed(0, 0, failedBatches = 1)
+          }
+        }
+      }
+
+  private suspend fun buildSyncBatch(
+      ingestions: List<Ingestion>,
+      canWriteNutrition: Boolean,
+      canWriteMedications: Boolean,
+      includeRecreational: Boolean,
+      preloadedCompanions: Map<String, SubstanceCompanion>?,
+  ): SyncBatch {
+    val customUnitIds = ingestions.mapNotNull { it.customUnitId }.distinct()
+    val customUnits =
+        if (customUnitIds.isEmpty()) emptyMap()
+        else experienceRepo.getCustomUnitsByIds(customUnitIds).associateBy { it.id }
+    val companions =
+        preloadedCompanions
+            ?: ingestions
+                .map { it.substanceName }
+                .distinct()
+                .mapNotNull { name ->
+                  experienceRepo.getSubstanceCompanionFlow(name).first()?.let { name to it }
+                }
+                .toMap()
+
+    val nutritionUpserts = mutableListOf<NutritionRecord>()
+    val nutritionDeletes = mutableListOf<String>()
+    val medicationUpserts = mutableListOf<String>()
+    val medicationDeletes = mutableListOf<String>()
+
+    for (ingestion in ingestions) {
+      val resolved =
+          resolveDoseAndCategory(
+              ingestion,
+              customUnits[ingestion.customUnitId],
+              companions[ingestion.substanceName],
+          )
+      if (canWriteNutrition) {
+        val record =
+            HealthConnectNutritionMapper.toNutritionRecord(
+                ingestion,
+                resolved.pureDose,
+                resolved.unit,
+            )
+        if (record != null) {
+          nutritionUpserts += record
+        } else {
+          nutritionDeletes += HealthConnectNutritionMapper.clientRecordId(ingestion.id)
+        }
+      }
+      if (canWriteMedications) {
+        val categoryAllowed =
+            resolved.category == IngestionCategory.MEDICINAL || includeRecreational
+        val eligible = categoryAllowed && ingestion.consumerName.isNullOrBlank()
+        val json =
+            if (eligible) {
+              HealthConnectMedicationFhir.buildMedicationStatementJson(
+                  ingestion,
+                  resolved.pureDose,
+                  resolved.unit,
+              )
+            } else {
+              null
+            }
+        if (json != null) {
+          medicationUpserts += json
+        } else {
+          medicationDeletes += HealthConnectMedicationFhir.resourceId(ingestion.id)
+        }
+      }
+    }
+    return SyncBatch(nutritionUpserts, nutritionDeletes, medicationUpserts, medicationDeletes)
+  }
+
+  private suspend fun dispatchSyncBatch(batch: SyncBatch): HealthConnectResyncResult.Completed {
+    var failedBatches = 0
+    var nutritionWritten = 0
+    var medicationWritten = 0
+
+    if (batch.nutritionUpserts.isNotEmpty()) {
+      batch.nutritionUpserts.chunked(NUTRITION_BATCH_SIZE).forEach { chunk ->
+        if (
+            runIsolated("Failed to upsert ${chunk.size} nutrition records") {
+              gateway.upsertNutritionBatch(chunk)
+            }
+        ) {
+          nutritionWritten += chunk.size
+        } else {
+          failedBatches++
+        }
+      }
+    }
+    if (batch.nutritionDeletes.isNotEmpty()) {
+      batch.nutritionDeletes.chunked(NUTRITION_BATCH_SIZE).forEach { chunk ->
+        if (
+            !runIsolated("Failed to delete ${chunk.size} nutrition records") {
+              gateway.deleteNutrition(chunk)
+            }
+        ) {
+          failedBatches++
+        }
+      }
+    }
+    if (batch.medicationUpserts.isNotEmpty()) {
+      val patientJson = HealthConnectMedicationFhir.buildSelfPatientJson()
+      batch.medicationUpserts.chunked(MEDICATION_BATCH_SIZE).forEach { chunk ->
+        if (
+            runIsolated("Failed to upsert ${chunk.size} medication statements") {
+              gateway.upsertMedicationStatements(chunk, patientJson)
+            }
+        ) {
+          medicationWritten += chunk.size
+        } else {
+          failedBatches++
+        }
+      }
+    }
+    if (batch.medicationDeletes.isNotEmpty()) {
+      batch.medicationDeletes.chunked(MEDICATION_BATCH_SIZE).forEach { chunk ->
+        if (
+            !runIsolated("Failed to delete ${chunk.size} medication statements") {
+              gateway.deleteMedicationStatements(chunk)
+            }
+        ) {
+          failedBatches++
+        }
+      }
+    }
+    return HealthConnectResyncResult.Completed(nutritionWritten, medicationWritten, failedBatches)
+  }
+
+  private suspend fun runIsolated(message: String, block: suspend () -> Unit): Boolean =
+      try {
+        block()
+        true
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (e: Exception) {
+        Log.w(TAG, message, e)
+        false
+      }
+
+  private data class SyncBatch(
+      val nutritionUpserts: List<NutritionRecord>,
+      val nutritionDeletes: List<String>,
+      val medicationUpserts: List<String>,
+      val medicationDeletes: List<String>,
+  )
 
   private data class ResolvedIngestion(
       val category: IngestionCategory,
@@ -297,15 +484,27 @@ internal constructor(
       val unit: String?,
   )
 
-  private suspend fun resolveDoseAndCategory(ingestion: Ingestion): ResolvedIngestion {
-    val customUnit = ingestion.customUnitId?.let { experienceRepo.getCustomUnit(it) }
-    val companion = experienceRepo.getSubstanceCompanionFlow(ingestion.substanceName).first()
+  private fun resolveDoseAndCategory(
+      ingestion: Ingestion,
+      customUnit: CustomUnit?,
+      companion: SubstanceCompanion?,
+  ): ResolvedIngestion {
     val category = ingestion.computedCategory(customUnit, companion)
-    val unitDose = customUnit?.dose
     val ingDose = ingestion.dose
     val (pureDose, unit) =
-        if (customUnit != null && ingDose != null && unitDose != null) {
-          (ingDose * unitDose) to customUnit.originalUnit
+        if (ingestion.customUnitId != null) {
+          val unitDose = customUnit?.dose
+          if (
+              customUnit != null &&
+                  ingDose != null &&
+                  unitDose != null &&
+                  ingDose > 0.0 &&
+                  unitDose > 0.0
+          ) {
+            (ingDose * unitDose) to customUnit.originalUnit
+          } else {
+            null to null
+          }
         } else {
           ingDose to ingestion.units
         }

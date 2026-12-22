@@ -27,7 +27,6 @@ import foo.pilz.freaklog.data.room.experiences.entities.AdaptiveColor
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
-import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -36,8 +35,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @HiltViewModel
 class DayViewModel
@@ -47,7 +47,7 @@ constructor(
 ) : ViewModel() {
 
   companion object {
-    private const val MAX_CACHED_MONTHS = 36
+    internal const val MAX_CACHED_MONTHS = 36
   }
 
   private val _monthData =
@@ -55,27 +55,64 @@ constructor(
   val monthData: StateFlow<Map<YearMonth, Map<LocalDate, ExperienceInfo>>> =
       _monthData.asStateFlow()
 
-  private val requestedMonths = ConcurrentHashMap.newKeySet<YearMonth>()
+  private val cacheMutex = Mutex()
+  private val monthCache = LinkedHashMap<YearMonth, Map<LocalDate, ExperienceInfo>>()
+  private val inFlightMonths = mutableSetOf<YearMonth>()
+  private var pinnedMonths: Set<YearMonth> = emptySet()
 
   fun ensureMonthLoaded(yearMonth: YearMonth) {
     ensureMonthsLoaded(listOf(yearMonth))
   }
 
   fun ensureMonthsLoaded(months: Collection<YearMonth>) {
-    val missing = months.distinct().filter { requestedMonths.add(it) }
-    if (missing.isEmpty()) return
+    val distinct = months.distinct()
+    if (distinct.isEmpty()) return
     viewModelScope.launch(Dispatchers.IO) {
-      val loadedPairs =
-          missing
+      val missing = cacheMutex.withLock {
+        pinnedMonths = distinct.toSet()
+        var promoted = false
+        for (ym in distinct) {
+          val existing = monthCache.remove(ym)
+          if (existing != null) {
+            monthCache[ym] = existing
+            promoted = true
+          }
+        }
+        if (promoted) {
+          _monthData.value = LinkedHashMap(monthCache)
+        }
+        distinct.filter { it !in monthCache && inFlightMonths.add(it) }
+      }
+      if (missing.isEmpty()) return@launch
+      loadAndStoreMonths(missing)
+    }
+  }
+
+  fun refreshMonths(months: Collection<YearMonth>) {
+    val distinct = months.distinct()
+    if (distinct.isEmpty()) return
+    viewModelScope.launch(Dispatchers.IO) {
+      val toLoad = cacheMutex.withLock {
+        pinnedMonths = distinct.toSet()
+        distinct.filter { inFlightMonths.add(it) }
+      }
+      if (toLoad.isEmpty()) return@launch
+      loadAndStoreMonths(toLoad)
+    }
+  }
+
+  private suspend fun loadAndStoreMonths(months: List<YearMonth>) {
+    val loadedPairs =
+        kotlinx.coroutines.coroutineScope {
+          months
               .map { ym ->
                 async {
                   try {
                     ym to loadMonthInfo(ym)
                   } catch (ce: CancellationException) {
-                    requestedMonths.remove(ym)
+                    cacheMutex.withLock { inFlightMonths.remove(ym) }
                     throw ce
                   } catch (e: Exception) {
-                    requestedMonths.remove(ym)
                     android.util.Log.w("DayViewModel", "Failed to load month $ym", e)
                     null
                   }
@@ -83,28 +120,23 @@ constructor(
               }
               .awaitAll()
               .filterNotNull()
-      if (loadedPairs.isEmpty()) return@launch
-      val evicted = mutableListOf<YearMonth>()
-      _monthData.update { current ->
-        val updated =
-            LinkedHashMap<YearMonth, Map<LocalDate, ExperienceInfo>>(
-                current.size + loadedPairs.size
-            )
-        for ((key, value) in current) {
-          updated[key] = value
         }
-        for ((ym, info) in loadedPairs) {
-          updated.remove(ym)
-          updated[ym] = info
-        }
-        while (updated.size > MAX_CACHED_MONTHS) {
-          val eldestKey = updated.entries.first().key
-          updated.remove(eldestKey)
-          evicted.add(eldestKey)
-        }
-        updated
+    cacheMutex.withLock {
+      inFlightMonths.removeAll(months.toSet())
+      for ((ym, info) in loadedPairs) {
+        monthCache.remove(ym)
+        monthCache[ym] = info
       }
-      requestedMonths.removeAll(evicted.toSet())
+      if (loadedPairs.isNotEmpty()) {
+        val iter = monthCache.entries.iterator()
+        while (monthCache.size > MAX_CACHED_MONTHS && iter.hasNext()) {
+          val entry = iter.next()
+          if (entry.key !in pinnedMonths) {
+            iter.remove()
+          }
+        }
+        _monthData.value = LinkedHashMap(monthCache)
+      }
     }
   }
 

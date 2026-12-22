@@ -110,15 +110,37 @@ class OpenAiChatClient(private val endpoint: AiEndpoint) : AiChatClient {
       JSONObject().apply {
         put("model", request.model)
         put("stream", true)
+        val isReasoning = isOfficialReasoningModel(request.model)
         if (request.maxOutputTokens > 0) {
-          val key =
-              if (isOfficialReasoningModel(request.model)) "max_completion_tokens" else "max_tokens"
+          val key = if (isReasoning) "max_completion_tokens" else "max_tokens"
           put(key, request.maxOutputTokens)
         }
-        request.temperature?.let { put("temperature", it) }
+        if (!isReasoning) request.temperature?.let { put("temperature", it) }
         val messages =
             JSONArray().put(JSONObject().put("role", "system").put("content", request.system))
-        request.messages.forEach { message -> toMessages(message).forEach { messages.put(it) } }
+        var assistantIdx = 0
+        var lastToolCallIds: List<String> = emptyList()
+        request.messages.forEach { message ->
+          when (message) {
+            is AiMessage.User -> {
+              lastToolCallIds = emptyList()
+              toMessages(message, 0, emptyList()).forEach { messages.put(it) }
+            }
+            is AiMessage.Assistant -> {
+              val currentIdx = assistantIdx++
+              val resolvedIds =
+                  message.toolCalls.mapIndexed { callIdx, call ->
+                    call.id?.takeIf { it.isNotBlank() } ?: "call_${currentIdx}_$callIdx"
+                  }
+              lastToolCallIds = resolvedIds
+              toMessages(message, currentIdx, resolvedIds).forEach { messages.put(it) }
+            }
+            is AiMessage.ToolResults -> {
+              toMessages(message, assistantIdx, lastToolCallIds).forEach { messages.put(it) }
+              lastToolCallIds = emptyList()
+            }
+          }
+        }
         put("messages", messages)
         if (request.tools.isNotEmpty()) {
           put(
@@ -149,7 +171,11 @@ class OpenAiChatClient(private val endpoint: AiEndpoint) : AiChatClient {
     return m.startsWith("o1") || m.startsWith("o3") || m.startsWith("o4") || m.startsWith("gpt-5")
   }
 
-  private fun toMessages(message: AiMessage): List<JSONObject> =
+  private fun toMessages(
+      message: AiMessage,
+      assistantIdx: Int,
+      toolCallIds: List<String>,
+  ): List<JSONObject> =
       when (message) {
         is AiMessage.User -> listOf(JSONObject().put("role", "user").put("content", message.text))
 
@@ -162,10 +188,14 @@ class OpenAiChatClient(private val endpoint: AiEndpoint) : AiChatClient {
             json.put(
                 "tool_calls",
                 JSONArray().apply {
-                  message.toolCalls.forEach { call ->
+                  message.toolCalls.forEachIndexed { callIdx, call ->
+                    val callId =
+                        toolCallIds.getOrNull(callIdx)
+                            ?: call.id?.takeIf { it.isNotBlank() }
+                            ?: "call_${assistantIdx}_$callIdx"
                     put(
                         JSONObject()
-                            .put("id", call.id)
+                            .put("id", callId)
                             .put("type", "function")
                             .put(
                                 "function",
@@ -182,10 +212,14 @@ class OpenAiChatClient(private val endpoint: AiEndpoint) : AiChatClient {
         }
 
         is AiMessage.ToolResults ->
-            message.results.map { result ->
+            message.results.mapIndexed { idx, result ->
+              val callId =
+                  result.callId?.takeIf { it.isNotBlank() }
+                      ?: toolCallIds.getOrNull(idx)
+                      ?: "call_${(assistantIdx - 1).coerceAtLeast(0)}_$idx"
               JSONObject()
                   .put("role", "tool")
-                  .put("tool_call_id", result.callId)
+                  .put("tool_call_id", callId)
                   .put("content", result.result.toString())
             }
       }

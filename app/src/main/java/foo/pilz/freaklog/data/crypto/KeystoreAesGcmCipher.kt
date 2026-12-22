@@ -53,6 +53,18 @@ class KeystoreAesGcmCipher(private val keyAlias: String) {
     synchronized(this) { cachedKey = null }
   }
 
+  private fun deleteAndInvalidateKey() {
+    synchronized(this) {
+      runCatching {
+        KeyStore.getInstance(ANDROID_KEYSTORE).apply {
+          load(null)
+          deleteEntry(keyAlias)
+        }
+      }
+      cachedKey = null
+    }
+  }
+
   fun encrypt(plain: String): String {
     val plaintextBytes = plain.toByteArray(Charsets.UTF_8)
     val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -60,7 +72,12 @@ class KeystoreAesGcmCipher(private val keyAlias: String) {
       cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
     } catch (_: InvalidKeyException) {
       invalidateKey()
-      cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+      try {
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+      } catch (_: InvalidKeyException) {
+        deleteAndInvalidateKey()
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+      }
     }
     val ciphertext = cipher.doFinal(plaintextBytes)
     return Base64.encodeToString(cipher.iv + ciphertext, Base64.NO_WRAP)
@@ -72,11 +89,13 @@ class KeystoreAesGcmCipher(private val keyAlias: String) {
         val bytes = Base64.decode(sealed, Base64.NO_WRAP)
         if (bytes.size <= IV_LENGTH) return null
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(
-            Cipher.DECRYPT_MODE,
-            getOrCreateKey(),
-            GCMParameterSpec(TAG_BITS, bytes, 0, IV_LENGTH),
-        )
+        val spec = GCMParameterSpec(TAG_BITS, bytes, 0, IV_LENGTH)
+        try {
+          cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), spec)
+        } catch (_: InvalidKeyException) {
+          invalidateKey()
+          cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), spec)
+        }
         cipher.doFinal(bytes, IV_LENGTH, bytes.size - IV_LENGTH).decodeToString()
       } catch (_: InvalidKeyException) {
         invalidateKey()

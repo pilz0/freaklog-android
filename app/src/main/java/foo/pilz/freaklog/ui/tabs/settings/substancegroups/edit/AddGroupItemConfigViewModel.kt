@@ -115,6 +115,7 @@ constructor(
   }
 
   fun onRouteChange(newRoute: AdministrationRoute) {
+    if (newRoute == administrationRoute) return
     administrationRoute = newRoute
     defaultUnitsByRoute[newRoute]?.let { unitsText = it }
   }
@@ -182,7 +183,10 @@ constructor(
                   estimatedDoseStandardDeviation =
                       if (isEstimate) evaluateNumericExpression(estimatedStdDevText) else null,
                   customUnitId =
-                      if (administrationRoute == current.administrationRoute) {
+                      if (
+                          administrationRoute == current.administrationRoute &&
+                              unitsText.ifBlank { null } == current.units
+                      ) {
                         current.customUnitId
                       } else {
                         null

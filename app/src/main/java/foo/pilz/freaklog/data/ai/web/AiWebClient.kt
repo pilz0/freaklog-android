@@ -40,6 +40,9 @@ internal constructor(
     private val urlValidator: (String) -> URL,
     private val duckDuckGoUrl: String,
     private val braveApiUrl: String,
+    private val connectionFactory: (URL) -> HttpURLConnection = {
+      it.openConnection() as HttpURLConnection
+    },
 ) {
   @Inject
   constructor() : this(WebUrlValidator::validatePublicHttpsUrl, DEFAULT_DDG_URL, DEFAULT_BRAVE_URL)
@@ -201,9 +204,9 @@ internal constructor(
           return it.content
         }
 
-    var currentUrl = urlValidator(key)
     val fetched =
         withContext(Dispatchers.IO) {
+          var currentUrl = urlValidator(key)
           var result: WebPageContent? = null
           for (hop in 0..MAX_REDIRECTS) {
             val (nextUrl, page) = executeFetchHop(currentUrl, hop)
@@ -228,11 +231,15 @@ internal constructor(
   ): Pair<URL?, WebPageContent?> {
     val conn = openConnection(currentUrl, pageFetchHeaders())
     return AiHttp.withDisconnectOnCancel(conn) {
-      val code = AiHttp.mapNetworkErrors(conn) { conn.responseCode }
-      when {
-        code in REDIRECT_CODES -> resolveRedirect(conn, currentUrl, hop) to null
-        code !in 200..299 -> throw AiHttp.httpError(code, readErrorText(conn))
-        else -> null to readPageContent(conn, currentUrl)
+      try {
+        val code = AiHttp.mapNetworkErrors(conn) { conn.responseCode }
+        when {
+          code in REDIRECT_CODES -> resolveRedirect(conn, currentUrl, hop) to null
+          code !in 200..299 -> throw AiHttp.httpError(code, readErrorText(conn))
+          else -> null to readPageContent(conn, currentUrl)
+        }
+      } finally {
+        conn.disconnect()
       }
     }
   }
@@ -310,7 +317,9 @@ internal constructor(
       maxBytes: Int,
   ): HttpBytesResponse =
       withContext(Dispatchers.IO) {
-        var currentUrl = validateSearchUrl(url)
+        val initialUrl = validateSearchUrl(url)
+        val allowLoopbackRedirects = isLoopbackHost(initialUrl.host)
+        var currentUrl = initialUrl
         var currentHeaders = headers
         var result: HttpBytesResponse? = null
         for (hop in 0..MAX_REDIRECTS) {
@@ -324,7 +333,23 @@ internal constructor(
                     val location =
                         conn.getHeaderField("Location")?.takeIf { it.isNotBlank() }
                             ?: throw AiException("Redirect response is missing Location header.")
-                    val nextUrl = validateSearchUrl(URL(currentUrl, location).toString())
+                    val resolved = URL(currentUrl, location).toString()
+                    val candidate = validateSearchUrl(resolved)
+                    if (
+                        currentUrl.protocol.equals("https", ignoreCase = true) &&
+                            !candidate.protocol.equals("https", ignoreCase = true)
+                    ) {
+                      throw AiException("Redirect from HTTPS to HTTP is not allowed.")
+                    }
+                    val nextUrl =
+                        if (
+                            !sameOrigin(currentUrl, candidate) &&
+                                (!allowLoopbackRedirects || !isLoopbackHost(candidate.host))
+                        ) {
+                          urlValidator(candidate.toString())
+                        } else {
+                          candidate
+                        }
                     nextUrl to null
                   } else {
                     val stream =
@@ -351,6 +376,11 @@ internal constructor(
         }
         result ?: throw AiException("Too many redirects.")
       }
+
+  private fun isLoopbackHost(host: String): Boolean {
+    val bare = host.removePrefix("[").removeSuffix("]").lowercase(Locale.ROOT)
+    return bare == "localhost" || bare == "127.0.0.1" || bare == "::1" || bare == "0:0:0:0:0:0:0:1"
+  }
 
   private fun validateSearchUrl(rawUrl: String): URL {
     val trimmed = rawUrl.trim()
@@ -388,7 +418,7 @@ internal constructor(
       }
 
   private fun openConnection(url: URL, headers: Map<String, String>): HttpURLConnection =
-      (url.openConnection() as HttpURLConnection).apply {
+      connectionFactory(url).apply {
         requestMethod = "GET"
         instanceFollowRedirects = false
         connectTimeout = CONNECT_TIMEOUT_MS

@@ -125,7 +125,7 @@ class AnodyneWikiClient @Inject constructor() {
 
   /** Returns the cleaned substance page, or null when the wiki has no page with that name. */
   suspend fun substance(baseUrl: String, name: String): JSONObject? {
-    val key = baseUrl + "\n" + name.trim().lowercase()
+    val key = baseUrl + "\n" + name.trim().lowercase(java.util.Locale.ROOT)
     val now = System.currentTimeMillis()
     synchronized(pages) { pages[key]?.takeIf { now - it.fetchedAt < INDEX_TTL_MS } }
         ?.let { cached ->
@@ -157,7 +157,7 @@ class AnodyneWikiClient @Inject constructor() {
   suspend fun userPage(baseUrl: String, username: String): JSONObject? {
     val trimmed = username.trim()
     if (trimmed.isEmpty()) return null
-    val key = "user\n$baseUrl\n${trimmed.lowercase()}"
+    val key = "user\n$baseUrl\n${trimmed.lowercase(java.util.Locale.ROOT)}"
     val now = System.currentTimeMillis()
     synchronized(pages) { pages[key]?.takeIf { now - it.fetchedAt < INDEX_TTL_MS } }
         ?.let { cached ->
@@ -178,7 +178,7 @@ class AnodyneWikiClient @Inject constructor() {
   suspend fun search(baseUrl: String, query: String, limit: Int): List<AnodyneIndexEntry> {
     val entries = index(baseUrl)
     return withContext(Dispatchers.Default) {
-      val q = query.trim().lowercase()
+      val q = query.trim().lowercase(java.util.Locale.ROOT)
       val cap = limit.coerceIn(0, 50)
       val exact = mutableListOf<AnodyneIndexEntry>()
       val partial = mutableListOf<AnodyneIndexEntry>()

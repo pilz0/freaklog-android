@@ -37,6 +37,7 @@ data class SavedAiChatSession(
     val updatedAtEpochMs: Long,
     val items: List<SavedChatItem>,
     val history: List<SavedAiMessage>,
+    val lastTurnInHistory: Boolean? = null,
 )
 
 @Serializable
@@ -57,7 +58,7 @@ data class SavedChatItem(
 
 @Serializable
 sealed interface SavedAiMessage {
-  @Serializable data class User(val text: String) : SavedAiMessage
+  @Serializable data class User(val text: String, val turnId: String? = null) : SavedAiMessage
 
   @Serializable
   data class Assistant(
@@ -130,7 +131,7 @@ fun SavedChatItem.toChatItem(): ChatItem =
 
 fun AiMessage.toSaved(): SavedAiMessage =
     when (this) {
-      is AiMessage.User -> SavedAiMessage.User(text)
+      is AiMessage.User -> SavedAiMessage.User(text, turnId)
       is AiMessage.Assistant ->
           SavedAiMessage.Assistant(
               text = text,
@@ -160,7 +161,7 @@ fun AiMessage.toSaved(): SavedAiMessage =
 
 fun SavedAiMessage.toAiMessage(): AiMessage =
     when (this) {
-      is SavedAiMessage.User -> AiMessage.User(text)
+      is SavedAiMessage.User -> AiMessage.User(text, turnId)
       is SavedAiMessage.Assistant -> {
         val nativeContent =
             if (nativeStandard != null && !nativeJson.isNullOrBlank()) {
@@ -249,8 +250,8 @@ internal constructor(
 
   suspend fun upsert(session: SavedAiChatSession) {
     mutex.withLock {
-      val current = ensureLoadedLocked()
-      val bounded = session.copy(history = trimHistoryAtTurnBoundary(session.history))
+      val current = ensureLoadedLocked(throwOnUnreadable = true)
+      val bounded = trimSessionAtTurnBoundary(session)
       val next =
           (listOf(bounded) + current.filterNot { it.id == bounded.id })
               .sortedByDescending { it.updatedAtEpochMs }
@@ -261,7 +262,7 @@ internal constructor(
 
   suspend fun delete(id: String) {
     mutex.withLock {
-      val current = ensureLoadedLocked()
+      val current = ensureLoadedLocked(throwOnUnreadable = true)
       val next = current.filterNot { it.id == id }
       if (next.size != current.size) writeLocked(next)
     }
@@ -279,33 +280,53 @@ internal constructor(
     }
   }
 
-  private suspend fun ensureLoadedLocked(): List<SavedAiChatSession> {
+  private suspend fun ensureLoadedLocked(
+      throwOnUnreadable: Boolean = false
+  ): List<SavedAiChatSession> {
     if (loaded) return sessionsState.value
-    val decoded =
+    val result =
         withContext(Dispatchers.IO) {
-          if (!file.exists()) return@withContext emptyList()
+          if (!file.exists()) return@withContext LoadOutcome.Loaded(emptyList())
           val raw =
               try {
                 file.readText(Charsets.UTF_8)
-              } catch (_: IOException) {
-                return@withContext emptyList()
+              } catch (e: IOException) {
+                return@withContext LoadOutcome.Unreadable("Failed to read chat history", e)
               }
-          if (raw.isBlank()) return@withContext emptyList()
-          val decrypted = cipher.decrypt(raw) ?: return@withContext emptyList()
+          if (raw.isBlank()) return@withContext LoadOutcome.Loaded(emptyList())
+          val decrypted =
+              cipher.decrypt(raw)
+                  ?: return@withContext LoadOutcome.Unreadable("Failed to decrypt chat history")
           try {
-            json
-                .decodeFromString<List<SavedAiChatSession>>(decrypted)
-                .sortedByDescending { it.updatedAtEpochMs }
-                .take(MAX_SESSIONS)
-          } catch (_: SerializationException) {
-            emptyList()
-          } catch (_: IllegalArgumentException) {
-            emptyList()
+            LoadOutcome.Loaded(
+                json
+                    .decodeFromString<List<SavedAiChatSession>>(decrypted)
+                    .sortedByDescending { it.updatedAtEpochMs }
+                    .take(MAX_SESSIONS)
+            )
+          } catch (e: SerializationException) {
+            LoadOutcome.Unreadable("Failed to parse chat history", e)
+          } catch (e: IllegalArgumentException) {
+            LoadOutcome.Unreadable("Failed to decode chat history", e)
           }
         }
-    loaded = true
-    sessionsState.value = decoded
-    return decoded
+    return when (result) {
+      is LoadOutcome.Loaded -> {
+        loaded = true
+        sessionsState.value = result.sessions
+        result.sessions
+      }
+      is LoadOutcome.Unreadable -> {
+        if (throwOnUnreadable) throw IOException(result.message, result.cause)
+        emptyList()
+      }
+    }
+  }
+
+  private sealed interface LoadOutcome {
+    data class Loaded(val sessions: List<SavedAiChatSession>) : LoadOutcome
+
+    data class Unreadable(val message: String, val cause: Throwable? = null) : LoadOutcome
   }
 
   private suspend fun writeLocked(sessions: List<SavedAiChatSession>) {
@@ -323,12 +344,49 @@ internal constructor(
     sessionsState.value = sessions
   }
 
-  private fun trimHistoryAtTurnBoundary(history: List<SavedAiMessage>): List<SavedAiMessage> {
-    if (history.size <= MAX_MESSAGES_PER_SESSION) return history
+  private fun trimSessionAtTurnBoundary(session: SavedAiChatSession): SavedAiChatSession {
+    val history = session.history
+    if (history.size <= MAX_MESSAGES_PER_SESSION) return session
     val minStart = history.size - MAX_MESSAGES_PER_SESSION
     val boundary =
         (minStart until history.size).firstOrNull { history[it] is SavedAiMessage.User }
-            ?: return emptyList()
-    return history.subList(boundary, history.size)
+            ?: return session.copy(
+                history = emptyList(),
+                items = emptyList(),
+                lastTurnInHistory = false,
+            )
+    val droppedUserCount = history.take(boundary).count { it is SavedAiMessage.User }
+    val keptHistory = history.subList(boundary, history.size)
+    val firstKeptUser = keptHistory.firstOrNull() as? SavedAiMessage.User
+    val firstKeptItemIndex =
+        findFirstKeptItemIndex(session.items, firstKeptUser?.turnId, droppedUserCount)
+    val keptItems =
+        if (firstKeptItemIndex >= 0) session.items.subList(firstKeptItemIndex, session.items.size)
+        else session.items
+    return session.copy(
+        items = keptItems,
+        history = keptHistory,
+        lastTurnInHistory =
+            session.lastTurnInHistory ?: keptHistory.any { it is SavedAiMessage.User },
+    )
+  }
+
+  private fun findFirstKeptItemIndex(
+      items: List<SavedChatItem>,
+      firstKeptTurnId: String?,
+      droppedUserCount: Int,
+  ): Int {
+    if (!firstKeptTurnId.isNullOrBlank()) {
+      val byId = items.indexOfFirst { it.isUser && it.id == firstKeptTurnId }
+      if (byId >= 0) return byId
+    }
+    var seenUsers = 0
+    return items.indexOfFirst { item ->
+      if (item.isUser) {
+        if (seenUsers == droppedUserCount) return@indexOfFirst true
+        seenUsers++
+      }
+      false
+    }
   }
 }

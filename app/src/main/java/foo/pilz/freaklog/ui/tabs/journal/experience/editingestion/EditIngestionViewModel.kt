@@ -457,7 +457,7 @@ constructor(
 
   fun resendWebhook() {
     viewModelScope.launch {
-      val currentIngestion = ingestion ?: return@launch
+      val currentIngestion = ingestion?.copy() ?: return@launch
 
       // Launch in external scope to ensure it completes even if screen closes
       externalScope.launch {

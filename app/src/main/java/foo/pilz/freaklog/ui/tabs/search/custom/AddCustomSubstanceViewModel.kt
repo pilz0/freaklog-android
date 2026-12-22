@@ -127,11 +127,15 @@ constructor(
   }
 
   private suspend fun persistCategoryLocked() {
-    if (draftDeleted) return
-    val name = nameFlow.value
-    if (name.isBlank()) return
-    val companion = experienceRepo.getSubstanceCompanion(name) ?: SubstanceCompanion(name)
-    experienceRepo.upsert(companion.copy(defaultCategory = categoryFlow.value))
+    persistLock.withLock {
+      if (draftDeleted) return@withLock
+      val id = _idFlow.value ?: return@withLock
+      val name =
+          customRepo.getWithEverything(id)?.substance?.name?.takeIf { it.isNotBlank() }
+              ?: return@withLock
+      val companion = experienceRepo.getSubstanceCompanion(name) ?: SubstanceCompanion(name)
+      experienceRepo.upsert(companion.copy(defaultCategory = categoryFlow.value))
+    }
   }
 
   fun save(onDone: () -> Unit = {}) {

@@ -86,10 +86,11 @@ internal constructor(
     val systolicValue = systolic.trim().replace(',', '.').toDoubleOrNull() ?: return
     val diastolicValue = diastolic.trim().replace(',', '.').toDoubleOrNull() ?: return
     isSaving = true
+    val time = localDateTimeFlow.value.getInstant()
     val record =
         BloodPressureRecord(
-            time = localDateTimeFlow.value.getInstant(),
-            zoneOffset = null,
+            time = time,
+            zoneOffset = java.time.ZoneId.systemDefault().rules.getOffset(time),
             metadata = Metadata.manualEntry(),
             systolic = Pressure.millimetersOfMercury(systolicValue),
             diastolic = Pressure.millimetersOfMercury(diastolicValue),

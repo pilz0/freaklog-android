@@ -145,8 +145,8 @@ fun AllTimelines(
       remember(dragTimeTextSize, surfaceColor) {
         dragTimeTextSize.copy(color = surfaceColor, fontSize = 16.sp)
       }
-  val dragLabelCache = remember(dragLabelStyle) { DragLabelCache() }
   val textMeasurer = rememberTextMeasurer()
+  val dragLabelCache = remember(dragLabelStyle, textMeasurer) { DragLabelCache() }
 
   val ratingSize = MaterialTheme.typography.labelLarge.fontSize
   val ratingTextPaint =
@@ -161,7 +161,10 @@ fun AllTimelines(
   val currentTimeState = remember { mutableStateOf(Instant.now()) }
   val lifecycleOwner = LocalLifecycleOwner.current
   LaunchedEffect(isShowingCurrentTime, model.startTime, model.widthInSeconds, lifecycleOwner) {
-    if (!isShowingCurrentTime || !model.isOngoingAt(Instant.now())) return@LaunchedEffect
+    if (!isShowingCurrentTime) return@LaunchedEffect
+    val initialNow = Instant.now()
+    currentTimeState.value = initialNow
+    if (!model.isOngoingAt(initialNow)) return@LaunchedEffect
     lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
       while (true) {
         val now = Instant.now()
@@ -289,6 +292,7 @@ fun AllTimelines(
 
   // Haptic feedback for satisfying timeline scrubbing
   val performHaptic = rememberHaptic()
+  val latestPerformHaptic = androidx.compose.runtime.rememberUpdatedState(performHaptic)
   val lastHapticX = remember { mutableFloatStateOf(0f) }
   val hapticThreshold = 15f
 
@@ -298,20 +302,20 @@ fun AllTimelines(
               .pointerInput(Unit) {
                 detectHorizontalDragGestures(
                     onDragStart = { startOffset ->
-                      performHaptic(HapticType.HEAVY_CLICK)
+                      latestPerformHaptic.value(HapticType.HEAVY_CLICK)
                       lastHapticX.floatValue = startOffset.x
                     },
                     onHorizontalDrag = { change, _ ->
                       change.consume()
                       dragPointState.value = change.position
                       if (abs(change.position.x - lastHapticX.floatValue) >= hapticThreshold) {
-                        performHaptic(HapticType.TIMELINE_SCRUB)
+                        latestPerformHaptic.value(HapticType.TIMELINE_SCRUB)
                         lastHapticX.floatValue = change.position.x
                       }
                     },
                     onDragEnd = {
                       dragPointState.value = null
-                      performHaptic(HapticType.CLICK)
+                      latestPerformHaptic.value(HapticType.CLICK)
                     },
                     onDragCancel = { dragPointState.value = null },
                 )
@@ -796,6 +800,7 @@ private fun DrawScope.drawDragTimeLabelWithBackground(
     showSleepStages: Boolean,
     vitalSeriesWithGaps: List<VitalSeriesWithGap>,
 ) {
+  if (pixelsPerSec <= 0f) return
   val secondsAtDragPoint = horizontallyLimitedDragPoint.x / pixelsPerSec
   val timeAtDragPoint = model.startTime.plusSeconds(secondsAtDragPoint.toLong())
   val textHeight = max(0f, horizontallyLimitedDragPoint.y - dragPointToTextVerticalDistance)

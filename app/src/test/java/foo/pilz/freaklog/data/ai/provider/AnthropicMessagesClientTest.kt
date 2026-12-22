@@ -268,4 +268,50 @@ class AnthropicMessagesClientTest {
     val body = JSONObject(server.takeRequest().body.readUtf8())
     assertThat(body.getDouble("temperature")).isEqualTo(0.5)
   }
+
+  @Test
+  fun concatenatesSignatureDeltasPreservesInitialInputAndSynthesizesMissingIds() = runBlocking {
+    server.enqueue(
+        sse(
+            start(0, """{"type":"thinking","thinking":""}"""),
+            delta(0, """{"type":"thinking_delta","thinking":"t"}"""),
+            delta(0, """{"type":"signature_delta","signature":"PART1"}"""),
+            delta(0, """{"type":"signature_delta","signature":"PART2"}"""),
+            stop(0),
+            start(1, """{"type":"tool_use","id":"tu1","name":"lookup","input":{"q":"mdma"}}"""),
+            stop(1),
+            stopReason("tool_use"),
+        ),
+    )
+    val done =
+        client.stream(request(AiMessage.User("hi"))).toList().last() as AiStreamEvent.Completed
+    val content = done.message.native!!.json.getJSONArray("content")
+    assertThat(content.getJSONObject(0).getString("signature")).isEqualTo("PART1PART2")
+    assertThat(done.message.toolCalls.single().args["q"]).isEqualTo("mdma")
+
+    val crossProviderReq =
+        AiChatRequest(
+            model = "claude-test",
+            system = "sys",
+            messages =
+                listOf(
+                    AiMessage.User("hi"),
+                    AiMessage.Assistant(
+                        text = "",
+                        toolCalls = listOf(AiToolCall(null, "lookup", mapOf("q" to "x"))),
+                    ),
+                    AiMessage.ToolResults(
+                        listOf(AiToolResult(null, "lookup", JSONObject().put("ok", true)))
+                    ),
+                ),
+            tools = emptyList(),
+            maxOutputTokens = 256,
+        )
+    val msgs = client.buildBody(crossProviderReq).getJSONArray("messages")
+    val useId = msgs.getJSONObject(1).getJSONArray("content").getJSONObject(0).getString("id")
+    val resultId =
+        msgs.getJSONObject(2).getJSONArray("content").getJSONObject(0).getString("tool_use_id")
+    assertThat(useId).isEqualTo("call_0_0")
+    assertThat(resultId).isEqualTo("call_0_0")
+  }
 }

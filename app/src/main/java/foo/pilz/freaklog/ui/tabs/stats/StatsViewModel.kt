@@ -283,10 +283,10 @@ internal object StatsCalculator {
     val isSingleDayBucket = option.oneBucketSize == Period.ofDays(1)
     val sortedFiltered = filtered.sortedBy { it.data.ingestion.time }
     val buckets = ArrayDeque<StatsChartBucket>(option.bucketCount)
-    var bucketEnd = endOfToday
     var ingestionIndex = sortedFiltered.lastIndex
-    repeat(option.bucketCount) {
-      val bucketStart = bucketEnd.minus(option.oneBucketSize)
+    for (i in 0 until option.bucketCount) {
+      val bucketEnd = endOfToday.minus(option.oneBucketSize.multipliedBy(i))
+      val bucketStart = endOfToday.minus(option.oneBucketSize.multipliedBy(i + 1))
       val bucketStartInstant = bucketStart.toInstant()
       val bucketEndInstant = bucketEnd.toInstant()
       while (
@@ -327,7 +327,6 @@ internal object StatsCalculator {
               items = items,
           )
       )
-      bucketEnd = bucketStart
     }
     return buckets.toList()
   }

@@ -33,17 +33,17 @@ fun MoleculeStructureView(
     substanceName: String,
     modifier: Modifier = Modifier,
 ) {
-  val initial = remember(svg) { MoleculeDrawing.getCached(svg) }
-  val drawingState by
-      produceState<MoleculeDrawing?>(initialValue = initial, key1 = svg) {
-        if (value == null) {
-          value = withContext(Dispatchers.Default) { MoleculeDrawing.parse(svg) }
+  val cached = remember(svg) { MoleculeDrawing.getCached(svg) }
+  val parsed by
+      produceState<Pair<String, MoleculeDrawing?>?>(initialValue = null, key1 = svg) {
+        if (cached == null) {
+          value = svg to withContext(Dispatchers.Default) { MoleculeDrawing.parse(svg) }
         }
       }
-  val drawing = drawingState ?: return
+  val drawing = (cached ?: parsed?.takeIf { it.first == svg }?.second) ?: return
   val vbWidth = drawing.viewBox.width
   val vbHeight = drawing.viewBox.height
-  if (vbWidth <= 0f || vbHeight <= 0f) return
+  if (!vbWidth.isFinite() || !vbHeight.isFinite() || vbWidth <= 0f || vbHeight <= 0f) return
   val foregroundColor = MaterialTheme.colorScheme.onSurface
   val strokesByWidth = remember(drawing) { buildStrokesByWidth(drawing) }
 

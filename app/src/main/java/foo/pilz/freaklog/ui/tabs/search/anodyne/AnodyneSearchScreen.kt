@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Clear
@@ -167,7 +167,11 @@ private fun AnodyneSearchContent(
         }
       } else {
         LazyColumn(modifier = Modifier.fillMaxSize()) {
-          items(state.entries, key = { it.title }, contentType = { "entry" }) { entry ->
+          itemsIndexed(
+              state.entries,
+              key = { index, entry -> "${index}_${entry.title}" },
+              contentType = { _, _ -> "entry" },
+          ) { _, entry ->
             AnodyneIndexEntryRow(
                 entry = entry,
                 onClick = { onSelectEntry(entry) },

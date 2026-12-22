@@ -169,16 +169,23 @@ val settingsSearchIndex: List<SettingsSearchEntry> =
  * Entries whose label, category title or keywords contain every word of [query], ignoring case.
  * Label matches rank first. A blank query matches nothing.
  */
+private val WHITESPACE_REGEX = Regex("\\s+")
+
 fun searchSettings(
     query: String,
     index: List<SettingsSearchEntry> = settingsSearchIndex,
 ): List<SettingsSearchEntry> {
-  val words = query.lowercase().split(' ').filter { it.isNotBlank() }
+  val words =
+      query.lowercase(java.util.Locale.ROOT).split(WHITESPACE_REGEX).filter { it.isNotBlank() }
   if (words.isEmpty()) return emptyList()
   return index
       .filter { entry ->
-        val haystack = "${entry.label} ${entry.category.title} ${entry.keywords}".lowercase()
+        val haystack =
+            "${entry.label} ${entry.category.title} ${entry.keywords}"
+                .lowercase(java.util.Locale.ROOT)
         words.all { it in haystack }
       }
-      .sortedBy { entry -> if (words.all { it in entry.label.lowercase() }) 0 else 1 }
+      .sortedBy { entry ->
+        if (words.all { it in entry.label.lowercase(java.util.Locale.ROOT) }) 0 else 1
+      }
 }

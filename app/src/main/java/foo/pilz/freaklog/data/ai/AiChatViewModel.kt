@@ -146,6 +146,7 @@ constructor(
   private var experienceId: Int? = null
   private var initialized = false
   private var currentSessionId: String? = null
+  private var activeSessionConfigKey: String? = null
   private var conversation: AiConversation? = null
   private var activeJob: Job? = null
   private var contextJob: Job? = null
@@ -167,6 +168,7 @@ constructor(
           conversation = null
           initialized = false
           currentSessionId = null
+          activeSessionConfigKey = null
           // Profiles are settings, not chat content; the profile flow won't re-emit them.
           _uiState.update {
             AiChatUiState(profiles = it.profiles, activeProfileId = it.activeProfileId)
@@ -203,13 +205,32 @@ constructor(
 
   fun initialize(expId: Int?) {
     if (auth.shouldLock.value) return
-    if (initialized && experienceId == expId && conversation != null) return
+    if (initialized && experienceId == expId && conversation != null && currentSessionId != null) {
+      if (!_uiState.value.isAssistantBusy) {
+        val token = sessionToken
+        viewModelScope.launch {
+          val latestKey =
+              runCatching { repository.currentSessionConfigKey() }.getOrNull() ?: return@launch
+          if (
+              token != sessionToken ||
+                  auth.shouldLock.value ||
+                  _uiState.value.isAssistantBusy ||
+                  latestKey == activeSessionConfigKey
+          ) {
+            return@launch
+          }
+          refreshConversationForCurrentConfig(expId)
+        }
+      }
+      return
+    }
     initialized = true
     experienceId = expId
     contextJob?.cancel()
     sessionToken++
     val token = sessionToken
     conversation = null
+    activeSessionConfigKey = null
     contextJob = viewModelScope.launch {
       _uiState.update {
         it.copy(
@@ -233,6 +254,33 @@ constructor(
     }
   }
 
+  private fun refreshConversationForCurrentConfig(expId: Int?) {
+    val existingChat = conversation
+    val existingItems = _uiState.value.items
+    val savedHistory = existingChat?.messages.orEmpty()
+    val savedLastTurn = existingChat?.isLastTurnInHistory
+    contextJob?.cancel()
+    sessionToken++
+    val token = sessionToken
+    contextJob = viewModelScope.launch {
+      val result =
+          repository.createChatSession(
+              experienceId = expId,
+              initialHistory = savedHistory,
+              initialLastTurnInHistory = savedLastTurn,
+          )
+      if (token != sessionToken || auth.shouldLock.value || _uiState.value.isAssistantBusy) {
+        return@launch
+      }
+      applySessionResult(
+          result,
+          restoredItems =
+              if (existingItems.any { it is ChatItem.Message && it.isUser }) existingItems
+              else null,
+      )
+    }
+  }
+
   fun clearChat() {
     activeJob?.cancel()
     startNewChat()
@@ -240,8 +288,10 @@ constructor(
 
   /** Makes [profileId] the active profile and starts a new chat with it. */
   fun switchProfile(profileId: String) {
+    if (auth.shouldLock.value) return
     activeJob?.cancel()
     viewModelScope.launch {
+      if (auth.shouldLock.value) return@launch
       profileStore.setActive(profileId)
       startNewChat()
     }
@@ -253,6 +303,7 @@ constructor(
     sessionToken++
     val token = sessionToken
     conversation = null
+    activeSessionConfigKey = null
     contextJob = viewModelScope.launch {
       val saved = historyStore.getSession(sessionId) ?: return@launch
       if (token != sessionToken || auth.shouldLock.value) return@launch
@@ -263,7 +314,14 @@ constructor(
   fun deleteSession(sessionId: String) {
     if (auth.shouldLock.value || _uiState.value.isAssistantBusy) return
     viewModelScope.launch {
-      historyStore.delete(sessionId)
+      try {
+        historyStore.delete(sessionId)
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (e: Exception) {
+        Log.w(TAG, "Failed to delete saved chat session", e)
+        return@launch
+      }
       if (sessionId == currentSessionId) {
         startNewChat()
       }
@@ -284,6 +342,7 @@ constructor(
     sessionToken++
     val token = sessionToken
     conversation = null
+    activeSessionConfigKey = null
     currentSessionId = UUID.randomUUID().toString()
     contextJob = viewModelScope.launch {
       _uiState.update {
@@ -315,10 +374,19 @@ constructor(
           currentSessionId = saved.id,
       )
     }
+    val restoredHistory = saved.history.map { it.toAiMessage() }
+    val inferredLastTurn =
+        saved.lastTurnInHistory
+            ?: (restoredHistory.any { it is foo.pilz.freaklog.data.ai.provider.AiMessage.User } &&
+                saved.items.count { it.isUser } ==
+                    restoredHistory.count {
+                      it is foo.pilz.freaklog.data.ai.provider.AiMessage.User
+                    })
     val result =
         repository.createChatSession(
             experienceId = saved.experienceId,
-            initialHistory = saved.history.map { it.toAiMessage() },
+            initialHistory = restoredHistory,
+            initialLastTurnInHistory = inferredLastTurn,
         )
     if (token != sessionToken || auth.shouldLock.value) return
     applySessionResult(result, restoredItems = saved.items.map { it.toChatItem() })
@@ -366,6 +434,7 @@ constructor(
           }
       is AiChatSessionResult.Ready -> {
         conversation = result.conversation
+        activeSessionConfigKey = result.configKey
         val initialItems =
             if (!restoredItems.isNullOrEmpty()) {
               restoredItems
@@ -414,8 +483,11 @@ constructor(
     val turn = TurnRenderer(placeholder.id, token)
     activeJob = viewModelScope.launch {
       try {
-        chat.send(text).collect { event -> turn.handle(event) }
+        chat.send(text, turnId = userMsg.id).collect { event -> turn.handle(event) }
       } catch (ce: CancellationException) {
+        if (token == sessionToken && !auth.shouldLock.value) {
+          turn.flushFinal()
+        }
         throw ce
       } catch (t: Throwable) {
         Log.e(TAG, "Chat turn failed", t)
@@ -424,7 +496,7 @@ constructor(
             discardText = (t as? AiException)?.discardPartial == true,
         )
       } finally {
-        activeJob = null
+        if (activeJob === coroutineContext[Job]) activeJob = null
       }
     }
   }
@@ -465,15 +537,14 @@ constructor(
   fun retryLastTurn() {
     if (auth.shouldLock.value || _uiState.value.isAssistantBusy) return
     val chat = conversation ?: return
-    val text =
-        chat.rollbackLastTurn()
-            ?: (_uiState.value.items.lastOrNull { it is ChatItem.Message && it.isUser }
-                    as? ChatItem.Message)
-                ?.text
-            ?: return
+    val items = _uiState.value.items
+    val lastUserIdx = items.indexOfLast { it is ChatItem.Message && it.isUser }
+    val lastUserMsg = items.getOrNull(lastUserIdx) as? ChatItem.Message ?: return
+    val userOccurrenceIndex = items.take(lastUserIdx).count { it is ChatItem.Message && it.isUser }
+    val text = chat.rollbackToTurn(lastUserMsg.id, userOccurrenceIndex) ?: lastUserMsg.text
     _uiState.update { state ->
-      val lastUser = state.items.indexOfLast { it is ChatItem.Message && it.isUser }
-      state.copy(items = if (lastUser < 0) state.items else state.items.take(lastUser))
+      val idx = state.items.indexOfLast { it is ChatItem.Message && it.isUser }
+      state.copy(items = if (idx < 0) state.items else state.items.take(idx))
     }
     sendMessage(text)
   }
@@ -482,11 +553,14 @@ constructor(
   fun editAndResend(messageId: String, newText: String) {
     val trimmed = newText.trim()
     if (auth.shouldLock.value || trimmed.isBlank() || _uiState.value.isAssistantBusy) return
+    val chat = conversation ?: return
     val items = _uiState.value.items
     val msgIndex = items.indexOfFirst { it is ChatItem.Message && it.id == messageId && it.isUser }
     if (msgIndex < 0) return
     val userOccurrenceIndex = items.take(msgIndex).count { it is ChatItem.Message && it.isUser }
-    conversation?.rollbackToUserMessage(userOccurrenceIndex)
+    val candidateTurnIds =
+        items.drop(msgIndex).filterIsInstance<ChatItem.Message>().filter { it.isUser }.map { it.id }
+    chat.rollbackFromAnyTurn(candidateTurnIds, userOccurrenceIndex)
     _uiState.update { state -> state.copy(items = items.take(msgIndex)) }
     sendMessage(trimmed)
   }
@@ -510,8 +584,17 @@ constructor(
             updatedAtEpochMs = System.currentTimeMillis(),
             items = state.items.map { it.toSaved() },
             history = chat.messages.map { it.toSaved() },
+            lastTurnInHistory = chat.isLastTurnInHistory,
         )
-    viewModelScope.launch { historyStore.upsert(session) }
+    viewModelScope.launch {
+      try {
+        historyStore.upsert(session)
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (e: Exception) {
+        Log.w(TAG, "Failed to persist chat session", e)
+      }
+    }
   }
 
   /**
@@ -639,6 +722,13 @@ constructor(
       }
       _uiState.update { it.copy(isAssistantBusy = false, statusMessage = null, canRetry = true) }
       persistCurrentSession()
+    }
+
+    fun flushFinal() {
+      if (token != sessionToken) return
+      if (text.isNotEmpty() || thinking.isNotEmpty()) {
+        flush(streaming = false, thinkingActive = false)
+      }
     }
 
     private fun flush(

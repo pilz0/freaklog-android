@@ -17,6 +17,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.health.connect.client.PermissionController
@@ -26,6 +27,9 @@ import foo.pilz.freaklog.ui.components.NavigateBackButton
 import foo.pilz.freaklog.ui.tabs.journal.experience.bloodpressure.BloodPressureScreenContent
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.BloodPressureHealthConnect
 import foo.pilz.freaklog.ui.theme.LocalSpacing
+import foo.pilz.freaklog.ui.utils.hasHealthPermissions
+import foo.pilz.freaklog.ui.utils.isHealthConnectAvailable
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -51,25 +55,13 @@ fun AddBloodPressureScreen(
             navigationIcon = { NavigateBackButton() },
             title = { Text("Add blood pressure measurement") },
             actions = {
-              IconButton(
-                  onClick = {
-                    if (viewModel.isInputValid) {
-                      writePermissionLauncher.launch(BloodPressureHealthConnect.writePermissions)
-                    } else {
-                      Toast.makeText(
-                              context,
-                              "Enter valid systolic and diastolic values",
-                              Toast.LENGTH_SHORT,
-                          )
-                          .show()
-                    }
-                  }
-              ) {
-                Icon(
-                    Icons.Filled.Done,
-                    contentDescription = "Save",
-                )
-              }
+              SaveBloodPressureButton(
+                  viewModel = viewModel,
+                  onRequestPermission = {
+                    writePermissionLauncher.launch(BloodPressureHealthConnect.writePermissions)
+                  },
+                  onDone = navigateBack,
+              )
             },
         )
       }
@@ -94,5 +86,52 @@ fun AddBloodPressureScreen(
           diastolicError = viewModel.fieldErrors.diastolic,
       )
     }
+  }
+}
+
+@Composable
+private fun SaveBloodPressureButton(
+    viewModel: AddBloodPressureViewModel,
+    onRequestPermission: () -> Unit,
+    onDone: () -> Unit,
+) {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  IconButton(
+      onClick = {
+        when {
+          !viewModel.isInputValid ->
+              Toast.makeText(
+                      context,
+                      "Enter valid systolic and diastolic values",
+                      Toast.LENGTH_SHORT,
+                  )
+                  .show()
+          !isHealthConnectAvailable(context) ->
+              Toast.makeText(
+                      context,
+                      "Health Connect is not available",
+                      Toast.LENGTH_SHORT,
+                  )
+                  .show()
+          else ->
+              scope.launch {
+                val granted =
+                    runCatching {
+                          hasHealthPermissions(
+                              context,
+                              BloodPressureHealthConnect.writePermissions,
+                          )
+                        }
+                        .getOrDefault(false)
+                if (granted) viewModel.onDoneTap(onDone = onDone) else onRequestPermission()
+              }
+        }
+      }
+  ) {
+    Icon(
+        Icons.Filled.Done,
+        contentDescription = "Save",
+    )
   }
 }

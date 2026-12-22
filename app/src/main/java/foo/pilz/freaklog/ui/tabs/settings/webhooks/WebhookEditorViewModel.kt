@@ -56,30 +56,33 @@ constructor(
    * Guard so [save] cannot persist the in-memory defaults for [useFreakQuery] /
    * [freakQuerySeparator] before the async load in [init] finishes.
    */
-  private var isPrefsLoaded: Boolean = false
+  private var isPrefsLoaded by mutableStateOf(false)
 
   val isExisting: Boolean
     get() = webhookId != null
 
   init {
     viewModelScope.launch {
-      useFreakQuery = userPreferences.webhookUseFreakQueryFlow.first()
-      freakQuerySeparator = userPreferences.webhookFreakQuerySeparatorFlow.first()
-      isPrefsLoaded = true
+      try {
+        useFreakQuery = userPreferences.webhookUseFreakQueryFlow.first()
+        freakQuerySeparator = userPreferences.webhookFreakQuerySeparatorFlow.first()
 
-      val id = webhookId ?: return@launch
-      val existing = webhookRepository.getById(id) ?: return@launch
-      name = existing.name
-      url = existing.url
-      displayName = existing.displayName
-      template = existing.template
-      sendTimedNotes = existing.sendTimedNotes
-      timedNoteTemplate = existing.timedNoteTemplate
-      sendBloodPressure = existing.sendBloodPressure
-      bloodPressureTemplate = existing.bloodPressureTemplate
-      isHyperlinked = existing.isHyperlinked
-      isEnabled = existing.isEnabled
-      sortOrder = existing.sortOrder
+        val id = webhookId ?: return@launch
+        val existing = webhookRepository.getById(id) ?: return@launch
+        name = existing.name
+        url = existing.url
+        displayName = existing.displayName
+        template = existing.template
+        sendTimedNotes = existing.sendTimedNotes
+        timedNoteTemplate = existing.timedNoteTemplate
+        sendBloodPressure = existing.sendBloodPressure
+        bloodPressureTemplate = existing.bloodPressureTemplate
+        isHyperlinked = existing.isHyperlinked
+        isEnabled = existing.isEnabled
+        sortOrder = existing.sortOrder
+      } finally {
+        isPrefsLoaded = true
+      }
     }
   }
 

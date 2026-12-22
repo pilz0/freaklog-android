@@ -242,6 +242,7 @@ fun ExportBackupScreen(viewModel: ExportBackupViewModel = hiltViewModel()) {
         ClinicianReportControls(
             settings = reportSettings,
             setSettings = viewModel::setReportSettings,
+            isGenerating = viewModel.isGeneratingReportFlow.collectAsStateWithLifecycle().value,
             onSharePdf = viewModel::shareReportPdf,
             onShareText = viewModel::shareReportText,
         )
@@ -411,6 +412,7 @@ private fun ExportFilterControls(
 private fun ClinicianReportControls(
     settings: ReportSettings,
     setSettings: (ReportSettings) -> Unit,
+    isGenerating: Boolean,
     onSharePdf: () -> Unit,
     onShareText: () -> Unit,
 ) {
@@ -458,8 +460,16 @@ private fun ClinicianReportControls(
       singleLine = true,
       modifier = Modifier.fillMaxWidth(),
   )
-  Button(onClick = onSharePdf, Modifier.fillMaxWidth()) { Text("Share PDF") }
-  OutlinedButton(onClick = onShareText, Modifier.fillMaxWidth()) { Text("Share as text") }
+  Button(onClick = onSharePdf, enabled = !isGenerating, modifier = Modifier.fillMaxWidth()) {
+    Text(if (isGenerating) "Preparing report…" else "Share PDF")
+  }
+  OutlinedButton(
+      onClick = onShareText,
+      enabled = !isGenerating,
+      modifier = Modifier.fillMaxWidth(),
+  ) {
+    Text("Share as text")
+  }
   Text(
       "Uses the export filters above. Only your own ingestions are included.",
       style = MaterialTheme.typography.bodySmall,

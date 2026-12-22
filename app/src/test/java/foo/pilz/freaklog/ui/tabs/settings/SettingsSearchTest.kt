@@ -35,4 +35,16 @@ class SettingsSearchTest {
     assertThat(index.mapNotNull { it.link }.toSet())
         .containsAtLeast(*(SettingsLink.entries - SettingsLink.WRAPPED).toTypedArray())
   }
+
+  @Test
+  fun searchMatchesAsciiCaseInsensitivelyUnderTurkishLocaleAndMultipleWhitespace() {
+    val previous = java.util.Locale.getDefault()
+    java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"))
+    try {
+      assertThat(searchSettings("ICON").map { it.label }.first()).isEqualTo("App icon")
+      assertThat(searchSettings("app\t\tlock").map { it.label }).isEqualTo(listOf("Lock journal"))
+    } finally {
+      java.util.Locale.setDefault(previous)
+    }
+  }
 }

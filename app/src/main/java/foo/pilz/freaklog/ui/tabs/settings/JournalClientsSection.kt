@@ -21,11 +21,16 @@ internal fun JournalClientsSection() {
   val context = LocalContext.current
   val access = remember(context) { JournalClientAccess(context.applicationContext) }
   var clients by remember { mutableStateOf(access.clients()) }
-  LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { clients = access.clients() }
+  var statusMessage by remember { mutableStateOf<String?>(null) }
+  LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+    clients = access.clients()
+    statusMessage = null
+  }
   Text("Journal access for other apps")
   Text(
       "Apps must request access first. Allowing an app lets it read your journal, including notes, in the background."
   )
+  statusMessage?.let { Text(it) }
   if (clients.isEmpty()) Text("No apps have requested journal access.")
   clients.forEach { client ->
     Text(client.packageName)
@@ -39,7 +44,13 @@ internal fun JournalClientsSection() {
                   )
                   .biometricAuthManager()
           if (!auth.shouldLock.value) {
-            access.setApproved(client, !client.approved)
+            statusMessage = null
+            try {
+              access.setApproved(client, !client.approved)
+            } catch (_: IllegalStateException) {
+              statusMessage =
+                  "Couldn't approve ${client.packageName}: app was removed or its signing identity changed."
+            }
             clients = access.clients()
           }
         }

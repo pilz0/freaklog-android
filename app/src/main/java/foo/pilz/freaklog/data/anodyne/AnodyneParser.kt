@@ -134,12 +134,21 @@ object AnodyneParser {
     }
   }
 
+  private fun safeHttpUrl(raw: String): String? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return null
+    val uri = runCatching { java.net.URI(trimmed) }.getOrNull() ?: return null
+    val scheme = uri.scheme?.lowercase(java.util.Locale.ROOT)
+    return if ((scheme == "http" || scheme == "https") && !uri.host.isNullOrBlank()) trimmed
+    else null
+  }
+
   private fun parseRedditReports(array: JSONArray?): List<AnodyneLink> {
     if (array == null) return emptyList()
     return (0 until array.length()).mapNotNull { i ->
       val rObj = array.optJSONObject(i) ?: return@mapNotNull null
       val repTitle = rObj.optString("title").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-      val url = rObj.optString("url").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+      val url = safeHttpUrl(rObj.optString("url")) ?: return@mapNotNull null
       AnodyneLink(AnodyneTextCleaner.clean(repTitle), url)
     }
   }
@@ -150,7 +159,7 @@ object AnodyneParser {
       val refObj = array.optJSONObject(i) ?: return@mapNotNull null
       val refName = refObj.optString("Name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
       val urlsArr = refObj.optJSONArray("Urls")
-      val link = urlsArr?.optJSONObject(0)?.optString("Link")?.takeIf { it.isNotBlank() }
+      val link = urlsArr?.optJSONObject(0)?.optString("Link")?.let(::safeHttpUrl)
       if (link != null) AnodyneLink(refName, link) else null
     }
   }

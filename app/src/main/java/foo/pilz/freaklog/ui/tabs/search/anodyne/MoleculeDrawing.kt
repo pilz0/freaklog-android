@@ -103,12 +103,15 @@ data class MoleculeDrawing(
         styles: MutableList<Style>,
         shapes: MutableList<MoleculeShape>,
     ): Rect? {
-      val name = parser.name.lowercase()
+      val name = parser.name.lowercase(java.util.Locale.ROOT)
       val parentStyle = styles.last()
 
       val fillAttr = parser.getAttributeValue(null, "fill")
       val strokeAttr = parser.getAttributeValue(null, "stroke")
-      val widthAttr = parser.getAttributeValue(null, "stroke-width")?.toFloatOrNull()
+      val widthAttr =
+          parser.getAttributeValue(null, "stroke-width")?.toFloatOrNull()?.takeIf {
+            it.isFinite() && it > 0f
+          }
 
       val fill = if (fillAttr != null) parsePaint(fillAttr) else parentStyle.fill
       val stroke = if (strokeAttr != null) parsePaint(strokeAttr) else parentStyle.stroke
@@ -141,10 +144,16 @@ data class MoleculeDrawing(
     private fun parseSvgViewBox(parser: XmlPullParser): Rect? {
       val vb = parser.getAttributeValue(null, "viewBox") ?: return null
       val nums = vb.split(SPLIT_COORDS_REGEX).mapNotNull { it.toFloatOrNull() }
-      if (nums.size == 4 && nums[2] > 0 && nums[3] > 0) {
-        return Rect(nums[0], nums[1], nums[0] + nums[2], nums[1] + nums[3])
+      if (nums.size != 4 || !nums.all { it.isFinite() }) return null
+      val width = nums[2]
+      val height = nums[3]
+      val maxX = nums[0] + width
+      val maxY = nums[1] + height
+      return if (width > 0 && height > 0 && maxX.isFinite() && maxY.isFinite()) {
+        Rect(nums[0], nums[1], maxX, maxY)
+      } else {
+        null
       }
-      return null
     }
 
     private fun parseLine(
@@ -240,7 +249,7 @@ data class MoleculeDrawing(
 
     private fun parsePaint(value: String?): MoleculePaint? {
       if (value == null || value == "none") return null
-      val clean = value.trim().removePrefix("#").lowercase()
+      val clean = value.trim().removePrefix("#").lowercase(java.util.Locale.ROOT)
       if (clean == "fff" || clean == "ffffff") return null
       val hex =
           if (clean.length == SHORT_HEX_LENGTH) clean.map { "$it$it" }.joinToString("") else clean

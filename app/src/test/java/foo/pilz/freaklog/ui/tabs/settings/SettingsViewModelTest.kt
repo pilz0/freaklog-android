@@ -88,6 +88,7 @@ class SettingsViewModelTest {
     every { appIconManager.currentIcon } returns MutableStateFlow(AppIcon.DEFAULT)
     every { appIconManager.selectIcon(any()) } returns true
     coEvery { experienceRepo.getAllReminders() } returns emptyList()
+    coEvery { experienceRepo.getAllIngestionsWithCompanions() } returns emptyList()
     coEvery { experienceRepo.deleteEverything() } returns Unit
     coEvery { aiChatHistoryStore.clearAll() } returns Unit
   }
@@ -102,12 +103,14 @@ class SettingsViewModelTest {
       runTest(testDispatcher) {
         val vm =
             SettingsViewModel(
+                mockk(relaxed = true),
                 experienceRepo,
                 userPreferences,
                 biometricAuthManager,
                 notificationScheduler,
                 appIconManager,
                 aiChatHistoryStore,
+                mockk(relaxed = true),
             )
         try {
           assertEquals(true, vm.isTimelineNotificationAutoStartFlow.first { it })
@@ -147,15 +150,24 @@ class SettingsViewModelTest {
   fun `deleteEverything respects lock state and cancels reminders when unlocked`() =
       runTest(testDispatcher) {
         val reminder = Reminder(id = 14, title = "Vitamins", hour = 9, minute = 0, isEnabled = true)
+        val oldIngestion =
+            foo.pilz.freaklog.data.room.experiences.relations.IngestionWithCompanion(
+                ingestion = foo.pilz.freaklog.testing.EntityBuilders.ingestion(id = 42),
+                substanceCompanion = null,
+            )
+        val hcSync = mockk<foo.pilz.freaklog.data.health.HealthConnectIngestionSync>(relaxed = true)
         coEvery { experienceRepo.getAllReminders() } returns listOf(reminder)
+        coEvery { experienceRepo.getAllIngestionsWithCompanions() } returns listOf(oldIngestion)
         val vm =
             SettingsViewModel(
+                mockk(relaxed = true),
                 experienceRepo,
                 userPreferences,
                 biometricAuthManager,
                 notificationScheduler,
                 appIconManager,
                 aiChatHistoryStore,
+                hcSync,
             )
         try {
           shouldLockFlow.value = true
@@ -163,12 +175,14 @@ class SettingsViewModelTest {
           advanceUntilIdle()
           coVerify(exactly = 0) { experienceRepo.deleteEverything() }
           coVerify(exactly = 0) { aiChatHistoryStore.clearAll() }
+          coVerify(exactly = 0) { hcSync.deleteIngestions(any()) }
 
           shouldLockFlow.value = false
           vm.deleteEverything()
           advanceUntilIdle()
           verify(exactly = 1) { notificationScheduler.cancelReminder(14) }
           coVerify(exactly = 1) { experienceRepo.deleteEverything() }
+          coVerify(exactly = 1) { hcSync.deleteIngestions(listOf(42)) }
           coVerify(exactly = 1) { aiChatHistoryStore.clearAll() }
         } finally {
           vm.viewModelScope.cancel()

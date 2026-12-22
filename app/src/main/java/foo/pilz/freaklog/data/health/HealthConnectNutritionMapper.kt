@@ -7,6 +7,7 @@ import foo.pilz.freaklog.data.room.experiences.entities.Ingestion
 import foo.pilz.freaklog.data.substances.classes.roa.DoseUnits
 import java.time.ZoneId
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 enum class NutrientField {
   CAFFEINE,
@@ -47,6 +48,11 @@ object HealthConnectNutritionMapper {
   private const val MAX_NUTRIENT_MG = 100_000.0
   private const val VITAMIN_D_IU_TO_MG = 0.000025
   private val whitespaceOrDash = Regex("[\\s-]+")
+  private val lastClientRecordVersion = AtomicLong(0L)
+
+  fun nextClientRecordVersion(): Long = lastClientRecordVersion.updateAndGet { prev ->
+    maxOf(prev + 1L, System.currentTimeMillis())
+  }
 
   private val aliasToField: Map<String, NutrientField> =
       mapOf(
@@ -154,7 +160,7 @@ object HealthConnectNutritionMapper {
       pureDose: Double?,
       unit: String?,
       zoneId: ZoneId = ZoneId.systemDefault(),
-      clientRecordVersion: Long = System.currentTimeMillis(),
+      clientRecordVersion: Long = nextClientRecordVersion(),
   ): NutritionRecord? {
     if (ingestion.id <= 0 || !ingestion.consumerName.isNullOrBlank()) return null
     val nutrient = resolveNutrient(ingestion.substanceName) ?: return null

@@ -420,9 +420,11 @@ class TimelineWidgetWorker(
 
     val entryPoint =
         EntryPointAccessors.fromApplication(applicationContext, WidgetEntryPoint::class.java)
-    if (entryPoint.userPreferences().isLockEnabledFlow.first()) {
-      MyAppWidget().updateAllPrivate(applicationContext)
-      return Result.success()
+    WidgetPrivacy.mutex.withLock {
+      if (entryPoint.userPreferences().isLockEnabledFlow.first()) {
+        MyAppWidget().updateAllPrivate(applicationContext)
+        return Result.success()
+      }
     }
     return try {
       updateTimelineWidget(entryPoint, appWidgetId)
@@ -447,16 +449,18 @@ class TimelineWidgetWorker(
             toInstant = now.plus(Duration.ofHours(12)),
         )
     if (allRecentIngestionsWithCompanions.isEmpty()) {
-      val staleFile = File(applicationContext.cacheDir, "widget_timeline_$appWidgetId.png")
-      if (staleFile.exists()) staleFile.delete()
       return commitWidgetState(
           entryPoint = entryPoint,
           appWidgetId = appWidgetId,
-          ingestionsText = "",
-          hasData = false,
-          substanceColorsJson = "{}",
-          imagePath = null,
-          mostRecentExperienceId = null,
+          state =
+              WidgetStateCommit(
+                  ingestionsText = "",
+                  hasData = false,
+                  substanceColorsJson = "{}",
+                  timelineModel = null,
+                  isDarkMode = false,
+                  mostRecentExperienceId = null,
+              ),
       )
     }
 
@@ -493,12 +497,6 @@ class TimelineWidgetWorker(
             now = now,
             isDarkMode = isDarkMode,
         )
-    val imagePath =
-        resolveWidgetGraphPath(
-            timelineModel = timelineModel,
-            appWidgetId = appWidgetId,
-            isDarkMode = isDarkMode,
-        )
     val hasData = timelineModel.hasContent || display.lines.isNotEmpty()
     val substanceColorsJson =
         JSONObject()
@@ -508,11 +506,15 @@ class TimelineWidgetWorker(
     return commitWidgetState(
         entryPoint = entryPoint,
         appWidgetId = appWidgetId,
-        ingestionsText = display.lines.joinToString("\n"),
-        hasData = hasData,
-        substanceColorsJson = substanceColorsJson,
-        imagePath = imagePath,
-        mostRecentExperienceId = if (hasData) display.mostRecentExperienceId else null,
+        state =
+            WidgetStateCommit(
+                ingestionsText = display.lines.joinToString("\n"),
+                hasData = hasData,
+                substanceColorsJson = substanceColorsJson,
+                timelineModel = timelineModel,
+                isDarkMode = isDarkMode,
+                mostRecentExperienceId = if (hasData) display.mostRecentExperienceId else null,
+            ),
     )
   }
 
@@ -529,7 +531,6 @@ class TimelineWidgetWorker(
     val substanceRepo = entryPoint.substanceRepository()
     val useIntranasalForRectal = entryPoint.userPreferences().useIntranasalForRectalFlow.first()
     val matchedBuiltIn = mutableListOf<foo.pilz.freaklog.data.substances.classes.Substance>()
-    val unmatchedNames = mutableListOf<String>()
     var builtInByLower: Map<String, foo.pilz.freaklog.data.substances.classes.Substance>? = null
     for (name in distinctNames) {
       val direct = substanceRepo.getSubstance(name)
@@ -545,13 +546,11 @@ class TimelineWidgetWorker(
         val ciMatch = lookup[name.trim().lowercase(java.util.Locale.ROOT)]
         if (ciMatch != null) {
           matchedBuiltIn.add(ciMatch)
-        } else {
-          unmatchedNames.add(name)
         }
       }
     }
     val customProfilesMap =
-        if (unmatchedNames.isEmpty()) {
+        if (distinctNames.isEmpty()) {
           emptyMap()
         } else {
           val customProfiles = entryPoint.customSubstanceProfiles()
@@ -564,7 +563,7 @@ class TimelineWidgetWorker(
                     .associateBy { it.substance.name }
               }
           val lowerKeys =
-              unmatchedNames.mapTo(HashSet()) { it.trim().lowercase(java.util.Locale.ROOT) }
+              distinctNames.mapTo(HashSet()) { it.trim().lowercase(java.util.Locale.ROOT) }
           allProfiles.filterKeys { it.trim().lowercase(java.util.Locale.ROOT) in lowerKeys }
         }
     return WidgetTimelineModel.buildSubstanceDurations(
@@ -679,14 +678,19 @@ class TimelineWidgetWorker(
     return null
   }
 
+  private data class WidgetStateCommit(
+      val ingestionsText: String,
+      val hasData: Boolean,
+      val substanceColorsJson: String,
+      val timelineModel: WidgetTimelineModel?,
+      val isDarkMode: Boolean,
+      val mostRecentExperienceId: Int?,
+  )
+
   private suspend fun commitWidgetState(
       entryPoint: WidgetEntryPoint,
       appWidgetId: Int,
-      ingestionsText: String,
-      hasData: Boolean,
-      substanceColorsJson: String,
-      imagePath: String?,
-      mostRecentExperienceId: Int?,
+      state: WidgetStateCommit,
   ): Result {
     WidgetPrivacy.mutex.withLock {
       if (entryPoint.userPreferences().isLockEnabledFlow.first()) {
@@ -694,7 +698,7 @@ class TimelineWidgetWorker(
         return Result.success()
       }
       val glanceId = GlanceAppWidgetManager(applicationContext).getGlanceIdBy(appWidgetId)
-      if (!hasData) {
+      if (!state.hasData) {
         val currentPrefs =
             getAppWidgetState(
                 context = applicationContext,
@@ -702,30 +706,46 @@ class TimelineWidgetWorker(
                 glanceId = glanceId,
             )
         val alreadyEmpty =
-            !(currentPrefs[WidgetKeys.HAS_DATA] ?: false) &&
-                !(currentPrefs[WidgetKeys.IS_LOADING] ?: false) &&
-                (currentPrefs[WidgetKeys.INGESTIONS_TEXT] ?: "").isEmpty() &&
+            currentPrefs[WidgetKeys.HAS_DATA] == false &&
+                currentPrefs[WidgetKeys.IS_LOADING] == false &&
+                currentPrefs[WidgetKeys.INGESTIONS_TEXT] == "" &&
                 currentPrefs[WidgetKeys.TIMELINE_IMAGE_PATH] == null &&
                 currentPrefs[WidgetKeys.MOST_RECENT_EXPERIENCE_ID] == null
-        if (alreadyEmpty) return Result.success()
+        if (alreadyEmpty) {
+          val staleFile = File(applicationContext.cacheDir, "widget_timeline_$appWidgetId.png")
+          if (staleFile.exists()) staleFile.delete()
+          return Result.success()
+        }
       }
+      val imagePath =
+          if (state.timelineModel != null) {
+            resolveWidgetGraphPath(
+                timelineModel = state.timelineModel,
+                appWidgetId = appWidgetId,
+                isDarkMode = state.isDarkMode,
+            )
+          } else {
+            val staleFile = File(applicationContext.cacheDir, "widget_timeline_$appWidgetId.png")
+            if (staleFile.exists()) staleFile.delete()
+            null
+          }
       updateAppWidgetState(
           context = applicationContext,
           definition = PreferencesGlanceStateDefinition,
           glanceId = glanceId,
       ) { prefs: Preferences ->
         prefs.toMutablePreferences().apply {
-          this[WidgetKeys.INGESTIONS_TEXT] = ingestionsText
-          this[WidgetKeys.HAS_DATA] = hasData
+          this[WidgetKeys.INGESTIONS_TEXT] = state.ingestionsText
+          this[WidgetKeys.HAS_DATA] = state.hasData
           this[WidgetKeys.IS_LOADING] = false
-          this[WidgetKeys.SUBSTANCE_COLORS] = substanceColorsJson
+          this[WidgetKeys.SUBSTANCE_COLORS] = state.substanceColorsJson
           if (imagePath != null) {
             this[WidgetKeys.TIMELINE_IMAGE_PATH] = imagePath
           } else {
             this.remove(WidgetKeys.TIMELINE_IMAGE_PATH)
           }
-          if (mostRecentExperienceId != null) {
-            this[WidgetKeys.MOST_RECENT_EXPERIENCE_ID] = mostRecentExperienceId
+          if (state.mostRecentExperienceId != null) {
+            this[WidgetKeys.MOST_RECENT_EXPERIENCE_ID] = state.mostRecentExperienceId
           } else {
             this.remove(WidgetKeys.MOST_RECENT_EXPERIENCE_ID)
           }

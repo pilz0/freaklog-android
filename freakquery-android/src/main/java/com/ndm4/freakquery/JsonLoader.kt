@@ -32,6 +32,9 @@ object FreakQueryLoader {
     } catch (e: JSONException) {
       android.util.Log.w("FreakQueryLoader", "Failed to parse JSON input", e)
       emptyList()
+    } catch (e: StackOverflowError) {
+      android.util.Log.w("FreakQueryLoader", "JSON input exceeded stack depth", e)
+      emptyList()
     }
   }
 
@@ -54,23 +57,24 @@ object FreakQueryLoader {
         emptyList()
       }
 
-  private fun exceedsMaxJsonDepth(json: String): Boolean {
+  internal fun exceedsMaxJsonDepth(json: String): Boolean {
     var depth = 0
-    var inString = false
+    var quoteChar: Char? = null
     var escaped = false
     for (ch in json) {
-      if (inString) {
+      if (quoteChar != null) {
         if (escaped) {
           escaped = false
         } else if (ch == '\\') {
           escaped = true
-        } else if (ch == '"') {
-          inString = false
+        } else if (ch == quoteChar) {
+          quoteChar = null
         }
         continue
       }
       when (ch) {
-        '"' -> inString = true
+        '"',
+        '\'' -> quoteChar = ch
         '{',
         '[' -> if (++depth > MAX_JSON_DEPTH) return true
         '}',

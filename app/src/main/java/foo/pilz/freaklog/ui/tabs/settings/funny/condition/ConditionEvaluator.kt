@@ -302,7 +302,7 @@ internal class Compiler {
         (value as? Value.Sym)?.name
             ?: (value as? Value.Str)?.v
             ?: error("Expected an interaction filter")
-    return InteractionFilter.valueOf(name.uppercase())
+    return InteractionFilter.valueOf(name.uppercase(java.util.Locale.ROOT))
   }
 
   private fun evalMember(receiver: Value, name: String, ctx: EvalContext): Value =
@@ -445,14 +445,17 @@ internal class Compiler {
       when (value) {
         is Value.RouteV -> value.v
         is Value.Sym ->
-            runCatching { AdministrationRoute.valueOf(value.name.uppercase()) }.getOrNull()
+            runCatching { AdministrationRoute.valueOf(value.name.uppercase(java.util.Locale.ROOT)) }
+                .getOrNull()
         else -> null
       }
 
   private fun asDose(value: Value): DoseClass? =
       when (value) {
         is Value.DoseV -> value.v
-        is Value.Sym -> runCatching { DoseClass.valueOf(value.name.uppercase()) }.getOrNull()
+        is Value.Sym ->
+            runCatching { DoseClass.valueOf(value.name.uppercase(java.util.Locale.ROOT)) }
+                .getOrNull()
         else -> null
       }
 

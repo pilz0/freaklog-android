@@ -251,10 +251,24 @@ class ClinicianReportTest {
                 ),
         )
 
+    val jan10 = LocalDate.of(2026, 1, 10).format(reportDateFormat)
     val full = report(exp, style = ReportStyle.THERAPY)
     assertThat(full.experiences.single().notes).isEqualTo("felt grief")
     assertThat(full.experiences.single().timedNotes.single().note).isEqualTo("calmer")
-    assertThat(full.toText()).contains("- 10 Jan 2026: Night 1 (+++)")
+    assertThat(full.toText()).contains("- $jan10: Night 1 (+++)")
+    assertThat(full.toText()).contains("  felt grief")
+    assertThat(full.toText()).contains(": calmer")
+
+    val untitled =
+        report(
+            experience(
+                    2,
+                    listOf(EntityBuilders.ingestion(substanceName = "Psilocybin", time = at(10))),
+                )
+                .let { it.copy(experience = it.experience.copy(title = "")) },
+            style = ReportStyle.THERAPY,
+        )
+    assertThat(untitled.toText()).contains("- $jan10: Untitled")
 
     val private =
         report(
@@ -265,6 +279,32 @@ class ClinicianReportTest {
     assertThat(private.experiences.single().notes).isEqualTo("")
     assertThat(private.experiences.single().timedNotes).isEmpty()
     assertThat(private.toText()).doesNotContain("grief")
+    assertThat(private.toText()).doesNotContain("calmer")
+  }
+
+  @Test
+  fun `route lowercasing uses root locale under Turkish locale`() {
+    val previous = java.util.Locale.getDefault()
+    java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"))
+    try {
+      val rep =
+          report(
+              experience(
+                  1,
+                  listOf(
+                      EntityBuilders.ingestion(
+                          substanceName = "Ketamine",
+                          administrationRoute = AdministrationRoute.INTRAVENOUS,
+                          time = at(10),
+                      )
+                  ),
+              )
+          )
+      assertThat(rep.ingestions.single().route).isEqualTo("intravenous")
+      assertThat(rep.substances.single().routes).containsExactly("intravenous")
+    } finally {
+      java.util.Locale.setDefault(previous)
+    }
   }
 
   @Test
@@ -286,9 +326,10 @@ class ClinicianReportTest {
             )
             .toText()
 
-    assertThat(text)
-        .contains("Period: 20 Jan 2026 – 31 Jan 2026 (12 days). Days with any use: 1 of 12.")
-    assertThat(text).contains("Alcohol: 1 day, 1×, oral; usually 20 g; last 20 Jan 2026")
+    val jan20 = LocalDate.of(2026, 1, 20).format(reportDateFormat)
+    val jan31 = LocalDate.of(2026, 1, 31).format(reportDateFormat)
+    assertThat(text).contains("Period: $jan20 – $jan31 (12 days). Days with any use: 1 of 12.")
+    assertThat(text).contains("Alcohol: 1 day, 1×, oral; usually 20 g; last $jan20")
     assertThat(text).doesNotContain("Experiences:")
   }
 

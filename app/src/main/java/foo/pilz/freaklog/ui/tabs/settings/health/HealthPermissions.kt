@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.feature.ExperimentalPersonalHealthRecordApi
@@ -19,15 +20,24 @@ import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.BloodPressureHealth
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.HeartRateHealthConnect
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.SleepHealthConnect
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.VitalKind
+import foo.pilz.freaklog.ui.utils.withOptionalHistoryPermission
 import kotlinx.coroutines.CancellationException
 
+internal val coreHealthConnectReadPermissions: Set<String> =
+    setOf(
+        HeartRateHealthConnect.readPermission,
+        SleepHealthConnect.readPermission,
+        BloodPressureHealthConnect.readPermission,
+    )
+
 internal val coreHealthConnectPermissions: Set<String> =
-    HeartRateHealthConnect.permissions +
-        SleepHealthConnect.permissions +
-        BloodPressureHealthConnect.permissions
+    coreHealthConnectReadPermissions + HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY
+
+internal val aiHealthConnectReadPermissions: Set<String> =
+    coreHealthConnectReadPermissions + BloodGlucoseHealthConnect.readPermission
 
 internal val aiHealthConnectPermissions: Set<String> =
-    coreHealthConnectPermissions + BloodGlucoseHealthConnect.permissions
+    aiHealthConnectReadPermissions + HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY
 
 internal val nutritionWritePermissions: Set<String> =
     setOf(HealthPermission.getWritePermission(NutritionRecord::class))
@@ -47,27 +57,27 @@ internal fun computeAiVitalsPermissionStatus(
     supportedExtraKinds: List<VitalKind>,
 ): AiVitalsPermissionStatus {
   val grantedLabels = buildList {
-    if (grantedPermissions.containsAll(HeartRateHealthConnect.permissions)) {
+    if (HeartRateHealthConnect.readPermission in grantedPermissions) {
       add(VitalsTypes.labelFor(VitalsTypes.HEART_RATE))
     }
-    if (grantedPermissions.containsAll(BloodPressureHealthConnect.permissions)) {
+    if (BloodPressureHealthConnect.readPermission in grantedPermissions) {
       add(VitalsTypes.labelFor(VitalsTypes.BLOOD_PRESSURE))
     }
-    if (grantedPermissions.containsAll(BloodGlucoseHealthConnect.permissions)) {
+    if (BloodGlucoseHealthConnect.readPermission in grantedPermissions) {
       add(VitalsTypes.labelFor(VitalsTypes.BLOOD_GLUCOSE))
     }
-    if (grantedPermissions.containsAll(SleepHealthConnect.permissions)) {
+    if (SleepHealthConnect.readPermission in grantedPermissions) {
       add(VitalsTypes.labelFor(VitalsTypes.SLEEP))
     }
     supportedExtraKinds.forEach { kind ->
-      if (grantedPermissions.containsAll(kind.permissions)) {
+      if (kind.readPermission in grantedPermissions) {
         add(VitalsTypes.labelFor(VitalsTypes.keyFor(kind)))
       }
     }
   }
   return AiVitalsPermissionStatus(
       grantedLabels = grantedLabels,
-      hasMissingPermissions = !grantedPermissions.containsAll(aiHealthConnectPermissions),
+      hasMissingPermissions = !grantedPermissions.containsAll(aiHealthConnectReadPermissions),
   )
 }
 
@@ -90,15 +100,16 @@ internal fun rememberVitalsToggle(
     onDenied: () -> Unit,
     onPermissionsChanged: () -> Unit,
 ): (Boolean) -> Unit {
+  val context = LocalContext.current
   val launcher =
       rememberLauncherForActivityResult(
           PermissionController.createRequestPermissionResultContract()
       ) { granted ->
         onPermissionsChanged()
         if (
-            granted.containsAll(HeartRateHealthConnect.permissions) ||
-                granted.containsAll(SleepHealthConnect.permissions) ||
-                granted.containsAll(BloodPressureHealthConnect.permissions)
+            HeartRateHealthConnect.readPermission in granted ||
+                SleepHealthConnect.readPermission in granted ||
+                BloodPressureHealthConnect.readPermission in granted
         ) {
           onEnable()
         } else {
@@ -106,7 +117,11 @@ internal fun rememberVitalsToggle(
         }
       }
   return { enable ->
-    if (enable) launcher.launch(coreHealthConnectPermissions) else onDisable()
+    if (enable) {
+      launcher.launch(withOptionalHistoryPermission(context, coreHealthConnectPermissions))
+    } else {
+      onDisable()
+    }
   }
 }
 
@@ -117,6 +132,7 @@ internal fun rememberExtraVitalToggle(
     onDenied: () -> Unit,
     onPermissionsChanged: () -> Unit,
 ): (VitalKind, Boolean) -> Unit {
+  val context = LocalContext.current
   var pendingKind by rememberSaveable { mutableStateOf<VitalKind?>(null) }
   val launcher =
       rememberLauncherForActivityResult(
@@ -125,7 +141,7 @@ internal fun rememberExtraVitalToggle(
         val kind = pendingKind ?: return@rememberLauncherForActivityResult
         pendingKind = null
         onPermissionsChanged()
-        if (granted.containsAll(kind.permissions)) {
+        if (kind.readPermission in granted) {
           onSave(kind, true)
         } else {
           onDenied()
@@ -134,7 +150,7 @@ internal fun rememberExtraVitalToggle(
   return { kind, enable ->
     if (enable) {
       pendingKind = kind
-      launcher.launch(kind.permissions)
+      launcher.launch(withOptionalHistoryPermission(context, kind.permissions))
     } else {
       onSave(kind, false)
     }

@@ -46,7 +46,7 @@ class HealthSettingsViewModelTest {
 
   @Test
   fun exposesFlowsFromUserPreferences() = runTest {
-    val vm = HealthSettingsViewModel(prefs, mockk(relaxed = true))
+    val vm = HealthSettingsViewModel(prefs, mockk(relaxed = true), this)
 
     vm.isVitalsEnabledFlow.test {
       assertThat(awaitItem()).isEqualTo(false)
@@ -97,7 +97,7 @@ class HealthSettingsViewModelTest {
 
   @Test
   fun delegatesSavesToUserPreferences() = runTest {
-    val vm = HealthSettingsViewModel(prefs, mockk(relaxed = true))
+    val vm = HealthSettingsViewModel(prefs, mockk(relaxed = true), this)
 
     vm.saveIsVitalsEnabled(true)
     vm.saveSleepStagesEnabled(false)

@@ -44,14 +44,23 @@ data class IngestionWithCompanionAndCustomUnit(
     get() = customUnit?.originalUnit ?: ingestion.units
 
   val pureDose: Double?
-    get() = customUnitDose?.calculatedDose ?: ingestion.dose
+    get() =
+        if (customUnit != null || ingestion.customUnitId != null) {
+          customUnitDose?.calculatedDose
+        } else {
+          ingestion.dose
+        }
 
   val isEstimate: Boolean
     get() = ingestion.isDoseAnEstimate || customUnit?.isEstimate ?: false
 
   val pureDoseStandardDeviation: Double?
     get() =
-        customUnitDose?.calculatedDoseStandardDeviation ?: ingestion.estimatedDoseStandardDeviation
+        if (customUnit != null || ingestion.customUnitId != null) {
+          customUnitDose?.calculatedDoseStandardDeviation
+        } else {
+          ingestion.estimatedDoseStandardDeviation
+        }
 
   val customUnitDose: CustomUnitDose?
     get() =

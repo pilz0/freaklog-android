@@ -172,71 +172,73 @@ class AnodyneSubstanceViewModel(
     isAdding = true
 
     viewModelScope.launch {
-      // Custom substance names are unique; open the existing one instead of a duplicate.
-      cRepo.getWithEverythingByName(name)?.let { existing ->
-        _phase.value =
-            currentPhase.copy(
-                localMatch =
-                    LocalSubstanceMatch.Custom(existing.substance.id, existing.substance.name)
-            )
-        isAdding = false
-        onCreated(existing.substance.id)
-        return@launch
-      }
-      val defaultUnit = unit
-      val description =
-          listOfNotNull(
-                  sub.healthEffects?.takeIf { it.isNotBlank() },
-                  sub.drugWarnings?.takeIf { it.isNotBlank() },
-                  sub.formula?.let { "Formula: $it" },
-                  sub.molarMass?.let { "Molar mass: $it" },
+      try {
+        // Custom substance names are unique; open the existing one instead of a duplicate.
+        cRepo.getWithEverythingByName(name)?.let { existing ->
+          _phase.value =
+              currentPhase.copy(
+                  localMatch =
+                      LocalSubstanceMatch.Custom(existing.substance.id, existing.substance.name)
               )
-              .joinToString("\n\n")
-
-      val customSubstance =
-          CustomSubstance(
-              name = name,
-              units = defaultUnit,
-              description = description,
-          )
-      val insertedId = eRepo.insert(customSubstance)
-
-      for (dosing in sub.dosing) {
-        val route = dosing.route ?: continue
-        val roa = CustomRoa(customSubstanceId = insertedId, route = route)
-        cRepo.upsertRoa(insertedId, roa)
-
-        val roaDose =
-            CustomRoaDose(
-                customSubstanceId = insertedId,
-                route = route,
-                units = dosing.unit ?: defaultUnit,
-                lightMin = dosing.light?.lower,
-                commonMin = dosing.common?.lower,
-                strongMin = dosing.strong?.lower,
-                heavyMin = dosing.heavy?.lower,
-            )
-        cRepo.upsertDose(insertedId, roaDose)
-      }
-
-      substanceRepo?.let { sRepo ->
-        val allCategories = sRepo.getAllCategories().map { it.name }
-        val matchedCategories =
-            sub.classes
-                .filter { tag ->
-                  allCategories.any { it.equals(tag, ignoreCase = true) }
-                }
-                .distinct()
-
-        for (category in matchedCategories) {
-          val canonicalCategory = allCategories.first { it.equals(category, ignoreCase = true) }
-          cRepo.assignCategory(insertedId, canonicalCategory)
+          onCreated(existing.substance.id)
+          return@launch
         }
-      }
+        val defaultUnit = unit
+        val description =
+            listOfNotNull(
+                    sub.healthEffects?.takeIf { it.isNotBlank() },
+                    sub.drugWarnings?.takeIf { it.isNotBlank() },
+                    sub.formula?.let { "Formula: $it" },
+                    sub.molarMass?.let { "Molar mass: $it" },
+                )
+                .joinToString("\n\n")
 
-      _phase.value = currentPhase.copy(localMatch = LocalSubstanceMatch.Custom(insertedId, name))
-      isAdding = false
-      onCreated(insertedId)
+        val customSubstance =
+            CustomSubstance(
+                name = name,
+                units = defaultUnit,
+                description = description,
+            )
+        val insertedId = eRepo.insert(customSubstance)
+
+        for (dosing in sub.dosing) {
+          val route = dosing.route ?: continue
+          val roa = CustomRoa(customSubstanceId = insertedId, route = route)
+          cRepo.upsertRoa(insertedId, roa)
+
+          val roaDose =
+              CustomRoaDose(
+                  customSubstanceId = insertedId,
+                  route = route,
+                  units = dosing.unit ?: defaultUnit,
+                  lightMin = dosing.light?.lower,
+                  commonMin = dosing.common?.lower,
+                  strongMin = dosing.strong?.lower,
+                  heavyMin = dosing.heavy?.lower,
+              )
+          cRepo.upsertDose(insertedId, roaDose)
+        }
+
+        substanceRepo?.let { sRepo ->
+          val allCategories = sRepo.getAllCategories().map { it.name }
+          val matchedCategories =
+              sub.classes
+                  .filter { tag ->
+                    allCategories.any { it.equals(tag, ignoreCase = true) }
+                  }
+                  .distinct()
+
+          for (category in matchedCategories) {
+            val canonicalCategory = allCategories.first { it.equals(category, ignoreCase = true) }
+            cRepo.assignCategory(insertedId, canonicalCategory)
+          }
+        }
+
+        _phase.value = currentPhase.copy(localMatch = LocalSubstanceMatch.Custom(insertedId, name))
+        onCreated(insertedId)
+      } finally {
+        isAdding = false
+      }
     }
   }
 

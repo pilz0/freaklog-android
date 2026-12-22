@@ -5,6 +5,7 @@ import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.BloodGlucoseRecord
 import androidx.health.connect.client.records.MealType
 import foo.pilz.freaklog.ui.utils.readHealthRecords
+import java.time.Duration
 import java.time.Instant
 
 data class BloodGlucoseReading(
@@ -18,14 +19,15 @@ data class BloodGlucoseReading(
 )
 
 object BloodGlucoseHealthConnect {
+  val readPermission: String = HealthPermission.getReadPermission(BloodGlucoseRecord::class)
   val permissions: Set<String> =
       setOf(
-          HealthPermission.getReadPermission(BloodGlucoseRecord::class),
+          readPermission,
           HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY,
       )
 
   suspend fun read(context: Context, start: Instant, end: Instant): List<BloodGlucoseReading> =
-      readHealthRecords(context, BloodGlucoseRecord::class, start, end)
+      readHealthRecords(context, BloodGlucoseRecord::class, start, end, lookback = Duration.ZERO)
           .filter { !it.time.isBefore(start) && !it.time.isAfter(end) }
           .map { it.toBloodGlucoseReading() }
           .sortedBy { it.time }

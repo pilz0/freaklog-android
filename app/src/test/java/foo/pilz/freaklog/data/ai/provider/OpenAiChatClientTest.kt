@@ -237,5 +237,34 @@ class OpenAiChatClientTest {
     val oBody = official.buildBody(req.copy(model = "o3-mini"))
     assertThat(oBody.getInt("max_completion_tokens")).isEqualTo(2048)
     assertThat(oBody.has("max_tokens")).isFalse()
+    assertThat(oBody.has("temperature")).isFalse()
+  }
+
+  @Test
+  fun synthesizesDeterministicIdsWhenMissingFromCrossProviderToolHistory() {
+    val req =
+        AiChatRequest(
+            model = "gpt-4o",
+            system = "sys",
+            messages =
+                listOf(
+                    AiMessage.User("hi"),
+                    AiMessage.Assistant(
+                        text = "",
+                        toolCalls = listOf(AiToolCall(null, "search", mapOf("q" to "lsd"))),
+                    ),
+                    AiMessage.ToolResults(
+                        listOf(AiToolResult(null, "search", JSONObject().put("ok", true)))
+                    ),
+                ),
+            tools = emptyList(),
+            maxOutputTokens = 256,
+        )
+    val body = client().buildBody(req)
+    val msgs = body.getJSONArray("messages")
+    val callId = msgs.getJSONObject(2).getJSONArray("tool_calls").getJSONObject(0).getString("id")
+    val resultId = msgs.getJSONObject(3).getString("tool_call_id")
+    assertThat(callId).isEqualTo("call_0_0")
+    assertThat(resultId).isEqualTo("call_0_0")
   }
 }

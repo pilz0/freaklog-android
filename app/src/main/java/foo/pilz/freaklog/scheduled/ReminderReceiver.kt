@@ -38,8 +38,9 @@ class ReminderReceiver : BroadcastReceiver() {
     scope.launch {
       try {
         val reminder = remindersRepository.getReminderById(reminderId) ?: return@launch
+        if (!reminder.isEnabled) return@launch
         notificationScheduler.postReminderNotification(reminder)
-        if (reminder.isEnabled) {
+        if (intent.action?.endsWith(".snooze") != true) {
           notificationScheduler.scheduleReminder(
               reminder = reminder,
               fromMillis = System.currentTimeMillis() + 1000L,

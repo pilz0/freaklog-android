@@ -380,7 +380,7 @@ constructor(
         }
     val arr = JSONArray()
     filtered.forEach { ing ->
-      arr.put(
+      val obj =
           JSONObject()
               .put("time", AI_DATE_FORMATTER.format(ing.time))
               .put("substance", ing.substanceName)
@@ -388,7 +388,8 @@ constructor(
               .put("units", ing.units ?: JSONObject.NULL)
               .put("route", ing.administrationRoute.name)
               .put("experience_id", ing.experienceId)
-      )
+      ing.consumerName?.takeIf { it.isNotBlank() }?.let { obj.put("consumer", it) }
+      arr.put(obj)
     }
     return JSONObject()
         .put("status", "success")
@@ -402,7 +403,8 @@ constructor(
     val from = Instant.now().minusSeconds(clampedDays * 24L * 60 * 60)
     // We need every ingestion in the window for grouping; cap the SQL fetch defensively at
     // 10k rows (5 years of ~5/day) so a runaway journal can't OOM the client.
-    val all = experienceDao.getIngestionsSince(from, 10_000)
+    val all =
+        experienceDao.getIngestionsSince(from, 10_000).filter { it.consumerName.isNullOrBlank() }
     val grouped = all.groupBy { it.substanceName }
     val arr = JSONArray()
     grouped.entries

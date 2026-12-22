@@ -1,7 +1,6 @@
 package foo.pilz.freaklog.provider
 
 import android.content.ContentProvider
-import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.UriMatcher
@@ -98,9 +97,8 @@ class JournalProvider : ContentProvider() {
           code.ingestions -> dao.providerIngestions(since, limit)
           code.ingestionsPublic -> dao.providerIngestionsPublic(since, limit)
           code.experiences -> dao.providerExperiences(limit)
-          code.ingestionById -> dao.providerIngestionById(ContentUris.parseId(uri).toInt())
-          code.ingestionPublicById ->
-              dao.providerIngestionPublicById(ContentUris.parseId(uri).toInt())
+          code.ingestionById -> dao.providerIngestionById(parsePositiveIntId(uri))
+          code.ingestionPublicById -> dao.providerIngestionPublicById(parsePositiveIntId(uri))
           code.ingestionChanges -> {
             val sinceLong =
                 ProviderQueryParams.parseSinceLong(
@@ -142,6 +140,10 @@ class JournalProvider : ContentProvider() {
   override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int =
       throw UnsupportedOperationException("Read-only provider")
 }
+
+internal fun parsePositiveIntId(uri: Uri): Int =
+    uri.lastPathSegment?.toIntOrNull()?.takeIf { it > 0 }
+        ?: throw IllegalArgumentException("Invalid id: $uri")
 
 /**
  * Throws for an external caller while app lock is enabled. This app's own process is always
