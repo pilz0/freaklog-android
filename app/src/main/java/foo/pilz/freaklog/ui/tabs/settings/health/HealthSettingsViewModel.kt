@@ -4,6 +4,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import foo.pilz.freaklog.data.health.HealthConnectIngestionSync
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.VitalKind
 import foo.pilz.freaklog.ui.tabs.settings.combinations.BloodPressureDisplay
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
@@ -18,6 +19,7 @@ class HealthSettingsViewModel
 @Inject
 constructor(
     private val userPreferences: UserPreferences,
+    private val healthConnectSync: HealthConnectIngestionSync,
 ) : ViewModel() {
 
   val isVitalsEnabledFlow: StateFlow<Boolean> =
@@ -115,6 +117,11 @@ constructor(
 
   fun saveHcWriteRecreationalMedications(value: Boolean) = viewModelScope.launch {
     userPreferences.saveHcWriteRecreationalMedications(value)
+  }
+
+  fun resyncMedications() = viewModelScope.launch {
+    healthConnectSync.resyncAll()
+    snackbarHostState.showSnackbar("Resync finished")
   }
 
   fun showMessage(message: String) = viewModelScope.launch {

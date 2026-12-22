@@ -88,6 +88,7 @@ data class HealthSettingsActions(
     val saveHcWriteRecreationalMedications: (Boolean) -> Unit,
     val saveAiVitalsEnabled: (Boolean) -> Unit,
     val installHealthConnect: () -> Unit,
+    val resyncMedications: () -> Unit,
     val requestAiVitalsPermissions: () -> Unit,
 )
 
@@ -202,6 +203,7 @@ private fun rememberHealthSettingsActions(
       saveHcWriteMedicationsEnabled = saveHcWriteMedicationsEnabled,
       saveHcWriteRecreationalMedications = viewModel::saveHcWriteRecreationalMedications,
       saveAiVitalsEnabled = viewModel::saveAiVitalsEnabled,
+      resyncMedications = viewModel::resyncMedications,
       installHealthConnect = {
         try {
           context.startActivity(healthConnectInstallIntent())
@@ -379,6 +381,16 @@ private fun HealthConnectExportCard(
             actions.saveHcWriteRecreationalMedications(enable)
           },
       )
+      HorizontalDivider()
+      TextButton(
+          onClick = {
+            performHaptic(HapticType.TOGGLE)
+            actions.resyncMedications()
+          },
+          modifier = Modifier.padding(horizontal = 8.dp),
+      ) {
+        Text("Resync past ingestions")
+      }
     }
   }
 }
@@ -520,6 +532,7 @@ fun HealthSettingsPreview() {
               saveHcWriteRecreationalMedications = {},
               saveAiVitalsEnabled = {},
               installHealthConnect = {},
+              resyncMedications = {},
               requestAiVitalsPermissions = {},
           ),
       snackbarHostState = remember { SnackbarHostState() },

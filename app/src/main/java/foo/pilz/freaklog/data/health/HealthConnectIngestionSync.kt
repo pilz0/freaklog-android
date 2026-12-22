@@ -218,6 +218,11 @@ internal constructor(
     }
   }
 
+  /** Re-writes every logged ingestion (past included) using the current Health Connect settings. */
+  suspend fun resyncAll() {
+    syncIngestions(experienceRepo.getAllIngestionsWithCompanions().map { it.ingestion })
+  }
+
   @OptIn(ExperimentalPersonalHealthRecordApi::class)
   suspend fun syncIngestion(ingestion: Ingestion) {
     syncIngestions(listOf(ingestion))
