@@ -69,11 +69,15 @@ class NavigationAndToolsE2ETest {
     compose.waitUntilAtLeastOneExists(hasContentDescription("Add"), timeoutMillis = 5_000)
   }
 
-  private fun openSettingsSubscreen(label: String, expectedTitle: String = label) {
+  private fun openSettingsSubscreen(category: String, label: String) {
+    compose.onNodeWithText(category).performScrollTo().performClick()
+    compose.waitUntilAtLeastOneExists(hasText(label), timeoutMillis = 10_000)
     compose.onNodeWithText(label).performScrollTo().performClick()
-    compose.waitUntilAtLeastOneExists(hasText(expectedTitle), timeoutMillis = 10_000)
+    compose.waitUntilAtLeastOneExists(hasText(label), timeoutMillis = 10_000)
     compose.onNodeWithContentDescription("Back").performClick()
-    compose.waitUntilAtLeastOneExists(hasText("Custom units"), timeoutMillis = 10_000)
+    compose.waitUntilAtLeastOneExists(hasText(category), timeoutMillis = 10_000)
+    compose.onNodeWithContentDescription("Back").performClick()
+    compose.waitUntilAtLeastOneExists(hasText("Substances & units"), timeoutMillis = 10_000)
   }
 
   @Test
@@ -87,6 +91,7 @@ class NavigationAndToolsE2ETest {
       runBlocking { preferences.saveFunnyConfig(FunnyConfig()) }
       acceptConditionsIfShown()
       compose.onNodeWithText("Settings").performClick()
+      compose.onNodeWithText("Fun").performScrollTo().performClick()
       val switch = compose.onNodeWithText("Ultra fun mode")
       switch.performScrollTo()
       compose.onNodeWithText("Freaklog Wrapped").assertDoesNotExist()
@@ -114,12 +119,12 @@ class NavigationAndToolsE2ETest {
     compose.onNodeWithContentDescription("Back").performClick()
 
     compose.onNodeWithText("Settings").performClick()
-    compose.waitUntilAtLeastOneExists(hasText("Custom units"), timeoutMillis = 10_000)
-    openSettingsSubscreen("Custom units")
-    openSettingsSubscreen("Substance groups")
-    openSettingsSubscreen("Reminders")
-    openSettingsSubscreen("Intake limits")
-    openSettingsSubscreen("FreakQuery shell")
+    compose.waitUntilAtLeastOneExists(hasText("Substances & units"), timeoutMillis = 10_000)
+    openSettingsSubscreen("Substances & units", "Custom units")
+    openSettingsSubscreen("Substances & units", "Substance groups")
+    openSettingsSubscreen("Notifications", "Reminders")
+    openSettingsSubscreen("Dosing & safety", "Intake limits")
+    openSettingsSubscreen("Integrations", "FreakQuery shell")
 
     compose.onNodeWithText("Drugs").performClick()
     compose.waitUntilAtLeastOneExists(hasText("25C-NBOMe"), timeoutMillis = 10_000)

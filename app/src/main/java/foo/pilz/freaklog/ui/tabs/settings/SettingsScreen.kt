@@ -18,10 +18,12 @@
 
 package foo.pilz.freaklog.ui.tabs.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,18 +37,24 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.Celebration
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.EmojiEvents
+import androidx.compose.material.icons.outlined.HealthAndSafety
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Medication
 import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.QuestionAnswer
 import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Timeline
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.outlined.Webhook
@@ -54,9 +62,12 @@ import androidx.compose.material.icons.outlined.Workspaces
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
@@ -77,9 +88,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.tooling.preview.Preview
@@ -87,10 +100,15 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import foo.pilz.freaklog.ui.VERSION_NAME
+import foo.pilz.freaklog.ui.components.EmptyScreenDisclaimer
+import foo.pilz.freaklog.ui.components.NavigateBackButton
 import foo.pilz.freaklog.ui.tabs.journal.experience.components.CardWithTitle
 import foo.pilz.freaklog.ui.tabs.settings.appicon.AppIcon
 import foo.pilz.freaklog.ui.tabs.settings.appicon.AppIconDialog
 import foo.pilz.freaklog.ui.tabs.settings.funny.FunnyConfig
+import foo.pilz.freaklog.ui.tabs.settings.lock.BiometricAvailability
+import foo.pilz.freaklog.ui.tabs.settings.lock.LockTimeOption
+import foo.pilz.freaklog.ui.theme.SearchBar
 import foo.pilz.freaklog.ui.theme.horizontalPadding
 import foo.pilz.freaklog.ui.utils.HapticType
 import foo.pilz.freaklog.ui.utils.rememberHaptic
@@ -99,16 +117,23 @@ import kotlinx.coroutines.launch
 
 @Preview
 @Composable
-fun SettingsPreview() {
-  SettingsScreen(
+fun SettingsMenuPreview() {
+  SettingsMenu(
+      openCategory = {},
+      open = {},
+      aiAssistantEnabled = false,
+      isLockEnabled = true,
+      isUltraFunModeEnabled = false,
+  )
+}
+
+@Preview
+@Composable
+fun SettingsCategoryPreview() {
+  SettingsCategoryScreen(
+      category = SettingsCategory.DOSING,
+      open = {},
       deleteEverything = {},
-      navigateToFAQ = {},
-      navigateToComboSettings = {},
-      navigateToSubstanceColors = {},
-      navigateToCustomUnits = {},
-      navigateToReminders = {},
-      navigateToWebhook = {},
-      navigateToFreakQueryShell = {},
       snackbarHostState = remember { SnackbarHostState() },
       areDosageDotsHidden = false,
       saveDosageDotsAreHidden = {},
@@ -130,57 +155,182 @@ fun SettingsPreview() {
       isDrugsHidden = false,
       saveIsDrugsHidden = {},
       saveHapticFeedbackEnabled = {},
-      navigateToAiAssistantSettings = {},
-      navigateToAnodyneSettings = {},
-      aiAssistantEnabled = false,
-      saveAiAssistantEnabled = {},
       isLockEnabled = false,
       saveLockEnabled = {},
-      lockTimeOption = foo.pilz.freaklog.ui.tabs.settings.lock.LockTimeOption.IMMEDIATELY,
+      lockTimeOption = LockTimeOption.IMMEDIATELY,
       saveLockTimeOption = {},
-      biometricAvailability =
-          foo.pilz.freaklog.ui.tabs.settings.lock.BiometricAvailability.AVAILABLE,
+      biometricAvailability = BiometricAvailability.AVAILABLE,
   )
 }
 
-@Suppress("LongParameterList")
+/** The settings tab: a searchable menu of [SettingsCategory] submenus. */
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
-    navigateToFAQ: () -> Unit,
-    navigateToWebhook: () -> Unit,
-    navigateToComboSettings: () -> Unit,
-    navigateToSubstanceColors: () -> Unit,
-    navigateToCustomUnits: () -> Unit,
-    navigateToCustomSubstances: () -> Unit = {},
-    navigateToSubstanceGroups: () -> Unit = {},
-    navigateToReminders: () -> Unit,
-    navigateToAchievements: () -> Unit = {},
-    navigateToWrapped: () -> Unit = {},
-    navigateToIntakeLimits: () -> Unit = {},
-    navigateToExportBackup: () -> Unit = {},
-    navigateToFreakQueryShell: () -> Unit = {},
-    navigateToAiAssistantSettings: () -> Unit,
-    navigateToAnodyneSettings: () -> Unit = {},
-    navigateToHealthSettings: () -> Unit = {},
+    openCategory: (SettingsCategory) -> Unit,
+    open: (SettingsLink) -> Unit,
 ) {
-  SettingsScreen(
-      navigateToFAQ = navigateToFAQ,
-      navigateToWebhook = navigateToWebhook,
-      navigateToComboSettings = navigateToComboSettings,
-      navigateToSubstanceColors = navigateToSubstanceColors,
-      navigateToCustomUnits = navigateToCustomUnits,
-      navigateToCustomSubstances = navigateToCustomSubstances,
-      navigateToSubstanceGroups = navigateToSubstanceGroups,
-      navigateToReminders = navigateToReminders,
-      navigateToAchievements = navigateToAchievements,
-      navigateToWrapped = navigateToWrapped,
-      navigateToIntakeLimits = navigateToIntakeLimits,
-      navigateToExportBackup = navigateToExportBackup,
-      navigateToFreakQueryShell = navigateToFreakQueryShell,
-      navigateToAiAssistantSettings = navigateToAiAssistantSettings,
-      navigateToAnodyneSettings = navigateToAnodyneSettings,
-      navigateToHealthSettings = navigateToHealthSettings,
+  SettingsMenu(
+      openCategory = openCategory,
+      open = open,
+      aiAssistantEnabled = viewModel.aiAssistantEnabledFlow.collectAsStateWithLifecycle().value,
+      isLockEnabled = viewModel.isLockEnabledFlow.collectAsStateWithLifecycle().value,
+      isUltraFunModeEnabled =
+          viewModel.funnyConfigFlow.collectAsStateWithLifecycle().value.isUltraFunModeEnabled,
+  )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsMenu(
+    openCategory: (SettingsCategory) -> Unit,
+    open: (SettingsLink) -> Unit,
+    aiAssistantEnabled: Boolean,
+    isLockEnabled: Boolean,
+    isUltraFunModeEnabled: Boolean,
+) {
+  val performHaptic = rememberHaptic()
+  var query by rememberSaveable { mutableStateOf("") }
+  // Back clears a search before it leaves the tab.
+  BackHandler(enabled = query.isNotEmpty()) { query = "" }
+
+  Scaffold(topBar = { TopAppBar(title = { Text("Settings") }) }) { padding ->
+    Column(
+        modifier = Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())
+    ) {
+      SearchBar(
+          searchText = query,
+          onChangeSearchText = { query = it },
+          placeholder = "Search settings",
+      )
+      Column(modifier = Modifier.padding(horizontal = horizontalPadding)) {
+        if (query.isBlank()) {
+          SettingsCategory.entries
+              .groupBy { it.group }
+              .values
+              .forEach { categories ->
+                SettingsCard {
+                  categories.forEachIndexed { index, category ->
+                    if (index > 0) HorizontalDivider()
+                    SettingsMenuRow(
+                        icon = category.icon,
+                        title = category.title,
+                        summary =
+                            category.summary(
+                                aiAssistantEnabled,
+                                isLockEnabled,
+                                isUltraFunModeEnabled,
+                            ),
+                    ) {
+                      performHaptic(HapticType.CLICK)
+                      category.directLink?.let(open) ?: openCategory(category)
+                    }
+                  }
+                }
+              }
+        } else {
+          val results = searchSettings(query)
+          if (results.isEmpty()) {
+            EmptyScreenDisclaimer(
+                title = "No settings found",
+                description = "Try another word, like \"backup\", \"lock\" or \"discord\".",
+                icon = Icons.Outlined.SearchOff,
+            )
+          } else {
+            SettingsCard {
+              results.forEachIndexed { index, entry ->
+                if (index > 0) HorizontalDivider()
+                SettingsMenuRow(
+                    icon = entry.category.icon,
+                    title = entry.label,
+                    summary = entry.category.title,
+                ) {
+                  performHaptic(HapticType.CLICK)
+                  entry.link?.let(open) ?: openCategory(entry.category)
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+private val SettingsCategory.icon: ImageVector
+  get() =
+      when (this) {
+        SettingsCategory.JOURNAL -> Icons.Outlined.Timeline
+        SettingsCategory.DOSING -> Icons.Outlined.HealthAndSafety
+        SettingsCategory.SUBSTANCES -> Icons.Outlined.Science
+        SettingsCategory.APPEARANCE -> Icons.Outlined.Palette
+        SettingsCategory.NOTIFICATIONS -> Icons.Outlined.Notifications
+        SettingsCategory.INTEGRATIONS -> Icons.Outlined.Hub
+        SettingsCategory.AI_ASSISTANT -> Icons.Outlined.SmartToy
+        SettingsCategory.FUN -> Icons.Outlined.Celebration
+        SettingsCategory.PRIVACY -> Icons.Outlined.Lock
+        SettingsCategory.ABOUT -> Icons.Outlined.Info
+      }
+
+/** What the submenu holds, led by the state that matters most where there is one. */
+private fun SettingsCategory.summary(
+    aiAssistantEnabled: Boolean,
+    isLockEnabled: Boolean,
+    isUltraFunModeEnabled: Boolean,
+): String =
+    when (this) {
+      SettingsCategory.JOURNAL -> "Timeline, dosage dots, substance heights"
+      SettingsCategory.DOSING -> "Redose recommendations, intake limits, interactions"
+      SettingsCategory.SUBSTANCES -> "Custom substances, custom units, substance groups"
+      SettingsCategory.APPEARANCE -> "Substance colors, visible tabs, app icon, haptics"
+      SettingsCategory.NOTIFICATIONS -> "Reminders, live notification"
+      SettingsCategory.INTEGRATIONS -> "Webhooks, AnodyneWiki, Health Connect, FreakQuery"
+      SettingsCategory.AI_ASSISTANT ->
+          (if (aiAssistantEnabled) "On" else "Off") + " · providers, models and tools"
+      SettingsCategory.FUN ->
+          if (isUltraFunModeEnabled) "Ultra fun mode on · Wrapped, achievements"
+          else "Ultra fun mode, achievements"
+      SettingsCategory.PRIVACY ->
+          (if (isLockEnabled) "App lock on" else "App lock off") + " · journal access, backup"
+      SettingsCategory.ABOUT -> "Version $VERSION_NAME · FAQ, source code"
+    }
+
+@Composable
+private fun SettingsMenuRow(
+    icon: ImageVector,
+    title: String,
+    summary: String,
+    onClick: () -> Unit,
+) {
+  ListItem(
+      content = { Text(title) },
+      supportingContent = { Text(summary) },
+      leadingContent = {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+      },
+      colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+      modifier = Modifier.clickable(onClick = onClick),
+  )
+}
+
+/** An untitled card of full-width rows. */
+@Composable
+private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
+  ElevatedCard(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+    Column(modifier = Modifier.padding(vertical = 8.dp), content = content)
+  }
+}
+
+/** One submenu of the settings tab. */
+@Composable
+fun SettingsCategoryScreen(
+    category: SettingsCategory,
+    open: (SettingsLink) -> Unit,
+    viewModel: SettingsViewModel = hiltViewModel(),
+) {
+  SettingsCategoryScreen(
+      category = category,
+      open = open,
       deleteEverything = viewModel::deleteEverything,
       snackbarHostState = viewModel.snackbarHostState,
       areDosageDotsHidden = viewModel.areDosageDotsHiddenFlow.collectAsStateWithLifecycle().value,
@@ -213,8 +363,6 @@ fun SettingsScreen(
       isHapticFeedbackEnabled =
           viewModel.isHapticFeedbackEnabledFlow.collectAsStateWithLifecycle().value,
       saveHapticFeedbackEnabled = viewModel::saveHapticFeedbackEnabled,
-      aiAssistantEnabled = viewModel.aiAssistantEnabledFlow.collectAsStateWithLifecycle().value,
-      saveAiAssistantEnabled = viewModel::saveAiAssistantEnabled,
       useIntranasalForRectal =
           viewModel.useIntranasalForRectalFlow.collectAsStateWithLifecycle().value,
       saveUseIntranasalForRectal = viewModel::saveUseIntranasalForRectal,
@@ -229,25 +377,11 @@ fun SettingsScreen(
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Suppress("LongParameterList", "LongMethod")
+@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @Composable
-fun SettingsScreen(
-    navigateToFAQ: () -> Unit,
-    navigateToWebhook: () -> Unit,
-    navigateToComboSettings: () -> Unit,
-    navigateToSubstanceColors: () -> Unit,
-    navigateToCustomUnits: () -> Unit,
-    navigateToCustomSubstances: () -> Unit = {},
-    navigateToSubstanceGroups: () -> Unit = {},
-    navigateToReminders: () -> Unit,
-    navigateToAchievements: () -> Unit = {},
-    navigateToWrapped: () -> Unit = {},
-    navigateToIntakeLimits: () -> Unit = {},
-    navigateToExportBackup: () -> Unit = {},
-    navigateToFreakQueryShell: () -> Unit = {},
-    navigateToAiAssistantSettings: () -> Unit,
-    navigateToAnodyneSettings: () -> Unit = {},
-    navigateToHealthSettings: () -> Unit = {},
+fun SettingsCategoryScreen(
+    category: SettingsCategory,
+    open: (SettingsLink) -> Unit,
     deleteEverything: () -> Unit,
     snackbarHostState: SnackbarHostState,
     areDosageDotsHidden: Boolean,
@@ -274,23 +408,28 @@ fun SettingsScreen(
     saveRedoseFractions: (Float, Float, Float) -> Unit,
     isHapticFeedbackEnabled: Boolean,
     saveHapticFeedbackEnabled: (Boolean) -> Unit,
-    aiAssistantEnabled: Boolean,
-    saveAiAssistantEnabled: (Boolean) -> Unit,
     useIntranasalForRectal: Boolean = false,
     saveUseIntranasalForRectal: (Boolean) -> Unit = {},
     isLockEnabled: Boolean,
     saveLockEnabled: (Boolean) -> Unit,
-    lockTimeOption: foo.pilz.freaklog.ui.tabs.settings.lock.LockTimeOption,
-    saveLockTimeOption: (foo.pilz.freaklog.ui.tabs.settings.lock.LockTimeOption) -> Unit,
-    biometricAvailability: foo.pilz.freaklog.ui.tabs.settings.lock.BiometricAvailability,
+    lockTimeOption: LockTimeOption,
+    saveLockTimeOption: (LockTimeOption) -> Unit,
+    biometricAvailability: BiometricAvailability,
     currentAppIcon: AppIcon = AppIcon.DEFAULT,
     selectAppIcon: (AppIcon) -> Boolean = { false },
 ) {
   val performHaptic = rememberHaptic()
+  val openLink: (SettingsLink) -> Unit = { link ->
+    performHaptic(HapticType.CLICK)
+    open(link)
+  }
 
   Scaffold(
       topBar = {
-        TopAppBar(title = { Text("Settings") })
+        TopAppBar(
+            title = { Text(category.title) },
+            navigationIcon = { NavigateBackButton() },
+        )
       },
       snackbarHost = { SnackbarHost(snackbarHostState) },
   ) { padding ->
@@ -307,348 +446,302 @@ fun SettingsScreen(
       val scope = rememberCoroutineScope()
       val uriHandler = LocalUriHandler.current
 
-      CardWithTitle(title = "Manage", innerPaddingHorizontal = 0.dp) {
-        SettingsButton(
-            imageVector = Icons.Outlined.Medication,
-            text = "Custom units",
-        ) {
-          performHaptic(HapticType.CLICK)
-          navigateToCustomUnits()
-        }
-        HorizontalDivider()
-        SettingsButton(
-            imageVector = Icons.Outlined.Science,
-            text = "Custom substances",
-        ) {
-          performHaptic(HapticType.CLICK)
-          navigateToCustomSubstances()
-        }
-        HorizontalDivider()
-        SettingsButton(
-            imageVector = Icons.Outlined.Workspaces,
-            text = "Substance groups",
-        ) {
-          performHaptic(HapticType.CLICK)
-          navigateToSubstanceGroups()
-        }
-        HorizontalDivider()
-        SettingsButton(
-            imageVector = Icons.Outlined.Speed,
-            text = "Intake limits",
-        ) {
-          performHaptic(HapticType.CLICK)
-          navigateToIntakeLimits()
-        }
-        HorizontalDivider()
-        SettingsButton(
-            imageVector = Icons.Outlined.WarningAmber,
-            text = "Interaction settings",
-        ) {
-          performHaptic(HapticType.CLICK)
-          navigateToComboSettings()
-        }
-        HorizontalDivider()
-        SettingsButton(imageVector = Icons.Outlined.Webhook, text = "Webhooks") {
-          performHaptic(HapticType.CLICK)
-          navigateToWebhook()
-        }
-        HorizontalDivider()
-        SettingsButton(
-            imageVector = Icons.AutoMirrored.Outlined.MenuBook,
-            text = "AnodyneWiki",
-        ) {
-          performHaptic(HapticType.CLICK)
-          navigateToAnodyneSettings()
-        }
-        HorizontalDivider()
-        SettingsButton(
-            imageVector = Icons.Outlined.MonitorHeart,
-            text = "Health & vitals",
-        ) {
-          performHaptic(HapticType.CLICK)
-          navigateToHealthSettings()
-        }
-      }
+      when (category) {
+        SettingsCategory.JOURNAL ->
+            SettingsCard {
+              SettingsSwitchRow(
+                  text = "Hide timeline",
+                  checked = isTimelineHidden,
+                  onCheckedChange = {
+                    performHaptic(HapticType.TOGGLE)
+                    saveIsTimelineHidden(it)
+                  },
+              )
+              HorizontalDivider()
+              SettingsSwitchRow(
+                  text = "Hide dosage dots",
+                  checked = areDosageDotsHidden,
+                  onCheckedChange = {
+                    performHaptic(HapticType.TOGGLE)
+                    saveDosageDotsAreHidden(it)
+                  },
+              )
+              HorizontalDivider()
+              SettingsSwitchRow(
+                  text = "Independent substance heights",
+                  checked = areSubstanceHeightsIndependent,
+                  onCheckedChange = {
+                    performHaptic(HapticType.TOGGLE)
+                    saveAreSubstanceHeightsIndependent(it)
+                  },
+                  description = "Scale each substance and route independently in timelines.",
+                  content = {
+                    val sheetState =
+                        rememberBottomSheetState(
+                            SheetValue.Hidden,
+                            setOf(SheetValue.Hidden, SheetValue.Expanded),
+                        )
+                    var showBottomSheet by remember { mutableStateOf(false) }
+                    Icon(
+                        Icons.Outlined.Info,
+                        contentDescription = "Show more info",
+                        modifier =
+                            Modifier.clickable {
+                                  performHaptic(HapticType.CLICK)
+                                  showBottomSheet = true
+                                }
+                                .padding(8.dp),
+                    )
+                    if (showBottomSheet) {
+                      ModalBottomSheet(
+                          onDismissRequest = { showBottomSheet = false },
+                          sheetState = sheetState,
+                      ) {
+                        Text(
+                            text =
+                                """
+                                Enable this if you want timelines for different substances and
+                                routes of administration to use their own height scale.
 
-      CardWithTitle(title = "Automation", innerPaddingHorizontal = 0.dp) {
-        SettingsButton(
-            imageVector = Icons.Outlined.Notifications,
-            text = "Reminders",
-        ) {
-          performHaptic(HapticType.CLICK)
-          navigateToReminders()
-        }
-        HorizontalDivider()
-        SettingsButton(
-            imageVector = Icons.Outlined.Code,
-            text = "FreakQuery shell",
-        ) {
-          performHaptic(HapticType.CLICK)
-          navigateToFreakQueryShell()
-        }
-      }
+                                When disabled, timeline heights are relative across substances
+                                and routes using average common doses.
+                                """
+                                    .trimIndent(),
+                            modifier =
+                                Modifier.padding(horizontal = horizontalPadding)
+                                    .padding(bottom = 15.dp)
+                                    .verticalScroll(state = rememberScrollState()),
+                        )
+                      }
+                    }
+                  },
+              )
+            }
 
-      CardWithTitle(title = "Appearance", innerPaddingHorizontal = 0.dp) {
-        SettingsButton(
-            imageVector = Icons.Outlined.Palette,
-            text = "Substance colors",
-        ) {
-          performHaptic(HapticType.CLICK)
-          navigateToSubstanceColors()
-        }
-        HorizontalDivider()
-        SettingsButton(
-            imageVector = Icons.Outlined.Visibility,
-            text = "Visible tabs",
-        ) {
-          performHaptic(HapticType.CLICK)
-          isShowingVisibleTabsDialog = true
-        }
-        HorizontalDivider()
-        SettingsButton(
-            imageVector = Icons.Outlined.Apps,
-            text = "App icon",
-            trailingText = currentAppIcon.displayName,
-        ) {
-          performHaptic(HapticType.CLICK)
-          isShowingAppIconDialog = true
-        }
-        HorizontalDivider()
-        SettingsSwitchRow(
-            text = "Hide dosage dots",
-            checked = areDosageDotsHidden,
-            onCheckedChange = {
-              performHaptic(HapticType.TOGGLE)
-              saveDosageDotsAreHidden(it)
-            },
-        )
-        HorizontalDivider()
-        SettingsSwitchRow(
-            text = "Hide timeline",
-            checked = isTimelineHidden,
-            onCheckedChange = {
-              performHaptic(HapticType.TOGGLE)
-              saveIsTimelineHidden(it)
-            },
-        )
-        HorizontalDivider()
-        SettingsSwitchRow(
-            text = "Live notification on new ingestion",
-            checked = timelineNotificationAutoStart,
-            onCheckedChange = {
-              performHaptic(HapticType.TOGGLE)
-              saveTimelineNotificationAutoStart(it)
-            },
-        )
-        HorizontalDivider()
-        SettingsSwitchRow(
-            text = "Ultra fun mode",
-            checked = isUltraFunModeEnabled,
-            description =
-                "Changes random elements of the UI during active psychedelic ingestions. " +
-                    "Tap anywhere or press back to exit a skin. Also unlocks your annual Freaklog Wrapped.",
-            onCheckedChange = {
-              performHaptic(HapticType.TOGGLE)
-              saveUltraFunModeEnabled(it)
-            },
-        )
-        if (isUltraFunModeEnabled) {
-          HorizontalDivider()
-          SettingsButton(
-              imageVector = Icons.AutoMirrored.Outlined.MenuBook,
-              text = "Freaklog Wrapped",
-          ) {
-            performHaptic(HapticType.CLICK)
-            navigateToWrapped()
+        SettingsCategory.DOSING -> {
+          CardWithTitle(title = "Recommendations", innerPaddingHorizontal = 0.dp) {
+            SettingsSwitchRow(
+                text = "Show redose recommendation",
+                checked = isRedoseShown,
+                onCheckedChange = {
+                  performHaptic(HapticType.TOGGLE)
+                  saveRedoseShown(it)
+                },
+            )
+            if (isRedoseShown) {
+              HorizontalDivider()
+              RedoseFractionsSection(
+                  onsetFraction = redoseOnsetFraction,
+                  comeupFraction = redoseComeupFraction,
+                  peakFraction = redosePeakFraction,
+                  onSave = saveRedoseFractions,
+              )
+            }
+            HorizontalDivider()
+            SettingsSwitchRow(
+                text = "Use intranasal for rectal",
+                description =
+                    "Uses intranasal dosing guidance, timeline effect curves, and duration for rectal administration.",
+                checked = useIntranasalForRectal,
+                onCheckedChange = {
+                  performHaptic(HapticType.TOGGLE)
+                  saveUseIntranasalForRectal(it)
+                },
+            )
+          }
+          CardWithTitle(title = "Limits & interactions", innerPaddingHorizontal = 0.dp) {
+            SettingsButton(imageVector = Icons.Outlined.Speed, text = "Intake limits") {
+              openLink(SettingsLink.INTAKE_LIMITS)
+            }
+            HorizontalDivider()
+            SettingsButton(
+                imageVector = Icons.Outlined.WarningAmber,
+                text = "Interaction settings",
+            ) {
+              openLink(SettingsLink.INTERACTIONS)
+            }
           }
         }
-        HorizontalDivider()
-        SettingsSwitchRow(
-            text = "Independent substance heights",
-            checked = areSubstanceHeightsIndependent,
-            onCheckedChange = {
-              performHaptic(HapticType.TOGGLE)
-              saveAreSubstanceHeightsIndependent(it)
-            },
-            description = "Scale each substance and route independently in timelines.",
-            content = {
-              val sheetState =
-                  rememberBottomSheetState(
-                      SheetValue.Hidden,
-                      setOf(SheetValue.Hidden, SheetValue.Expanded),
-                  )
-              var showBottomSheet by remember { mutableStateOf(false) }
-              Icon(
-                  Icons.Outlined.Info,
-                  contentDescription = "Show more info",
-                  modifier =
-                      Modifier.clickable {
-                            performHaptic(HapticType.CLICK)
-                            showBottomSheet = true
-                          }
-                          .padding(8.dp),
-              )
-              if (showBottomSheet) {
-                ModalBottomSheet(
-                    onDismissRequest = { showBottomSheet = false },
-                    sheetState = sheetState,
-                ) {
-                  Text(
-                      text =
-                          """
-                          Enable this if you want timelines for different substances and
-                          routes of administration to use their own height scale.
 
-                          When disabled, timeline heights are relative across substances
-                          and routes using average common doses.
-                          """
-                              .trimIndent(),
-                      modifier =
-                          Modifier.padding(horizontal = horizontalPadding)
-                              .padding(bottom = 15.dp)
-                              .verticalScroll(state = rememberScrollState()),
-                  )
+        SettingsCategory.SUBSTANCES ->
+            SettingsCard {
+              SettingsButton(imageVector = Icons.Outlined.Science, text = "Custom substances") {
+                openLink(SettingsLink.CUSTOM_SUBSTANCES)
+              }
+              HorizontalDivider()
+              SettingsButton(imageVector = Icons.Outlined.Medication, text = "Custom units") {
+                openLink(SettingsLink.CUSTOM_UNITS)
+              }
+              HorizontalDivider()
+              SettingsButton(imageVector = Icons.Outlined.Workspaces, text = "Substance groups") {
+                openLink(SettingsLink.SUBSTANCE_GROUPS)
+              }
+            }
+
+        SettingsCategory.APPEARANCE ->
+            SettingsCard {
+              SettingsButton(imageVector = Icons.Outlined.Palette, text = "Substance colors") {
+                openLink(SettingsLink.SUBSTANCE_COLORS)
+              }
+              HorizontalDivider()
+              SettingsButton(imageVector = Icons.Outlined.Visibility, text = "Visible tabs") {
+                performHaptic(HapticType.CLICK)
+                isShowingVisibleTabsDialog = true
+              }
+              HorizontalDivider()
+              SettingsButton(
+                  imageVector = Icons.Outlined.Apps,
+                  text = "App icon",
+                  trailingText = currentAppIcon.displayName,
+              ) {
+                performHaptic(HapticType.CLICK)
+                isShowingAppIconDialog = true
+              }
+              HorizontalDivider()
+              SettingsSwitchRow(
+                  text = "Haptic feedback",
+                  checked = isHapticFeedbackEnabled,
+                  onCheckedChange = {
+                    performHaptic(HapticType.TOGGLE)
+                    saveHapticFeedbackEnabled(it)
+                  },
+              )
+            }
+
+        SettingsCategory.NOTIFICATIONS ->
+            SettingsCard {
+              SettingsButton(imageVector = Icons.Outlined.Notifications, text = "Reminders") {
+                openLink(SettingsLink.REMINDERS)
+              }
+              HorizontalDivider()
+              SettingsSwitchRow(
+                  text = "Live notification on new ingestion",
+                  description = "Shows the timeline of the experience in an ongoing notification.",
+                  checked = timelineNotificationAutoStart,
+                  onCheckedChange = {
+                    performHaptic(HapticType.TOGGLE)
+                    saveTimelineNotificationAutoStart(it)
+                  },
+              )
+            }
+
+        SettingsCategory.INTEGRATIONS ->
+            SettingsCard {
+              SettingsButton(imageVector = Icons.Outlined.Webhook, text = "Webhooks") {
+                openLink(SettingsLink.WEBHOOKS)
+              }
+              HorizontalDivider()
+              SettingsButton(
+                  imageVector = Icons.AutoMirrored.Outlined.MenuBook,
+                  text = "AnodyneWiki",
+              ) {
+                openLink(SettingsLink.ANODYNE)
+              }
+              HorizontalDivider()
+              SettingsButton(imageVector = Icons.Outlined.MonitorHeart, text = "Health & vitals") {
+                openLink(SettingsLink.HEALTH)
+              }
+              HorizontalDivider()
+              SettingsButton(imageVector = Icons.Outlined.Code, text = "FreakQuery shell") {
+                openLink(SettingsLink.FREAKQUERY)
+              }
+            }
+
+        // The menu opens the AI screen directly; this only covers a stale back stack entry.
+        SettingsCategory.AI_ASSISTANT ->
+            SettingsCard {
+              SettingsButton(imageVector = Icons.Outlined.SmartToy, text = "AI assistant") {
+                openLink(SettingsLink.AI_ASSISTANT)
+              }
+            }
+
+        SettingsCategory.FUN ->
+            SettingsCard {
+              SettingsSwitchRow(
+                  text = "Ultra fun mode",
+                  checked = isUltraFunModeEnabled,
+                  description =
+                      "Changes random elements of the UI during active psychedelic ingestions. " +
+                          "Tap anywhere or press back to exit a skin. Also unlocks your annual Freaklog Wrapped.",
+                  onCheckedChange = {
+                    performHaptic(HapticType.TOGGLE)
+                    saveUltraFunModeEnabled(it)
+                  },
+              )
+              if (isUltraFunModeEnabled) {
+                HorizontalDivider()
+                SettingsButton(
+                    imageVector = Icons.AutoMirrored.Outlined.MenuBook,
+                    text = "Freaklog Wrapped",
+                ) {
+                  openLink(SettingsLink.WRAPPED)
                 }
               }
-            },
-        )
-        HorizontalDivider()
-        SettingsSwitchRow(
-            text = "Haptic feedback",
-            checked = isHapticFeedbackEnabled,
-            onCheckedChange = {
-              performHaptic(HapticType.TOGGLE)
-              saveHapticFeedbackEnabled(it)
-            },
-        )
-      }
+              HorizontalDivider()
+              SettingsButton(imageVector = Icons.Outlined.EmojiEvents, text = "Achievements") {
+                openLink(SettingsLink.ACHIEVEMENTS)
+              }
+            }
 
-      CardWithTitle(title = "Recommendations", innerPaddingHorizontal = 0.dp) {
-        SettingsSwitchRow(
-            text = "Show redose recommendation",
-            checked = isRedoseShown,
-            onCheckedChange = {
-              performHaptic(HapticType.TOGGLE)
-              saveRedoseShown(it)
-            },
-        )
-        if (isRedoseShown) {
-          HorizontalDivider()
-          RedoseFractionsSection(
-              onsetFraction = redoseOnsetFraction,
-              comeupFraction = redoseComeupFraction,
-              peakFraction = redosePeakFraction,
-              onSave = saveRedoseFractions,
-          )
+        SettingsCategory.PRIVACY -> {
+          CardWithTitle(title = "App lock") {
+            LockSettingsSection(
+                isLockEnabled = isLockEnabled,
+                lockTimeOption = lockTimeOption,
+                biometricAvailability = biometricAvailability,
+                onLockEnabledChange = saveLockEnabled,
+                onLockTimeOptionChange = saveLockTimeOption,
+            )
+          }
+          CardWithTitle(title = "Other apps") { JournalClientsSection() }
+          CardWithTitle(title = "Your data", innerPaddingHorizontal = 0.dp) {
+            SettingsButton(imageVector = Icons.Outlined.Backup, text = "Export, import & backup") {
+              openLink(SettingsLink.EXPORT_BACKUP)
+            }
+            HorizontalDivider()
+            SettingsButton(imageVector = Icons.Outlined.DeleteForever, text = "Delete everything") {
+              performHaptic(HapticType.CLICK)
+              isShowingDeleteDialog = true
+            }
+          }
         }
-        HorizontalDivider()
-        SettingsSwitchRow(
-            text = "Use intranasal for rectal",
-            description =
-                "Uses intranasal dosing guidance, timeline effect curves, and duration for rectal administration.",
-            checked = useIntranasalForRectal,
-            onCheckedChange = {
-              performHaptic(HapticType.TOGGLE)
-              saveUseIntranasalForRectal(it)
-            },
-        )
-      }
 
-      CardWithTitle(title = "Tools", innerPaddingHorizontal = 0.dp) {
-        SettingsButton(
-            imageVector = Icons.Outlined.EmojiEvents,
-            text = "Achievements",
-        ) {
-          performHaptic(HapticType.CLICK)
-          navigateToAchievements()
-        }
-      }
-
-      CardWithTitle(title = "AI assistant", innerPaddingHorizontal = 0.dp) {
-        SettingsSwitchRow(
-            text = "Enable AI assistant",
-            description =
-                "Off by default. Works with hosted providers or your own " +
-                    "OpenAI/Anthropic-compatible server, set up in AI provider settings." +
-                    " Sends assistant prompts to the provider you choose.",
-            checked = aiAssistantEnabled,
-            onCheckedChange = {
-              performHaptic(HapticType.TOGGLE)
-              saveAiAssistantEnabled(it)
-            },
-        )
-        HorizontalDivider()
-        SettingsButton(
-            imageVector = Icons.Outlined.SmartToy,
-            text = "AI provider settings",
-        ) {
-          performHaptic(HapticType.CLICK)
-          navigateToAiAssistantSettings()
+        SettingsCategory.ABOUT -> {
+          SettingsCard {
+            SettingsButton(imageVector = Icons.Outlined.QuestionAnswer, text = "FAQ") {
+              openLink(SettingsLink.FAQ)
+            }
+            HorizontalDivider()
+            SettingsButton(imageVector = Icons.Outlined.Code, text = "Source code") {
+              performHaptic(HapticType.CLICK)
+              uriHandler.openUri("https://woof.rip/FreakLog/FreakLog-Android")
+            }
+            HorizontalDivider()
+            Text(
+                text = "Version $VERSION_NAME",
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(horizontal = 15.dp).padding(vertical = 10.dp),
+            )
+          }
+          CardWithTitle(title = "Attribution", innerPaddingHorizontal = 0.dp) {
+            SettingsButton(
+                imageVector = Icons.Outlined.Code,
+                text = "Original repository (archived)",
+            ) {
+              performHaptic(HapticType.CLICK)
+              uriHandler.openUri("https://github.com/isaakhanimann/psychonautwiki-journal-android")
+            }
+            Text(
+                text =
+                    "Some features and improvements (for example the whole achievement-code)" +
+                        " were built for the fork on codeberg (codeberg.org/psychonaut-journal)",
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(horizontal = 15.dp).padding(vertical = 10.dp),
+            )
+          }
         }
       }
 
-      CardWithTitle(title = "Privacy", innerPaddingHorizontal = horizontalPadding) {
-        JournalClientsSection()
-        LockSettingsSection(
-            isLockEnabled = isLockEnabled,
-            lockTimeOption = lockTimeOption,
-            biometricAvailability = biometricAvailability,
-            onLockEnabledChange = saveLockEnabled,
-            onLockTimeOptionChange = saveLockTimeOption,
-        )
-      }
-
-      CardWithTitle(title = "App data", innerPaddingHorizontal = 0.dp) {
-        SettingsButton(
-            imageVector = Icons.Outlined.Backup,
-            text = "Export, import & backup",
-        ) {
-          performHaptic(HapticType.CLICK)
-          navigateToExportBackup()
-        }
-        HorizontalDivider()
-        SettingsButton(
-            imageVector = Icons.Outlined.DeleteForever,
-            text = "Delete everything",
-        ) {
-          performHaptic(HapticType.CLICK)
-          isShowingDeleteDialog = true
-        }
-      }
-
-      CardWithTitle(title = "Help", innerPaddingHorizontal = 0.dp) {
-        SettingsButton(imageVector = Icons.Outlined.QuestionAnswer, text = "FAQ") {
-          performHaptic(HapticType.CLICK)
-          navigateToFAQ()
-        }
-      }
-
-      CardWithTitle(title = "App", innerPaddingHorizontal = 0.dp) {
-        SettingsButton(imageVector = Icons.Outlined.Code, text = "Source code") {
-          performHaptic(HapticType.CLICK)
-          uriHandler.openUri("https://woof.rip/FreakLog/FreakLog-Android")
-        }
-        HorizontalDivider()
-        Text(
-            text = "Version $VERSION_NAME",
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(horizontal = 15.dp).padding(vertical = 10.dp),
-        )
-      }
-
-      CardWithTitle(title = "Attribution", innerPaddingHorizontal = 0.dp) {
-        SettingsButton(imageVector = Icons.Outlined.Code, text = "Original repository (archived)") {
-          performHaptic(HapticType.CLICK)
-          uriHandler.openUri("https://github.com/isaakhanimann/psychonautwiki-journal-android")
-        }
-        Text(
-            text =
-                "Some features and improvements (for example the whole achievement-code)" +
-                    " were built for the fork on codeberg (codeberg.org/psychonaut-journal)",
-            style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(horizontal = 15.dp).padding(vertical = 10.dp),
-        )
-      }
       VisibleTabsDialog(
           visible = isShowingVisibleTabsDialog,
           onDismiss = { isShowingVisibleTabsDialog = false },

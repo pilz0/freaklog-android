@@ -14,7 +14,7 @@ import java.time.Instant
  *
  * Default: redoseAt = ingestionTime + onsetAvg + comeupAvg + 0.5 * peakAvg. This corresponds to
  * "shortly after the peak begins to decline" — a reasonable heuristic in the absence of published
- * data. Users can tune this in Settings → Redose.
+ * data. Users can tune this in Settings → Dosing & safety.
  */
 data class RedoseParameters(
     val onsetFraction: Float,

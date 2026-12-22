@@ -1,5 +1,7 @@
 # Settings Reorganization Implementation Plan
 
+> **Superseded (2026-12-22):** the settings tab became a searchable menu of submenus with these groups (`ui/tabs/settings/SettingsCategories.kt`); the card layout below was never shipped and `SettingsCardOrderTest` was replaced by `SettingsMenuTest`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Regroup and reorder the settings screen cards so each card coheres, per the approved layout.
@@ -10,18 +12,18 @@
 
 **Spec:** Approved layout (top → bottom). Row content (labels, descriptions, handlers) stays byte-identical — only container card and position change:
 
-| # | Card title | Rows (in order) |
-|---|---|---|
-| 1 | Journal | hide timeline, hide dosage dots, independent substance heights |
-| 2 | Dosing & safety | show redose recommendation (+ `RedoseFractionsSection` when on), use intranasal for rectal, intake limits, interaction settings |
-| 3 | Substances & units | custom substances, custom units, substance groups |
-| 4 | Appearance | substance colors, visible tabs, app icon, haptic feedback |
-| 5 | Notifications | reminders, live notification on new ingestion |
-| 6 | Integrations | webhooks, AnodyneWiki, health & vitals, FreakQuery shell |
-| 7 | AI assistant | enable toggle, AI provider settings |
-| 8 | Fun | ultra fun mode (+ Freaklog Wrapped when enabled), achievements |
-| 9 | Privacy & data | `LockSettingsSection`, `JournalClientsSection`, export/import & backup, delete everything |
-| 10 | About | FAQ, source code, version text, original repository, attribution text |
+| #   | Card title         | Rows (in order)                                                                                                                 |
+| --- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Journal            | hide timeline, hide dosage dots, independent substance heights                                                                  |
+| 2   | Dosing & safety    | show redose recommendation (+ `RedoseFractionsSection` when on), use intranasal for rectal, intake limits, interaction settings |
+| 3   | Substances & units | custom substances, custom units, substance groups                                                                               |
+| 4   | Appearance         | substance colors, visible tabs, app icon, haptic feedback                                                                       |
+| 5   | Notifications      | reminders, live notification on new ingestion                                                                                   |
+| 6   | Integrations       | webhooks, AnodyneWiki, health & vitals, FreakQuery shell                                                                        |
+| 7   | AI assistant       | enable toggle, AI provider settings                                                                                             |
+| 8   | Fun                | ultra fun mode (+ Freaklog Wrapped when enabled), achievements                                                                  |
+| 9   | Privacy & data     | `LockSettingsSection`, `JournalClientsSection`, export/import & backup, delete everything                                       |
+| 10  | About              | FAQ, source code, version text, original repository, attribution text                                                           |
 
 ## Global Constraints
 
@@ -46,9 +48,11 @@
 ### Task 1: Add instrumented card-order test (RED)
 
 **Files:**
+
 - Create: `app/src/androidTest/java/foo/pilz/freaklog/ui/tabs/settings/SettingsCardOrderTest.kt`
 
 **Interfaces:**
+
 - Consumes: the real app launched from `MainActivity`; settings tab reached exactly like `e2e/NavigationAndToolsE2ETest` does — `compose.onNodeWithText("Settings").performClick()` (bottom nav label), then wait for the `Custom units` row (present in both old and new layouts, so it doubles as "we are on settings").
 - Produces: a stable, reusable assertion helper for the 10 card titles in order, used by the test and by future reorgs.
 
@@ -98,15 +102,18 @@ git commit -m "test: pin desired settings card order (failing)"
 ### Task 2: Reorganize the settings cards (GREEN)
 
 **Files:**
+
 - Modify: `app/src/main/java/foo/pilz/freaklog/ui/tabs/settings/SettingsScreen.kt` (the bottom `SettingsScreen` overload's inner content `Column` only)
 
 **Interfaces:**
+
 - Consumes: existing row blocks verbatim — `SettingsButton`, `SettingsSwitchRow`, `RedoseFractionsSection`, `LockSettingsSection`, `JournalClientsSection`, `HorizontalDivider`, and the same state/saver parameters (no signature change).
 - Produces: the compiled screen in the approved order; Task 1's test passes.
 
 - [ ] **Step 1: Rebuild the card list in the approved layout**
 
 In the inner content `Column`, replace the 11 `CardWithTitle` blocks with the 10 from the spec table:
+
 - Move each row block **verbatim** (including `performHaptic` calls, switch parameters, and conditional sub-content — the `if (isRedoseShown) { … }` pairs and the `if (isUltraFunModeEnabled) { divider + Freaklog Wrapped }` pair travel with their rows).
 - `HorizontalDivider()` between consecutive rows only; none before the first row of a card.
 - **Privacy & data** (approved order — note lock comes before journal access, which flips the current pair): `LockSettingsSection(…)` → `HorizontalDivider()` → `JournalClientsSection()` → `HorizontalDivider()` → export button → `HorizontalDivider()` → delete-everything button.

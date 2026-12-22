@@ -58,7 +58,9 @@ class JournalClientAccess(private val context: Context) {
       val pending = prefs.getStringSet("pending", emptySet()).orEmpty()
       if (pending.size < 32) prefs.edit { putStringSet("pending", pending + key) }
     }
-    throw SecurityException("Journal access requires approval in Freaklog Settings > Privacy")
+    throw SecurityException(
+        "Journal access requires approval in Freaklog Settings > Privacy & data"
+    )
   }
 
   private fun callerIdentity(packageName: String?): Pair<String, String> {

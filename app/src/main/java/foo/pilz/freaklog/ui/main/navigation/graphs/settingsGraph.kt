@@ -27,6 +27,9 @@ import foo.pilz.freaklog.ui.main.navigation.SettingsTopLevelRoute
 import foo.pilz.freaklog.ui.main.navigation.composableWithTransitions
 import foo.pilz.freaklog.ui.tabs.search.custom.AddCustomSubstanceScreen
 import foo.pilz.freaklog.ui.tabs.settings.FAQScreen
+import foo.pilz.freaklog.ui.tabs.settings.SettingsCategory
+import foo.pilz.freaklog.ui.tabs.settings.SettingsCategoryScreen
+import foo.pilz.freaklog.ui.tabs.settings.SettingsLink
 import foo.pilz.freaklog.ui.tabs.settings.SettingsScreen
 import foo.pilz.freaklog.ui.tabs.settings.ai.AiAssistantSettingsScreen
 import foo.pilz.freaklog.ui.tabs.settings.ai.AiProfileEditorScreen
@@ -56,50 +59,17 @@ fun NavGraphBuilder.settingsGraph(navController: NavHostController) {
   navigation<SettingsTopLevelRoute>(
       startDestination = SettingsScreenRoute,
   ) {
+    val open: (SettingsLink) -> Unit = { navController.navigate(it.route) }
     composableWithTransitions<SettingsScreenRoute> {
       SettingsScreen(
-          navigateToFAQ = {
-            navController.navigate(FAQRoute)
-          },
-          navigateToComboSettings = {
-            navController.navigate(CombinationSettingsRoute)
-          },
-          navigateToSubstanceColors = {
-            navController.navigate(SubstanceColorsRoute)
-          },
-          navigateToCustomUnits = {
-            navController.navigate(CustomUnitsRoute)
-          },
-          navigateToCustomSubstances = { navController.navigate(CustomSubstancesRoute) },
-          navigateToSubstanceGroups = { navController.navigate(SubstanceGroupsRoute) },
-          navigateToWebhook = {
-            navController.navigate(WebhooksListRoute)
-          },
-          navigateToReminders = {
-            navController.navigate(RemindersScreenRoute)
-          },
-          navigateToWrapped = { navController.navigate(WrappedRoute) },
-          navigateToAchievements = {
-            navController.navigate(AchievementsRoute)
-          },
-          navigateToIntakeLimits = {
-            navController.navigate(IntakeLimitsRoute)
-          },
-          navigateToExportBackup = {
-            navController.navigate(ExportBackupRoute)
-          },
-          navigateToFreakQueryShell = {
-            navController.navigate(FreakQueryShellRoute)
-          },
-          navigateToAiAssistantSettings = {
-            navController.navigate(AiAssistantSettingsRoute)
-          },
-          navigateToAnodyneSettings = {
-            navController.navigate(AnodyneSettingsRoute)
-          },
-          navigateToHealthSettings = {
-            navController.navigate(HealthSettingsRoute)
-          },
+          openCategory = { navController.navigate(SettingsCategoryRoute(it)) },
+          open = open,
+      )
+    }
+    composableWithTransitions<SettingsCategoryRoute> { backStackEntry ->
+      SettingsCategoryScreen(
+          category = backStackEntry.toRoute<SettingsCategoryRoute>().category,
+          open = open,
       )
     }
     composableWithTransitions<HealthSettingsRoute> { HealthSettingsScreen() }
@@ -300,6 +270,29 @@ fun NavGraphBuilder.settingsGraph(navController: NavHostController) {
 }
 
 @Serializable object SettingsScreenRoute
+
+@Serializable data class SettingsCategoryRoute(val category: SettingsCategory)
+
+private val SettingsLink.route: Any
+  get() =
+      when (this) {
+        SettingsLink.CUSTOM_SUBSTANCES -> CustomSubstancesRoute
+        SettingsLink.CUSTOM_UNITS -> CustomUnitsRoute
+        SettingsLink.SUBSTANCE_GROUPS -> SubstanceGroupsRoute
+        SettingsLink.INTAKE_LIMITS -> IntakeLimitsRoute
+        SettingsLink.INTERACTIONS -> CombinationSettingsRoute
+        SettingsLink.SUBSTANCE_COLORS -> SubstanceColorsRoute
+        SettingsLink.REMINDERS -> RemindersScreenRoute
+        SettingsLink.WEBHOOKS -> WebhooksListRoute
+        SettingsLink.ANODYNE -> AnodyneSettingsRoute
+        SettingsLink.HEALTH -> HealthSettingsRoute
+        SettingsLink.FREAKQUERY -> FreakQueryShellRoute
+        SettingsLink.AI_ASSISTANT -> AiAssistantSettingsRoute
+        SettingsLink.ACHIEVEMENTS -> AchievementsRoute
+        SettingsLink.WRAPPED -> WrappedRoute
+        SettingsLink.EXPORT_BACKUP -> ExportBackupRoute
+        SettingsLink.FAQ -> FAQRoute
+      }
 
 @Serializable object FAQRoute
 

@@ -75,7 +75,7 @@ constructor(
 
   suspend fun isEnabled(): Boolean = userPreferences.aiAnodyneEnabledFlow.first()
 
-  /** The API of the instance configured in Settings → AnodyneWiki. */
+  /** The API of the instance configured in Settings → Integrations → AnodyneWiki. */
   private suspend fun baseUrl(): String = userPreferences.anodyneBaseUrlFlow.first() + "/api"
 
   /** Runs [name] if it is one of these tools; returns null for other names. */
@@ -179,7 +179,7 @@ constructor(
   private fun invalidUsernameResult(rawUsername: String?, linked: String): JSONObject {
     if (rawUsername.isNullOrBlank() && linked.isBlank()) {
       return toolError(
-          "No AnodyneWiki username is linked in Settings → AnodyneWiki. " +
+          "No AnodyneWiki username is linked in Settings → Integrations → AnodyneWiki. " +
               "Ask the user to link their username or specify a public AnodyneWiki username."
       )
     }
