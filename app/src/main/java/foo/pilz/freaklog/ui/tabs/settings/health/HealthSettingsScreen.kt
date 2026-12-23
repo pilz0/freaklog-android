@@ -160,18 +160,18 @@ private fun rememberHealthSettingsActions(
     onPermissionsChanged: () -> Unit,
 ): HealthSettingsActions {
   val context = LocalContext.current
-  val onDenied = { viewModel.showMessage("Health Connect permission denied") }
+  val onDenied: () -> Unit = { viewModel.showMessage("Health Connect permission denied") }
   val saveIsVitalsEnabled =
       rememberVitalsToggle(
           onEnable = { viewModel.saveIsVitalsEnabled(true) },
           onDisable = { viewModel.saveIsVitalsEnabled(false) },
-          onDenied = { onDenied() },
+          onDenied = onDenied,
           onPermissionsChanged = onPermissionsChanged,
       )
   val saveExtraVitalEnabled =
       rememberExtraVitalToggle(
           onSave = viewModel::saveExtraVitalEnabled,
-          onDenied = { onDenied() },
+          onDenied = onDenied,
           onPermissionsChanged = onPermissionsChanged,
       )
   val saveHcWriteNutritionEnabled =
@@ -179,7 +179,7 @@ private fun rememberHealthSettingsActions(
           permissions = nutritionWritePermissions,
           onEnable = { viewModel.saveHcWriteNutritionEnabled(true) },
           onDisable = { viewModel.saveHcWriteNutritionEnabled(false) },
-          onDenied = { onDenied() },
+          onDenied = onDenied,
           onPermissionsChanged = onPermissionsChanged,
       )
   val saveHcWriteMedicationsEnabled =
@@ -187,7 +187,7 @@ private fun rememberHealthSettingsActions(
           permissions = medicalDataWritePermissions,
           onEnable = { viewModel.saveHcWriteMedicationsEnabled(true) },
           onDisable = { viewModel.saveHcWriteMedicationsEnabled(false) },
-          onDenied = { onDenied() },
+          onDenied = onDenied,
           onPermissionsChanged = onPermissionsChanged,
       )
   val aiVitalsPermissionLauncher =

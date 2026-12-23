@@ -110,15 +110,11 @@ fun MoleculeStructureView(
   }
 }
 
-private fun buildStrokesByWidth(drawing: MoleculeDrawing): Map<Float, Stroke> {
-  val map = HashMap<Float, Stroke>()
-  for (shape in drawing.shapes) {
-    if (shape.stroke != null) {
-      map.getOrPut(shape.lineWidth) {
-        // CDK always draws round caps and joins; butt caps leave notches where bonds meet.
-        Stroke(width = shape.lineWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
-      }
-    }
-  }
-  return map
-}
+private fun buildStrokesByWidth(drawing: MoleculeDrawing): Map<Float, Stroke> =
+    drawing.shapes
+        .filter { it.stroke != null }
+        .associate {
+          // CDK always draws round caps and joins; butt caps leave notches where bonds meet.
+          it.lineWidth to
+              Stroke(width = it.lineWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        }
