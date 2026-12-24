@@ -44,31 +44,6 @@ class NavigationAndToolsE2ETest {
     }
   }
 
-  private fun acceptConditionsIfShown() {
-    val deadline = System.currentTimeMillis() + 15_000L
-    while (System.currentTimeMillis() < deadline) {
-      compose.waitForIdle()
-      if (compose.onAllNodes(hasText("Continue")).fetchSemanticsNodes().isNotEmpty()) {
-        compose.onNodeWithText("Continue").performClick()
-        compose.waitForIdle()
-      } else if (
-          compose.onAllNodes(hasContentDescription("Add")).fetchSemanticsNodes().isNotEmpty()
-      ) {
-        Thread.sleep(300)
-        compose.waitForIdle()
-        if (
-            compose.onAllNodes(hasText("Continue")).fetchSemanticsNodes().isEmpty() &&
-                compose.onAllNodes(hasContentDescription("Add")).fetchSemanticsNodes().isNotEmpty()
-        ) {
-          return
-        }
-      } else {
-        Thread.sleep(100)
-      }
-    }
-    compose.waitUntilAtLeastOneExists(hasContentDescription("Add"), timeoutMillis = 5_000)
-  }
-
   private fun openSettingsSubscreen(category: String, label: String) {
     compose.onNodeWithText(category).performScrollTo().performClick()
     compose.waitUntilAtLeastOneExists(hasText(label), timeoutMillis = 10_000)
@@ -89,7 +64,7 @@ class NavigationAndToolsE2ETest {
     val original = runBlocking { preferences.funnyConfigFlow.first() }
     try {
       runBlocking { preferences.saveFunnyConfig(FunnyConfig()) }
-      acceptConditionsIfShown()
+      compose.acceptConditionsIfShown()
       compose.onNodeWithText("Settings").performClick()
       compose.onNodeWithText("Fun").performScrollTo().performClick()
       val switch = compose.onNodeWithText("Ultra fun mode")
@@ -110,7 +85,7 @@ class NavigationAndToolsE2ETest {
 
   @Test
   fun bottomNavigationAndSubScreensRenderWithoutCrash() {
-    acceptConditionsIfShown()
+    compose.acceptConditionsIfShown()
 
     compose.onNodeWithText("Safer").performClick()
     compose.waitUntilAtLeastOneExists(hasText("Safer use"), timeoutMillis = 10_000)

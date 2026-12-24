@@ -16,8 +16,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.espresso.Espresso
@@ -33,31 +33,6 @@ import org.junit.runner.RunWith
 class JournalIngestionE2ETest {
 
   @get:Rule val compose = createAndroidComposeRule<MainActivity>()
-
-  private fun acceptConditionsIfShown() {
-    val deadline = System.currentTimeMillis() + 15_000L
-    while (System.currentTimeMillis() < deadline) {
-      compose.waitForIdle()
-      if (compose.onAllNodes(hasText("Continue")).fetchSemanticsNodes().isNotEmpty()) {
-        compose.onNodeWithText("Continue").performClick()
-        compose.waitForIdle()
-      } else if (
-          compose.onAllNodes(hasContentDescription("Add")).fetchSemanticsNodes().isNotEmpty()
-      ) {
-        Thread.sleep(300)
-        compose.waitForIdle()
-        if (
-            compose.onAllNodes(hasText("Continue")).fetchSemanticsNodes().isEmpty() &&
-                compose.onAllNodes(hasContentDescription("Add")).fetchSemanticsNodes().isNotEmpty()
-        ) {
-          return
-        }
-      } else {
-        Thread.sleep(100)
-      }
-    }
-    compose.waitUntilAtLeastOneExists(hasContentDescription("Add"), timeoutMillis = 5_000)
-  }
 
   private fun logCaffeineIngestion(dose: String) {
     compose.onNodeWithContentDescription("Add").performClick()
@@ -91,7 +66,7 @@ class JournalIngestionE2ETest {
 
   @Test
   fun createEditAndDeleteIngestionPersistsEndToEnd() {
-    acceptConditionsIfShown()
+    compose.acceptConditionsIfShown()
     logCaffeineIngestion("100")
 
     compose.waitUntilAtLeastOneExists(hasText("Caffeine"), timeoutMillis = 15_000)
@@ -107,8 +82,8 @@ class JournalIngestionE2ETest {
     )
     val doseField = compose.onNode(hasSetTextAction() and hasText("Dose"))
     doseField.performScrollTo()
-    doseField.performTextClearance()
-    doseField.performTextInput("150")
+    // One atomic edit: with the keyboard open, clearing and typing separately can race.
+    doseField.performTextReplacement("150")
     Espresso.closeSoftKeyboard()
     compose.waitUntilAtLeastOneExists(
         hasSetTextAction() and hasText("150"),
