@@ -232,4 +232,79 @@ class AnodyneWikiClientTest {
     assertThat(client.userPage(base(), "0XEA")!!.getString("username")).isEqualTo("0xea")
     assertThat(server.requestCount).isEqualTo(1)
   }
+
+  private fun buildFullUserPageFixture(): String {
+    val manyEffects = JSONArray((1..12).map { "effect-$it" }).toString()
+    return """{
+      "Title": "pilz",
+      "About": "{wkp 'Computer'} touching {sub 'caffeine'} &lt;ok&gt;",
+      "SubstanceMatrixMaxCols": "16",
+      "SubstanceMatrixCellW": "60px",
+      "SubstanceMatrixCellH": "60px",
+      "Links": [{"Name": "Signal", "Url": "pilz.69"}],
+      "Psyche": {
+        "Interests": ["{wkp 'Pharmacology'}", "networking"],
+        "Attributes": ["{wkp 'Cotard%27s syndrome' 'cotard{apos}s syndrome'}"]
+      },
+      "RoutesOfAdministration": [{"Name": "Oral", "Paraphernalia": ["Capsule"], "Sites": ["Mouth"]}],
+      "Preferences": [{"Name": "Dissociatives", "Entries": [{"Substance": "Ketamine"}]}],
+      "Synergy": [{"Substances": ["Amphetamine", "Bicarbonate"], "Effects": ["longer duration"], "Note": "raises urinary pH"}],
+      "Logs": {"Ingestions": 1485},
+      "TriedSubstances": [{
+        "Name": "Coffea",
+        "Composite": true,
+        "Dosages": ["1 cup", "2 cups"],
+        "Routes": [{"Name": "Oral", "Peak": "1h", "CustomRouteField": "kept"}],
+        "Effects": $manyEffects,
+        "DEffects": [{"Dosage": "high", "Effects": ["jittery"], "Note": "morning"}],
+        "CustomSubField": "preserved"
+      }]
+    }"""
+  }
+
+  @Test
+  fun parsesFullUserPageProfileRoutesLinksPreferencesSynergyLogsAndExtraFields() = runBlocking {
+    server.enqueue(json(buildFullUserPageFixture()))
+
+    val page = client.userPage(base(), "pilz")!!
+    val profile = page.getJSONObject("profile")
+    assertThat(profile.getString("About")).isEqualTo("Computer touching caffeine <ok>")
+    assertThat(profile.has("SubstanceMatrixMaxCols")).isFalse()
+    assertThat(profile.has("SubstanceMatrixCellW")).isFalse()
+    assertThat(profile.has("SubstanceMatrixCellH")).isFalse()
+    assertThat(profile.getJSONArray("Links").getJSONObject(0).getString("Url")).isEqualTo("pilz.69")
+    assertThat(profile.getJSONObject("Psyche").getJSONArray("Attributes").getString(0))
+        .isEqualTo("cotard's syndrome")
+    assertThat(profile.getJSONArray("RoutesOfAdministration").getJSONObject(0).getString("Name"))
+        .isEqualTo("Oral")
+    assertThat(profile.getJSONArray("Preferences").getJSONObject(0).getString("Name"))
+        .isEqualTo("Dissociatives")
+    assertThat(profile.getJSONArray("Synergy").getJSONObject(0).getString("Note"))
+        .isEqualTo("raises urinary pH")
+    assertThat(profile.getJSONObject("Logs").getLong("Ingestions")).isEqualTo(1485L)
+
+    val sub = page.getJSONArray("substances").getJSONObject(0)
+    assertThat(sub.getBoolean("composite")).isEqualTo(true)
+    assertThat(sub.getJSONArray("dosages").length()).isEqualTo(2)
+    assertThat(sub.getJSONArray("effects").length()).isEqualTo(12)
+    assertThat(sub.getString("CustomSubField")).isEqualTo("preserved")
+    val route = sub.getJSONArray("routes").getJSONObject(0)
+    assertThat(route.getString("peak")).isEqualTo("1h")
+    assertThat(route.getString("CustomRouteField")).isEqualTo("kept")
+    assertThat(sub.getJSONArray("dose_effects").getJSONObject(0).getString("Note"))
+        .isEqualTo("morning")
+  }
+
+  @Test
+  fun rejectsDeeplyNestedUserPageJson() {
+    val open = "{\"nested\":".repeat(70)
+    val close = "}".repeat(70)
+    server.enqueue(json("""{"Title":"pilz","Psyche":${open}1$close}"""))
+    try {
+      runBlocking { client.userPage(base(), "pilz") }
+      org.junit.Assert.fail("Expected AiException for deeply nested userpage JSON")
+    } catch (_: AiException) {
+      // Expected bounded-recursion rejection.
+    }
+  }
 }

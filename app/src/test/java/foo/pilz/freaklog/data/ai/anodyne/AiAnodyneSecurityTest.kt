@@ -11,8 +11,10 @@ import kotlinx.coroutines.test.runTest
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -97,5 +99,69 @@ class AiAnodyneSecurityTest {
         "3,4-Methylenedioxymethamphetamine",
         filteredOther.getJSONArray("substances").getJSONObject(0).getString("name"),
     )
+  }
+
+  @Test
+  fun lookupUserPageSupportsPaginationUncappedNamesCommaFiltersAndFullTextQuery() = runTest {
+    val client = mockk<AnodyneWikiClient>()
+    val prefs =
+        mockk<UserPreferences> {
+          every { aiAnodyneEnabledFlow } returns flowOf(true)
+          every { anodyneBaseUrlFlow } returns flowOf("https://anodyne.wiki")
+          every { anodyneUsernameFlow } returns flowOf("pilz")
+        }
+    val allSubs = JSONArray()
+    repeat(210) { i ->
+      val entry = JSONObject().put("name", "Sub$i")
+      if (i == 180) {
+        entry.put("notes", JSONArray(listOf("unexpected tremor in hands")))
+      }
+      allSubs.put(entry)
+    }
+    allSubs.put(JSONObject().put("name", "3,4-Methylenedioxymethamphetamine"))
+    allSubs.put(JSONObject().put("name", "Ketamine"))
+    val fullPage =
+        JSONObject()
+            .put("username", "pilz")
+            .put(
+                "profile",
+                JSONObject()
+                    .put(
+                        "Psyche",
+                        JSONObject().put("Interests", JSONArray(listOf("pharmacology"))),
+                    ),
+            )
+            .put("substances", allSubs)
+    coEvery { client.userPage("https://anodyne.wiki/api", "pilz") } returns fullPage
+    val substances = mockk<SubstanceRepository> { every { getAllSubstances() } returns emptyList() }
+    val tools = AiAnodyneTools(client, prefs, substances)
+
+    val page1 = tools.execute("lookup_anodyne_user_page", mapOf("offset" to 0, "limit" to 25))!!
+    assertEquals(212, page1.getInt("total_substances"))
+    assertEquals(212, page1.getJSONArray("substance_names").length())
+    assertTrue(page1.has("profile"))
+    assertEquals(25, page1.getInt("returned_substances"))
+    assertTrue(page1.getBoolean("has_more"))
+    assertEquals(25, page1.getInt("next_offset"))
+
+    val page2 = tools.execute("lookup_anodyne_user_page", mapOf("offset" to 200, "limit" to 25))!!
+    assertFalse(page2.has("profile"))
+    assertFalse(page2.has("substance_names"))
+    assertEquals(12, page2.getInt("returned_substances"))
+    assertFalse(page2.getBoolean("has_more"))
+
+    val multi = tools.execute("lookup_anodyne_user_page", mapOf("substance" to "MDMA, Ketamine"))!!
+    assertEquals(2, multi.getInt("matched_substances"))
+
+    val queryHit = tools.execute("lookup_anodyne_user_page", mapOf("query" to "tremor"))!!
+    assertEquals(1, queryHit.getInt("matched_substances"))
+    assertEquals(
+        "Sub180",
+        queryHit.getJSONArray("substances").getJSONObject(0).getString("name"),
+    )
+
+    // Only one username lookup per call — filter strings never leave the device.
+    coVerify(exactly = 0) { client.resolveUsername(any(), any()) }
+    coVerify(exactly = 0) { client.search(any(), any(), any()) }
   }
 }

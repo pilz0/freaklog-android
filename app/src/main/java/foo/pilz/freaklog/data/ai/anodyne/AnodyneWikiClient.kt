@@ -34,13 +34,19 @@ class AnodyneWikiClient @Inject constructor() {
   companion object {
     private const val MAX_RESPONSE_BYTES = 16L * 1024 * 1024
     private const val MAX_TEXT_CHARS = 1500
+    private const val MAX_CLEAN_INPUT_CHARS = 12_000
     private const val MAX_STRUCTURED_CHARS = 6000
     private const val MAX_LIST_ITEMS = 10
-    private const val MAX_USER_SUBSTANCES = 500
-    private const val MAX_PROFILE_FIELDS = 20
+    private const val MAX_USER_SUBSTANCES = 2000
+    private const val MAX_PROFILE_FIELDS = 100
+    private const val MAX_USER_LIST_ITEMS = 200
+    private const val MAX_USER_TEXT_CHARS = 4000
     private const val INDEX_TTL_MS = 24L * 60 * 60 * 1000
     private const val MAX_CACHED_PAGES = 32
     private const val MAX_JSON_DEPTH = 64
+
+    private val USER_PAGE_IGNORED_KEYS =
+        setOf("NoBuild", "SubstanceMatrixMaxCols", "SubstanceMatrixCellW", "SubstanceMatrixCellH")
 
     private val USER_SUBSTANCE_LIST_FIELDS =
         mapOf(
@@ -97,10 +103,15 @@ class AnodyneWikiClient @Inject constructor() {
 
     /** Removes HTML tags, wiki macros and entities from a field. */
     fun clean(text: String): String =
-        stripHtml(text.take(MAX_TEXT_CHARS * 8))
+        stripHtml(text.take(MAX_CLEAN_INPUT_CHARS))
             .let(foo.pilz.freaklog.data.anodyne.AnodyneTextCleaner::expandMacros)
             .replace("&nbsp;", " ")
             .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
             .replace(WHITESPACE, " ")
             .trim()
   }
@@ -281,7 +292,7 @@ class AnodyneWikiClient @Inject constructor() {
     return if (notFound) null else out
   }
 
-  /** Streams a user page JSON, keeping bio/profile strings and cleaned substance notes. */
+  /** Streams a user page JSON, preserving all profile sections and cleaned substance notes. */
   internal fun parseUserPage(stream: InputStream): JSONObject? {
     val out = JSONObject()
     val profile = JSONObject()
@@ -294,7 +305,7 @@ class AnodyneWikiClient @Inject constructor() {
         when (key) {
           "NotFound" -> notFound = readText(reader) == "true"
           "Title" -> out.put("username", clean(readText(reader)))
-          "NoBuild" -> reader.skipValue()
+          in USER_PAGE_IGNORED_KEYS -> reader.skipValue()
           "TriedSubstances",
           "Substances" -> readUserSubstances(reader, substances)
           else -> readProfileField(reader, key, profile)
@@ -313,23 +324,59 @@ class AnodyneWikiClient @Inject constructor() {
       reader.skipValue()
       return
     }
-    when (reader.peek()) {
-      JsonToken.STRING,
-      JsonToken.NUMBER,
-      JsonToken.BOOLEAN ->
-          clean(readText(reader))
-              .takeIf { it.isNotBlank() }
-              ?.let { profile.put(key, it.take(MAX_TEXT_CHARS)) }
-      JsonToken.BEGIN_ARRAY -> {
-        val cleaned =
-            readStrings(reader)
-                .map { clean(it).take(MAX_TEXT_CHARS) }
-                .filter { it.isNotBlank() }
-                .take(MAX_LIST_ITEMS)
-        if (cleaned.isNotEmpty()) profile.put(key, JSONArray(cleaned))
+    readCleanedUserValue(reader)?.let { profile.put(key, it) }
+  }
+
+  private fun readCleanedUserValue(reader: JsonReader, depth: Int = 0): Any? {
+    if (depth > MAX_JSON_DEPTH) throw AiException("The wiki page is too deeply nested.")
+    return when (reader.peek()) {
+      JsonToken.STRING ->
+          clean(reader.nextString()).take(MAX_USER_TEXT_CHARS).takeIf { it.isNotBlank() }
+      JsonToken.NUMBER -> {
+        val raw = reader.nextString()
+        raw.toLongOrNull() ?: raw.toDoubleOrNull()
       }
-      else -> reader.skipValue()
+      JsonToken.BOOLEAN -> reader.nextBoolean()
+      JsonToken.NULL -> {
+        reader.nextNull()
+        null
+      }
+      JsonToken.BEGIN_OBJECT -> readCleanedUserObject(reader, depth + 1)
+      JsonToken.BEGIN_ARRAY -> readCleanedUserArray(reader, depth + 1)
+      else -> {
+        reader.skipValue()
+        null
+      }
     }
+  }
+
+  private fun readCleanedUserObject(reader: JsonReader, depth: Int): JSONObject? {
+    val obj = JSONObject()
+    reader.beginObject()
+    while (reader.hasNext()) {
+      val key = reader.nextName()
+      if (obj.length() >= MAX_USER_LIST_ITEMS) {
+        reader.skipValue()
+        continue
+      }
+      readCleanedUserValue(reader, depth)?.let { obj.put(key, it) }
+    }
+    reader.endObject()
+    return obj.takeIf { it.length() > 0 }
+  }
+
+  private fun readCleanedUserArray(reader: JsonReader, depth: Int): JSONArray? {
+    val arr = JSONArray()
+    reader.beginArray()
+    while (reader.hasNext()) {
+      if (arr.length() >= MAX_USER_LIST_ITEMS) {
+        reader.skipValue()
+        continue
+      }
+      readCleanedUserValue(reader, depth)?.let { arr.put(it) }
+    }
+    reader.endArray()
+    return arr.takeIf { it.length() > 0 }
   }
 
   private fun readUserSubstances(reader: JsonReader, target: JSONArray) {
@@ -353,22 +400,32 @@ class AnodyneWikiClient @Inject constructor() {
     val routes = JSONArray()
     val doseEffects = JSONArray()
     val listBuckets = linkedMapOf<String, MutableList<String>>()
+    val extraFields = linkedMapOf<String, Any>()
     reader.beginObject()
     while (reader.hasNext()) {
       val key = reader.nextName()
       when {
         key == "Name" -> name = clean(readText(reader))
-        key == "Routes" || key == "Dosage" -> readUserRoutes(reader, routes)
+        key == "Routes" || key == "Dosage" || key == "Dosages" ->
+            readUserRoutesOrDosages(
+                reader,
+                routes,
+                listBuckets.getOrPut("dosages") { mutableListOf() },
+            )
         key == "DEffects" -> readDoseEffects(reader, doseEffects)
         key in USER_SUBSTANCE_LIST_FIELDS -> {
           val outKey = USER_SUBSTANCE_LIST_FIELDS.getValue(key)
           val bucket = listBuckets.getOrPut(outKey) { mutableListOf() }
           readStrings(reader)
-              .map { clean(it).take(MAX_TEXT_CHARS) }
+              .map { clean(it).take(MAX_USER_TEXT_CHARS) }
               .filter { it.isNotBlank() }
-              .forEach { if (bucket.size < MAX_LIST_ITEMS) bucket.add(it) }
+              .forEach { if (bucket.size < MAX_USER_LIST_ITEMS) bucket.add(it) }
         }
-        else -> reader.skipValue()
+        key == "Composite" -> {
+          val value = readCleanedUserValue(reader)
+          if (value != null && value != false) extraFields["composite"] = value
+        }
+        else -> readCleanedUserValue(reader)?.let { extraFields[key] = it }
       }
     }
     reader.endObject()
@@ -377,21 +434,39 @@ class AnodyneWikiClient @Inject constructor() {
     if (routes.length() > 0) item.put("routes", routes)
     if (doseEffects.length() > 0) item.put("dose_effects", doseEffects)
     listBuckets.forEach { (k, values) -> if (values.isNotEmpty()) item.put(k, JSONArray(values)) }
+    extraFields.forEach { (k, value) -> if (!item.has(k)) item.put(k, value) }
     return item
   }
 
-  private fun readUserRoutes(reader: JsonReader, target: JSONArray) {
+  private fun readUserRoutesOrDosages(
+      reader: JsonReader,
+      routesTarget: JSONArray,
+      dosagesTarget: MutableList<String>,
+  ) {
     if (reader.peek() != JsonToken.BEGIN_ARRAY) {
-      reader.skipValue()
+      clean(readText(reader))
+          .take(MAX_USER_TEXT_CHARS)
+          .takeIf { it.isNotBlank() && dosagesTarget.size < MAX_USER_LIST_ITEMS }
+          ?.let(dosagesTarget::add)
       return
     }
     reader.beginArray()
     while (reader.hasNext()) {
-      if (target.length() >= MAX_LIST_ITEMS || reader.peek() != JsonToken.BEGIN_OBJECT) {
-        reader.skipValue()
-        continue
+      when (reader.peek()) {
+        JsonToken.BEGIN_OBJECT ->
+            if (routesTarget.length() < MAX_USER_LIST_ITEMS) {
+              readSingleRoute(reader)?.let { routesTarget.put(it) }
+            } else {
+              reader.skipValue()
+            }
+        JsonToken.STRING,
+        JsonToken.NUMBER ->
+            clean(reader.nextString())
+                .take(MAX_USER_TEXT_CHARS)
+                .takeIf { it.isNotBlank() && dosagesTarget.size < MAX_USER_LIST_ITEMS }
+                ?.let(dosagesTarget::add)
+        else -> reader.skipValue()
       }
-      readSingleRoute(reader)?.let { target.put(it) }
     }
     reader.endArray()
   }
@@ -402,21 +477,32 @@ class AnodyneWikiClient @Inject constructor() {
     reader.beginObject()
     while (reader.hasNext()) {
       val key = reader.nextName()
-      val value = clean(readText(reader)).take(MAX_TEXT_CHARS)
-      if (value.isBlank()) continue
       when (key) {
-        "Name" -> name = value
+        "Name" -> name = clean(readText(reader)).take(MAX_USER_TEXT_CHARS)
         "Dosage",
         "Dosages",
-        "Dose" -> route.put("dosage", value)
-        "Onset" -> route.put("onset", value)
-        "Comeup" -> route.put("comeup", value)
+        "Dose" -> putCleanedText(route, "dosage", reader)
+        "Onset" -> putCleanedText(route, "onset", reader)
+        "Comeup" -> putCleanedText(route, "comeup", reader)
+        "Peak" -> putCleanedText(route, "peak", reader)
+        "Offset" -> putCleanedText(route, "offset", reader)
         "Duration",
-        "Active" -> route.put("duration", value)
+        "Active" -> putCleanedText(route, "duration", reader)
+        "After" -> putCleanedText(route, "after", reader)
+        "Notes",
+        "Note" -> putCleanedText(route, "notes", reader)
+        else -> readCleanedUserValue(reader)?.let { route.put(key, it) }
       }
     }
     reader.endObject()
     return if (name.isBlank()) null else route.put("name", name)
+  }
+
+  private fun putCleanedText(target: JSONObject, outKey: String, reader: JsonReader) {
+    clean(readText(reader))
+        .take(MAX_USER_TEXT_CHARS)
+        .takeIf { it.isNotBlank() }
+        ?.let { target.put(outKey, it) }
   }
 
   private fun readDoseEffects(reader: JsonReader, target: JSONArray) {
@@ -426,28 +512,31 @@ class AnodyneWikiClient @Inject constructor() {
     }
     reader.beginArray()
     while (reader.hasNext()) {
-      if (target.length() >= MAX_LIST_ITEMS || reader.peek() != JsonToken.BEGIN_OBJECT) {
+      if (target.length() >= MAX_USER_LIST_ITEMS || reader.peek() != JsonToken.BEGIN_OBJECT) {
         reader.skipValue()
         continue
       }
       var dosage = ""
       val effects = mutableListOf<String>()
+      val extras = linkedMapOf<String, Any>()
       reader.beginObject()
       while (reader.hasNext()) {
-        when (reader.nextName()) {
-          "Dosage" -> dosage = clean(readText(reader)).take(MAX_TEXT_CHARS)
+        when (val key = reader.nextName()) {
+          "Dosage" -> dosage = clean(readText(reader)).take(MAX_USER_TEXT_CHARS)
           "Effects" ->
               readStrings(reader)
-                  .map { clean(it).take(MAX_TEXT_CHARS) }
+                  .map { clean(it).take(MAX_USER_TEXT_CHARS) }
                   .filter { it.isNotBlank() }
-                  .take(MAX_LIST_ITEMS)
+                  .take(MAX_USER_LIST_ITEMS)
                   .let(effects::addAll)
-          else -> reader.skipValue()
+          else -> readCleanedUserValue(reader)?.let { extras[key] = it }
         }
       }
       reader.endObject()
-      if (effects.isNotEmpty()) {
-        target.put(JSONObject().put("dosage", dosage).put("effects", JSONArray(effects)))
+      if (effects.isNotEmpty() || extras.isNotEmpty()) {
+        val group = JSONObject().put("dosage", dosage).put("effects", JSONArray(effects))
+        extras.forEach { (k, value) -> group.put(k, value) }
+        target.put(group)
       }
     }
     reader.endArray()

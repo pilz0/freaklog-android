@@ -50,8 +50,12 @@ object AiToolLabels {
         "lookup_anodyne_wiki" -> "Read anodyne.wiki on ${arg("substance").orEmpty()}"
         "lookup_anodyne_user_page" -> {
           val target = arg("username")?.let { "anodyne.wiki/user/$it" } ?: "your AnodyneWiki page"
-          val sub = arg("substance")?.let { " ($it)" }.orEmpty()
-          "Read $target$sub"
+          val detail =
+              arg("substance")
+                  ?: arg("query")
+                  ?: intArg(args["offset"], 0).takeIf { it > 0 }?.let { "from #$it" }
+          val suffix = detail?.let { " ($it)" }.orEmpty()
+          "Read $target$suffix"
         }
         "web_search" -> "Searched the web for “${arg("query").orEmpty()}”"
         "fetch_webpage" -> "Read ${hostOrRaw(arg("url").orEmpty())}"

@@ -97,6 +97,20 @@ class AiToolLabelsTest {
             )
         )
         .isEqualTo("Read anodyne.wiki/user/0xea (MDMA)")
+    assertThat(
+            AiToolLabels.describe(
+                "lookup_anodyne_user_page",
+                mapOf("query" to "tremor"),
+            )
+        )
+        .isEqualTo("Read your AnodyneWiki page (tremor)")
+    assertThat(
+            AiToolLabels.describe(
+                "lookup_anodyne_user_page",
+                mapOf("offset" to 50),
+            )
+        )
+        .isEqualTo("Read your AnodyneWiki page (from #50)")
     assertThat(AiToolLabels.progress("lookup_anodyne_user_page")).isEqualTo("Asking anodyne.wiki…")
     assertThat(
             AiToolLabels.summarise(
