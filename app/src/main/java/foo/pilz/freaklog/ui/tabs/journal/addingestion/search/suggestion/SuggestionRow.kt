@@ -258,7 +258,7 @@ private fun SuggestionCard(
     title: String,
     onOtherDose: () -> Unit,
     shapes: ListItemShapes?,
-    pills: @Composable () -> Unit,
+    content: @Composable () -> Unit,
 ) {
   val spacing = LocalSpacing.current
   val body: @Composable () -> Unit = {
@@ -287,7 +287,7 @@ private fun SuggestionCard(
               maxLines = 2,
               modifier = Modifier.fillMaxWidth(),
           ) {
-            pills()
+            content()
             OtherDosePill(onClick = onOtherDose)
           }
         }
