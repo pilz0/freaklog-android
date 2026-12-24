@@ -18,8 +18,8 @@ android {
     applicationId = "foo.pilz.freaklog"
     minSdk = 31
     targetSdk = 37
-    versionCode = 92
-    versionName = "11.39"
+    versionCode = 93
+    versionName = "12.00"
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
