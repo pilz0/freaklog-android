@@ -3,12 +3,17 @@ package foo.pilz.freaklog.ui.tabs.settings.health
 import app.cash.turbine.test
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import foo.pilz.freaklog.data.health.FhirPatientDetails
+import foo.pilz.freaklog.data.health.HealthConnectIngestionSync
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.VitalKind
 import foo.pilz.freaklog.ui.tabs.settings.combinations.BloodPressureDisplay
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
+import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
@@ -37,6 +42,21 @@ class HealthSettingsViewModelTest {
     every { prefs.hcWriteNutritionEnabledFlow } returns flowOf(true)
     every { prefs.hcWriteMedicationsEnabledFlow } returns flowOf(true)
     every { prefs.hcWriteRecreationalMedicationsFlow } returns flowOf(true)
+  }
+
+  @Test
+  fun savesPatientDetailsBeforeSyncingThem() = runTest {
+    val sync = mockk<HealthConnectIngestionSync>(relaxed = true)
+    coEvery { sync.syncPatientDetails() } returns true
+    val details = FhirPatientDetails(name = "Alex", birthDate = LocalDate.of(1990, 2, 3))
+
+    HealthSettingsViewModel(prefs, sync, this).saveFhirPatientDetails(details)
+    testScheduler.advanceUntilIdle()
+
+    coVerifyOrder {
+      prefs.saveFhirPatientDetails(details)
+      sync.syncPatientDetails()
+    }
   }
 
   @After

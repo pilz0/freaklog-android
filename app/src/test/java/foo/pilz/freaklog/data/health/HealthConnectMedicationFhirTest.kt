@@ -9,6 +9,7 @@ import assertk.assertions.isTrue
 import foo.pilz.freaklog.data.room.experiences.entities.Ingestion
 import foo.pilz.freaklog.testing.EntityBuilders
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneOffset
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -101,5 +102,19 @@ class HealthConnectMedicationFhirTest {
         Json.parseToJsonElement(HealthConnectMedicationFhir.buildSelfPatientJson()).jsonObject
     assertThat(patient.str("resourceType")).isEqualTo("Patient")
     assertThat(patient.str("id")).isEqualTo("self")
+    assertThat("name" in patient).isFalse()
+    assertThat("birthDate" in patient).isFalse()
+  }
+
+  @Test
+  fun `self patient carries the optional name and date of birth`() {
+    val json =
+        HealthConnectMedicationFhir.buildSelfPatientJson(
+            FhirPatientDetails(name = " Alex Doe ", birthDate = LocalDate.of(1990, 2, 3))
+        )
+    val patient = Json.parseToJsonElement(json).jsonObject
+    assertThat(patient.getValue("name").jsonArray.single().jsonObject.str("text"))
+        .isEqualTo("Alex Doe")
+    assertThat(patient.str("birthDate")).isEqualTo("1990-02-03")
   }
 }

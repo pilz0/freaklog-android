@@ -7,8 +7,11 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isNull
 import assertk.assertions.isTrue
+import foo.pilz.freaklog.data.health.FhirPatientDetails
 import java.io.File
 import java.time.Instant
+import java.time.LocalDate
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
@@ -43,6 +46,19 @@ class UserPreferencesTest {
 
       cancelAndIgnoreRemainingEvents()
     }
+  }
+
+  @Test
+  fun `patient details round-trip and clear`() = runTest {
+    val prefs = createPreferences()
+    val details = FhirPatientDetails(name = "Alex", birthDate = LocalDate.of(1990, 2, 3))
+    assertThat(prefs.fhirPatientDetailsFlow.first()).isEqualTo(FhirPatientDetails())
+
+    prefs.saveFhirPatientDetails(details)
+    assertThat(prefs.fhirPatientDetailsFlow.first()).isEqualTo(details)
+
+    prefs.saveFhirPatientDetails(FhirPatientDetails())
+    assertThat(prefs.fhirPatientDetailsFlow.first()).isEqualTo(FhirPatientDetails())
   }
 
   @Test

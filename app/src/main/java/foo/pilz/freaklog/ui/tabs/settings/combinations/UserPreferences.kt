@@ -27,11 +27,13 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import foo.pilz.freaklog.data.anodyne.AnodyneRepository
+import foo.pilz.freaklog.data.health.FhirPatientDetails
 import foo.pilz.freaklog.ui.tabs.journal.experience.components.SavedTimeDisplayOption
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.VitalKind
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences.PreferencesKeys.WEBHOOK_URL
 import foo.pilz.freaklog.ui.tabs.settings.funny.FunnyConfig
 import java.time.Instant
+import java.time.LocalDate
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
@@ -113,6 +115,8 @@ class UserPreferences @Inject constructor(private val dataStore: DataStore<Prefe
     val KEY_HC_WRITE_MEDICATIONS = booleanPreferencesKey("key_hc_write_medications")
     val KEY_HC_WRITE_RECREATIONAL_MEDICATIONS =
         booleanPreferencesKey("key_hc_write_recreational_medications")
+    val KEY_FHIR_PATIENT_NAME = stringPreferencesKey("key_fhir_patient_name")
+    val KEY_FHIR_PATIENT_BIRTH_DATE = stringPreferencesKey("key_fhir_patient_birth_date")
   }
 
   suspend fun saveTimeDisplayOption(value: SavedTimeDisplayOption) {
@@ -678,6 +682,31 @@ class UserPreferences @Inject constructor(private val dataStore: DataStore<Prefe
 
   suspend fun saveHcWriteRecreationalMedications(value: Boolean) {
     dataStore.edit { prefs -> prefs[PreferencesKeys.KEY_HC_WRITE_RECREATIONAL_MEDICATIONS] = value }
+  }
+
+  /** Optional name and date of birth for the FHIR patient record. Empty by default. */
+  val fhirPatientDetailsFlow: Flow<FhirPatientDetails> =
+      dataStore.data
+          .map { prefs ->
+            FhirPatientDetails(
+                name = prefs[PreferencesKeys.KEY_FHIR_PATIENT_NAME].orEmpty(),
+                birthDate =
+                    prefs[PreferencesKeys.KEY_FHIR_PATIENT_BIRTH_DATE]?.let {
+                      runCatching { LocalDate.parse(it) }.getOrNull()
+                    },
+            )
+          }
+          .distinctUntilChanged()
+
+  suspend fun saveFhirPatientDetails(value: FhirPatientDetails) {
+    dataStore.edit { prefs ->
+      val name = value.name.trim()
+      if (name.isEmpty()) prefs.remove(PreferencesKeys.KEY_FHIR_PATIENT_NAME)
+      else prefs[PreferencesKeys.KEY_FHIR_PATIENT_NAME] = name
+      val birthDate = value.birthDate
+      if (birthDate == null) prefs.remove(PreferencesKeys.KEY_FHIR_PATIENT_BIRTH_DATE)
+      else prefs[PreferencesKeys.KEY_FHIR_PATIENT_BIRTH_DATE] = birthDate.toString()
+    }
   }
 }
 

@@ -26,6 +26,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import foo.pilz.freaklog.data.ai.history.AiChatHistoryStore
+import foo.pilz.freaklog.data.health.FhirPatientDetails
 import foo.pilz.freaklog.data.health.HealthConnectIngestionSync
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.scheduled.NotificationScheduler
@@ -40,6 +41,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -278,6 +280,10 @@ constructor(
       experienceRepository.getAllReminders().forEach { notificationScheduler.cancelReminder(it.id) }
       experienceRepository.deleteEverything()
       healthConnectIngestionSync.deleteIngestions(oldIngestionIds)
+      if (userPreferences.fhirPatientDetailsFlow.first() != FhirPatientDetails()) {
+        userPreferences.saveFhirPatientDetails(FhirPatientDetails())
+        healthConnectIngestionSync.syncPatientDetails()
+      }
       aiChatHistoryStore.clearAll()
       withContext(Dispatchers.IO) {
         appContext.cacheDir

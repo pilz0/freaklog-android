@@ -45,6 +45,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import foo.pilz.freaklog.data.health.FhirPatientDetails
 import foo.pilz.freaklog.ui.components.NavigateBackButton
 import foo.pilz.freaklog.ui.tabs.journal.experience.components.CardWithTitle
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.VitalKind
@@ -75,6 +76,7 @@ data class HealthSettingsUiState(
     val aiVitalsEnabled: Boolean,
     val grantedVitalLabels: List<String>,
     val canInstallHealthConnect: Boolean,
+    val fhirPatientDetails: FhirPatientDetails = FhirPatientDetails(),
     val hasMissingAiVitalsPermissions: Boolean = false,
     val isResyncing: Boolean = false,
 )
@@ -88,6 +90,7 @@ data class HealthSettingsActions(
     val saveHcWriteNutritionEnabled: (Boolean) -> Unit,
     val saveHcWriteMedicationsEnabled: (Boolean) -> Unit,
     val saveHcWriteRecreationalMedications: (Boolean) -> Unit,
+    val saveFhirPatientDetails: (FhirPatientDetails) -> Unit,
     val saveAiVitalsEnabled: (Boolean) -> Unit,
     val installHealthConnect: () -> Unit,
     val resyncMedications: () -> Unit,
@@ -136,6 +139,7 @@ fun HealthSettingsScreen(viewModel: HealthSettingsViewModel = hiltViewModel()) {
               viewModel.hcWriteMedicationsEnabledFlow.collectAsStateWithLifecycle().value,
           hcWriteRecreationalMedications =
               viewModel.hcWriteRecreationalMedicationsFlow.collectAsStateWithLifecycle().value,
+          fhirPatientDetails = viewModel.fhirPatientDetailsFlow.collectAsStateWithLifecycle().value,
           aiAssistantEnabled = viewModel.aiAssistantEnabledFlow.collectAsStateWithLifecycle().value,
           aiVitalsEnabled = viewModel.aiVitalsEnabledFlow.collectAsStateWithLifecycle().value,
           grantedVitalLabels = aiVitalsPermissionStatus.grantedLabels,
@@ -205,6 +209,7 @@ private fun rememberHealthSettingsActions(
       saveHcWriteNutritionEnabled = saveHcWriteNutritionEnabled,
       saveHcWriteMedicationsEnabled = saveHcWriteMedicationsEnabled,
       saveHcWriteRecreationalMedications = viewModel::saveHcWriteRecreationalMedications,
+      saveFhirPatientDetails = viewModel::saveFhirPatientDetails,
       saveAiVitalsEnabled = viewModel::saveAiVitalsEnabled,
       resyncMedications = viewModel::resyncMedications,
       installHealthConnect = {
@@ -391,6 +396,8 @@ private fun HealthConnectExportCard(
             actions.saveHcWriteRecreationalMedications(enable)
           },
       )
+      HorizontalDivider()
+      FhirPatientDetailsRow(state.fhirPatientDetails, actions.saveFhirPatientDetails)
     }
     if (
         (state.hcWriteNutritionEnabled && state.isVitalsAvailable) ||
@@ -546,6 +553,7 @@ fun HealthSettingsPreview() {
               saveHcWriteNutritionEnabled = {},
               saveHcWriteMedicationsEnabled = {},
               saveHcWriteRecreationalMedications = {},
+              saveFhirPatientDetails = {},
               saveAiVitalsEnabled = {},
               installHealthConnect = {},
               resyncMedications = {},

@@ -4,6 +4,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import foo.pilz.freaklog.data.health.FhirPatientDetails
 import foo.pilz.freaklog.data.health.HealthConnectIngestionSync
 import foo.pilz.freaklog.data.health.HealthConnectResyncResult
 import foo.pilz.freaklog.di.ApplicationScope
@@ -93,6 +94,13 @@ constructor(
           initialValue = false,
       )
 
+  val fhirPatientDetailsFlow: StateFlow<FhirPatientDetails> =
+      userPreferences.fhirPatientDetailsFlow.stateIn(
+          scope = viewModelScope,
+          started = SharingStarted.WhileSubscribed(5000),
+          initialValue = FhirPatientDetails(),
+      )
+
   private val _isResyncing = MutableStateFlow(false)
   val isResyncingFlow: StateFlow<Boolean> = _isResyncing.asStateFlow()
 
@@ -128,6 +136,15 @@ constructor(
 
   fun saveHcWriteRecreationalMedications(value: Boolean) = viewModelScope.launch {
     userPreferences.saveHcWriteRecreationalMedications(value)
+  }
+
+  fun saveFhirPatientDetails(value: FhirPatientDetails) {
+    externalScope.launch {
+      userPreferences.saveFhirPatientDetails(value)
+      if (!healthConnectSync.syncPatientDetails()) {
+        snackbarHostState.showSnackbar("Saved, but Health Connect couldn't be updated")
+      }
+    }
   }
 
   fun resyncMedications() {

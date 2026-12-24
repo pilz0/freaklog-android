@@ -19,6 +19,7 @@ import io.mockk.slot
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -37,10 +38,12 @@ class HealthConnectIngestionSyncTest {
       granted: Set<String> = allPerms,
       companion: SubstanceCompanion? = null,
       customUnit: CustomUnit? = null,
+      patient: FhirPatientDetails = FhirPatientDetails(name = "Alex Doe"),
   ): HealthConnectIngestionSync {
     every { prefs.hcWriteNutritionEnabledFlow } returns flowOf(nutrition)
     every { prefs.hcWriteMedicationsEnabledFlow } returns flowOf(medications)
     every { prefs.hcWriteRecreationalMedicationsFlow } returns flowOf(recreational)
+    every { prefs.fhirPatientDetailsFlow } returns flowOf(patient)
     every { repo.getSubstanceCompanionFlow(any()) } returns flowOf(companion)
     coEvery { repo.getCustomUnitsByIds(any()) } returns listOfNotNull(customUnit)
     every { gateway.isAvailable() } returns true
@@ -154,6 +157,25 @@ class HealthConnectIngestionSyncTest {
         .syncIngestion(EntityBuilders.ingestion(id = 4, substanceName = "Sertraline"))
     assertTrue(jsons.captured.single().contains("\"MedicationStatement\""))
     coVerify { gateway.deleteNutrition(listOf("freaklog-ingestion-4")) }
+  }
+
+  @Test
+  fun `patient details are written right away`() = runTest {
+    assertTrue(sync().syncPatientDetails())
+    coVerify { gateway.upsertPatient(match { "Alex Doe" in it }) }
+  }
+
+  @Test
+  fun `patient details stay local without opt-in or permission`() = runTest {
+    assertFalse(sync(medications = false).syncPatientDetails())
+    assertFalse(sync(granted = setOf(nutritionPerm)).syncPatientDetails())
+    coVerify(exactly = 0) { gateway.upsertPatient(any()) }
+  }
+
+  @Test
+  fun `cleared patient details are written even after opting out`() = runTest {
+    assertTrue(sync(medications = false, patient = FhirPatientDetails()).syncPatientDetails())
+    coVerify { gateway.upsertPatient(match { "name" !in it }) }
   }
 
   @Test

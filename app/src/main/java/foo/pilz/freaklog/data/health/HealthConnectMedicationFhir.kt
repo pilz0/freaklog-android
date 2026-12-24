@@ -2,6 +2,7 @@ package foo.pilz.freaklog.data.health
 
 import foo.pilz.freaklog.data.room.experiences.entities.Ingestion
 import foo.pilz.freaklog.ui.tabs.search.substance.roa.toReadableString
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.serialization.json.JsonArrayBuilder
@@ -10,6 +11,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+
+/** Optional details the user chose to put on their FHIR `Patient` record. */
+data class FhirPatientDetails(val name: String = "", val birthDate: LocalDate? = null)
 
 /**
  * Builds FHIR R4 `MedicationStatement` and `Patient` JSON payloads for Health Connect Personal
@@ -23,11 +27,16 @@ object HealthConnectMedicationFhir {
 
   fun resourceId(ingestionId: Int): String = "freaklog-ingestion-$ingestionId"
 
-  fun buildSelfPatientJson(): String =
+  fun buildSelfPatientJson(details: FhirPatientDetails = FhirPatientDetails()): String =
       buildJsonObject {
             put("resourceType", "Patient")
             put("id", PATIENT_ID)
             put("active", true)
+            val name = details.name.trim()
+            if (name.isNotEmpty()) {
+              putJsonArray("name") { add(buildJsonObject { put("text", name) }) }
+            }
+            details.birthDate?.let { put("birthDate", it.toString()) }
           }
           .toString()
 

@@ -62,6 +62,8 @@ internal interface HealthConnectWriteGateway {
 
   suspend fun upsertMedicationStatements(resourceJsons: List<String>, patientJson: String)
 
+  suspend fun upsertPatient(patientJson: String)
+
   suspend fun deleteMedicationStatements(resourceIds: List<String>)
 }
 
@@ -71,7 +73,7 @@ internal class AndroidHealthConnectWriteGateway(
 ) : HealthConnectWriteGateway {
   private val dataSourceMutex = Mutex()
   private var cachedDataSourceId: String? = null
-  private var patientUpserted = false
+  private var upsertedPatientJson: String? = null
   // Lazy because FhirVersion() enforces FEATURE_PERSONAL_HEALTH_RECORD at construction time and
   // throws UnsupportedOperationException on Android 12-15 (API 31-35).
   private val fhirR4: FhirVersion by lazy { FhirVersion(4, 0, 1) }
@@ -104,13 +106,23 @@ internal class AndroidHealthConnectWriteGateway(
   ) {
     if (resourceJsons.isEmpty() || !isPersonalHealthRecordSupported()) return
     val client = HealthConnectClient.getOrCreate(context)
+    retryWithFreshDataSource { upsertMedicationsWithDataSource(client, resourceJsons, patientJson) }
+  }
+
+  override suspend fun upsertPatient(patientJson: String) {
+    if (!isPersonalHealthRecordSupported()) return
+    val client = HealthConnectClient.getOrCreate(context)
+    retryWithFreshDataSource { ensureDataSourceAndPatient(client, patientJson) }
+  }
+
+  private suspend fun retryWithFreshDataSource(block: suspend () -> Unit) {
     try {
-      upsertMedicationsWithDataSource(client, resourceJsons, patientJson)
+      block()
     } catch (ce: CancellationException) {
       throw ce
     } catch (_: Exception) {
       invalidateDataSource()
-      upsertMedicationsWithDataSource(client, resourceJsons, patientJson)
+      block()
     }
   }
 
@@ -157,7 +169,7 @@ internal class AndroidHealthConnectWriteGateway(
   private suspend fun invalidateDataSource() {
     dataSourceMutex.withLock {
       cachedDataSourceId = null
-      patientUpserted = false
+      upsertedPatientJson = null
     }
   }
 
@@ -178,7 +190,7 @@ internal class AndroidHealthConnectWriteGateway(
                 )
                 .id
                 .also { cachedDataSourceId = it }
-    if (!patientUpserted) {
+    if (upsertedPatientJson != patientJson) {
       client.upsertMedicalResources(
           listOf(
               UpsertMedicalResourceRequest(
@@ -188,7 +200,7 @@ internal class AndroidHealthConnectWriteGateway(
               )
           )
       )
-      patientUpserted = true
+      upsertedPatientJson = patientJson
     }
     dataSourceId
   }
@@ -246,6 +258,36 @@ internal constructor(
   suspend fun syncIngestion(ingestion: Ingestion) {
     syncIngestions(listOf(ingestion))
   }
+
+  /**
+   * Writes the saved name and date of birth to Health Connect right away, so that removed details
+   * don't linger until the next ingestion. Clearing them works even after opting out. Returns false
+   * if Health Connect wasn't updated.
+   */
+  @OptIn(ExperimentalPersonalHealthRecordApi::class)
+  suspend fun syncPatientDetails(): Boolean =
+      withContext(Dispatchers.IO) {
+        syncMutex.withLock {
+          runIsolated("Failed to update the Health Connect patient record") {
+            val details = userPreferences.fhirPatientDetailsFlow.first()
+            check(
+                details == FhirPatientDetails() ||
+                    userPreferences.hcWriteMedicationsEnabledFlow.first()
+            ) {
+              "Sync is off"
+            }
+            check(gateway.isAvailable() && gateway.isPersonalHealthRecordSupported()) {
+              "Medical records are not supported"
+            }
+            check(
+                HealthPermission.PERMISSION_WRITE_MEDICAL_DATA in gateway.getGrantedPermissions()
+            ) {
+              "Write permission missing"
+            }
+            gateway.upsertPatient(HealthConnectMedicationFhir.buildSelfPatientJson(details))
+          }
+        }
+      }
 
   suspend fun deleteIngestion(ingestionId: Int) {
     deleteIngestions(listOf(ingestionId))
@@ -433,7 +475,10 @@ internal constructor(
       }
     }
     if (batch.medicationUpserts.isNotEmpty()) {
-      val patientJson = HealthConnectMedicationFhir.buildSelfPatientJson()
+      val patientJson =
+          HealthConnectMedicationFhir.buildSelfPatientJson(
+              userPreferences.fhirPatientDetailsFlow.first()
+          )
       batch.medicationUpserts.chunked(MEDICATION_BATCH_SIZE).forEach { chunk ->
         if (
             runIsolated("Failed to upsert ${chunk.size} medication statements") {

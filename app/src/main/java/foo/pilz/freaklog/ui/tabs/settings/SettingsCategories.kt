@@ -133,7 +133,7 @@ val settingsSearchIndex: List<SettingsSearchEntry> =
             "Health & vitals",
             C.INTEGRATIONS,
             L.HEALTH,
-            "health connect heart rate blood pressure sleep",
+            "health connect heart rate blood pressure sleep fhir patient name date of birth",
         ),
         SettingsSearchEntry("FreakQuery shell", C.INTEGRATIONS, L.FREAKQUERY, "query console"),
         SettingsSearchEntry(

@@ -2,6 +2,7 @@ package foo.pilz.freaklog.ui.tabs.settings
 
 import androidx.lifecycle.viewModelScope
 import foo.pilz.freaklog.data.ai.history.AiChatHistoryStore
+import foo.pilz.freaklog.data.health.FhirPatientDetails
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.data.room.reminders.entities.Reminder
 import foo.pilz.freaklog.scheduled.NotificationScheduler
@@ -160,6 +161,9 @@ class SettingsViewModelTest {
         val hcSync = mockk<foo.pilz.freaklog.data.health.HealthConnectIngestionSync>(relaxed = true)
         coEvery { experienceRepo.getAllReminders() } returns listOf(reminder)
         coEvery { experienceRepo.getAllIngestionsWithCompanions() } returns listOf(oldIngestion)
+        every { userPreferences.fhirPatientDetailsFlow } returns
+            flowOf(FhirPatientDetails(name = "Alex"))
+        coEvery { userPreferences.saveFhirPatientDetails(any()) } returns Unit
         val vm =
             SettingsViewModel(
                 mockk(relaxed = true),
@@ -185,6 +189,8 @@ class SettingsViewModelTest {
           verify(exactly = 1) { notificationScheduler.cancelReminder(14) }
           coVerify(exactly = 1) { experienceRepo.deleteEverything() }
           coVerify(exactly = 1) { hcSync.deleteIngestions(listOf(42)) }
+          coVerify(exactly = 1) { userPreferences.saveFhirPatientDetails(FhirPatientDetails()) }
+          coVerify(exactly = 1) { hcSync.syncPatientDetails() }
           coVerify(exactly = 1) { aiChatHistoryStore.clearAll() }
         } finally {
           vm.viewModelScope.cancel()
