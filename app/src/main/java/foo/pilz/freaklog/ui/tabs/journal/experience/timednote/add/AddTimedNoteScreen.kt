@@ -24,8 +24,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -36,7 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import foo.pilz.freaklog.ui.components.NavigateBackButton
 import foo.pilz.freaklog.ui.tabs.journal.experience.timednote.TimedNoteScreenContent
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AddTimedNoteScreen(
     viewModel: AddTimedNoteViewModel = hiltViewModel(),
@@ -46,9 +49,14 @@ fun AddTimedNoteScreen(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("Add timed note") },
+            title = {
+              Text("Add timed note", style = MaterialTheme.typography.titleLargeEmphasized)
+            },
             actions = {
-              IconButton(onClick = { viewModel.onDoneTap(navigateBack) }) {
+              IconButton(
+                  onClick = { viewModel.onDoneTap(navigateBack) },
+                  shapes = IconButtonDefaults.shapes(),
+              ) {
                 Icon(
                     Icons.Filled.Done,
                     contentDescription = "Save",

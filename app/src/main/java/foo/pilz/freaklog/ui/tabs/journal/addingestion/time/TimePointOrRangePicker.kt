@@ -9,21 +9,23 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Update
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import foo.pilz.freaklog.ui.utils.getDateWithWeekdayText
 import foo.pilz.freaklog.ui.utils.getShortTimeText
 import java.time.LocalDateTime
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Suppress("LongMethod")
 @Composable
 fun TimePointOrRangePicker(
@@ -37,25 +39,33 @@ fun TimePointOrRangePicker(
     showNowButton: Boolean = true,
 ) {
   Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.weight(1f)) {
-      SegmentedButton(
-          shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-          onClick = { onChangeTimePickerOption(IngestionTimePickerOption.POINT_IN_TIME) },
-          selected = ingestionTimePickerOption == IngestionTimePickerOption.POINT_IN_TIME,
+    Row(
+        modifier = Modifier.weight(1f),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+    ) {
+      ToggleButton(
+          checked = ingestionTimePickerOption == IngestionTimePickerOption.POINT_IN_TIME,
+          onCheckedChange = { onChangeTimePickerOption(IngestionTimePickerOption.POINT_IN_TIME) },
+          shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+          modifier = Modifier.weight(1f),
       ) {
-        Text("Point in time")
+        Text("Point in time", maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
-      SegmentedButton(
-          shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-          onClick = { onChangeTimePickerOption(IngestionTimePickerOption.TIME_RANGE) },
-          selected = ingestionTimePickerOption == IngestionTimePickerOption.TIME_RANGE,
+      ToggleButton(
+          checked = ingestionTimePickerOption == IngestionTimePickerOption.TIME_RANGE,
+          onCheckedChange = { onChangeTimePickerOption(IngestionTimePickerOption.TIME_RANGE) },
+          shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+          modifier = Modifier.weight(1f),
       ) {
-        Text("Time range")
+        Text("Time range", maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
     }
     // Beside the toggle, not after the date and time: there it wraps onto a line of its own.
     if (showNowButton && ingestionTimePickerOption == IngestionTimePickerOption.POINT_IN_TIME) {
-      IconButton(onClick = { onChangeStartDateOrTime(LocalDateTime.now()) }) {
+      IconButton(
+          onClick = { onChangeStartDateOrTime(LocalDateTime.now()) },
+          shapes = IconButtonDefaults.shapes(),
+      ) {
         Icon(Icons.Default.Update, contentDescription = "Update time to now")
       }
     }

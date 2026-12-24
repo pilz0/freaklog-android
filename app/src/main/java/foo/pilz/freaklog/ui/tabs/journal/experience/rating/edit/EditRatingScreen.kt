@@ -27,13 +27,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import foo.pilz.freaklog.data.room.experiences.entities.ShulginRatingOption
+import foo.pilz.freaklog.ui.components.DeleteConfirmDialog
 import foo.pilz.freaklog.ui.components.NavigateBackButton
 import foo.pilz.freaklog.ui.components.clearOfImeFab
 import foo.pilz.freaklog.ui.tabs.journal.experience.rating.FloatingDoneButton
@@ -86,7 +88,7 @@ fun EditRatingScreen(
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EditRatingScreen(
     onDone: () -> Unit,
@@ -99,8 +101,9 @@ fun EditRatingScreen(
 ) {
   var isShowingDeleteDialog by remember { mutableStateOf(false) }
   if (isShowingDeleteDialog) {
-    DeleteRatingDialog(
-        onConfirm = {
+    DeleteConfirmDialog(
+        title = "Delete rating?",
+        onDelete = {
           isShowingDeleteDialog = false
           onDelete()
         },
@@ -111,10 +114,13 @@ fun EditRatingScreen(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("Edit Shulgin rating") },
+            title = {
+              Text("Edit Shulgin rating", style = MaterialTheme.typography.titleLargeEmphasized)
+            },
             actions = {
               IconButton(
                   onClick = { isShowingDeleteDialog = true },
+                  shapes = IconButtonDefaults.shapes(),
               ) {
                 Icon(
                     Icons.Default.Delete,
@@ -147,17 +153,4 @@ fun EditRatingScreen(
       Spacer(modifier = Modifier.height(LocalSpacing.current.fabBottomPad))
     }
   }
-}
-
-@Composable
-private fun DeleteRatingDialog(
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-  AlertDialog(
-      onDismissRequest = onDismiss,
-      title = { Text("Delete rating?") },
-      confirmButton = { TextButton(onClick = onConfirm) { Text("Delete") } },
-      dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-  )
 }

@@ -19,18 +19,20 @@
 package foo.pilz.freaklog.ui.tabs.journal.experience.components
 
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import foo.pilz.freaklog.ui.theme.horizontalPadding
+import foo.pilz.freaklog.ui.theme.LocalSpacing
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CardTitle(title: String) {
+  val spacing = LocalSpacing.current
   Text(
       text = title,
-      style = MaterialTheme.typography.titleMedium,
-      modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 5.dp),
+      style = MaterialTheme.typography.titleMediumEmphasized,
+      modifier = Modifier.padding(horizontal = spacing.screenHorizontal, vertical = spacing.xs),
   )
 }

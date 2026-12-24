@@ -12,8 +12,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -32,7 +35,7 @@ import foo.pilz.freaklog.ui.utils.hasHealthPermissions
 import foo.pilz.freaklog.ui.utils.isHealthConnectAvailable
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AddBloodPressureScreen(
     viewModel: AddBloodPressureViewModel = hiltViewModel(),
@@ -54,7 +57,12 @@ fun AddBloodPressureScreen(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("Add blood pressure measurement") },
+            title = {
+              Text(
+                  "Add blood pressure measurement",
+                  style = MaterialTheme.typography.titleLargeEmphasized,
+              )
+            },
             actions = {
               SaveBloodPressureButton(
                   viewModel = viewModel,
@@ -91,6 +99,7 @@ fun AddBloodPressureScreen(
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SaveBloodPressureButton(
     viewModel: AddBloodPressureViewModel,
@@ -100,6 +109,7 @@ private fun SaveBloodPressureButton(
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   IconButton(
+      shapes = IconButtonDefaults.shapes(),
       onClick = {
         when {
           !viewModel.isInputValid ->
@@ -129,7 +139,7 @@ private fun SaveBloodPressureButton(
                 if (granted) viewModel.onDoneTap(onDone = onDone) else onRequestPermission()
               }
         }
-      }
+      },
   ) {
     Icon(
         Icons.Filled.Done,

@@ -29,8 +29,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -78,7 +81,7 @@ fun EditExperienceScreenPreview() {
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EditExperienceScreen(
     enteredTitle: String,
@@ -94,10 +97,12 @@ fun EditExperienceScreen(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("Edit experience") },
+            title = {
+              Text("Edit experience", style = MaterialTheme.typography.titleLargeEmphasized)
+            },
             actions = {
               if (isEnteredTitleOk) {
-                IconButton(onClick = onDoneTap) {
+                IconButton(onClick = onDoneTap, shapes = IconButtonDefaults.shapes()) {
                   Icon(
                       Icons.Filled.Done,
                       contentDescription = "Save",

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -42,7 +43,7 @@ import foo.pilz.freaklog.ui.tabs.search.substance.SectionText
 import foo.pilz.freaklog.ui.tabs.search.substance.VerticalSpace
 import foo.pilz.freaklog.ui.theme.horizontalPadding
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Preview
 @Composable
 fun ExplainTimelineScreen() {
@@ -50,7 +51,9 @@ fun ExplainTimelineScreen() {
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("Timeline info") },
+            title = {
+              Text("Timeline info", style = MaterialTheme.typography.titleLargeEmphasized)
+            },
         )
       },
   ) { padding ->

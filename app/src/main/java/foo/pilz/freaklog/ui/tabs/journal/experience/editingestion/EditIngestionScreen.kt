@@ -44,16 +44,16 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -61,6 +61,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -85,6 +86,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import foo.pilz.freaklog.data.room.experiences.entities.CustomUnit
 import foo.pilz.freaklog.ui.YOU
+import foo.pilz.freaklog.ui.components.DeleteConfirmDialog
 import foo.pilz.freaklog.ui.components.NavigateBackButton
 import foo.pilz.freaklog.ui.components.clearOfImeFab
 import foo.pilz.freaklog.ui.components.wholeFieldAboveIme
@@ -367,34 +369,28 @@ private fun EditIngestionScreen(
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun EditIngestionTopBar(deleteIngestion: () -> Unit) {
   var isShowingDeleteDialog by remember { mutableStateOf(false) }
+  if (isShowingDeleteDialog) {
+    DeleteConfirmDialog(
+        title = "Delete ingestion?",
+        onDelete = {
+          isShowingDeleteDialog = false
+          deleteIngestion()
+        },
+        onDismiss = { isShowingDeleteDialog = false },
+    )
+  }
   TopAppBar(
       navigationIcon = { NavigateBackButton() },
-      title = { Text("Edit ingestion") },
+      title = { Text("Edit ingestion", style = MaterialTheme.typography.titleLargeEmphasized) },
       actions = {
-        AnimatedVisibility(visible = isShowingDeleteDialog) {
-          AlertDialog(
-              onDismissRequest = { isShowingDeleteDialog = false },
-              title = { Text(text = "Delete ingestion?") },
-              confirmButton = {
-                TextButton(
-                    onClick = {
-                      isShowingDeleteDialog = false
-                      deleteIngestion()
-                    }
-                ) {
-                  Text("Delete")
-                }
-              },
-              dismissButton = {
-                TextButton(onClick = { isShowingDeleteDialog = false }) { Text("Cancel") }
-              },
-          )
-        }
-        IconButton(onClick = { isShowingDeleteDialog = true }) {
+        IconButton(
+            onClick = { isShowingDeleteDialog = true },
+            shapes = IconButtonDefaults.shapes(),
+        ) {
           Icon(
               Icons.Default.Delete,
               contentDescription = "Delete ingestion",
@@ -625,7 +621,11 @@ private fun EditIngestionConsumerCard(
     onOpenConsumerSheet: () -> Unit,
 ) {
   val focusManager = LocalFocusManager.current
-  ElevatedCard(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+  Surface(
+      modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
     Column(
         modifier =
             Modifier.padding(
@@ -706,7 +706,11 @@ private fun EditIngestionExtraCards(
         onIngestionCategoryChange = metadataUi.onIngestionCategoryChange,
     )
   }
-  ElevatedCard(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+  Surface(
+      modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
     Column(
         modifier =
             Modifier.padding(
@@ -725,7 +729,11 @@ private fun EditIngestionExtraCards(
     }
   }
   if (metadataUi.hasEnabledWebhooks) {
-    ElevatedCard(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
       Column(
           modifier =
               Modifier.padding(

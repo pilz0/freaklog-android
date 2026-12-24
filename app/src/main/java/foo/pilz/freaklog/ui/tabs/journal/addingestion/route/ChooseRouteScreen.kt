@@ -36,8 +36,10 @@ import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -112,7 +114,7 @@ fun ChooseRouteScreenPreview() {
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ChooseRouteScreen(
     showOtherRoutes: Boolean,
@@ -129,10 +131,18 @@ fun ChooseRouteScreen(
   Scaffold(
       topBar = {
         TopAppBar(
-            title = { Text("$substanceName route") },
+            title = {
+              Text(
+                  "$substanceName route",
+                  style = MaterialTheme.typography.titleLargeEmphasized,
+              )
+            },
             navigationIcon = {
               if (showOtherRoutes && pwRoutes.isNotEmpty()) {
-                IconButton(onClick = { onChangeOfShowOtherRoutes(false) }) {
+                IconButton(
+                    onClick = { onChangeOfShowOtherRoutes(false) },
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
                   Icon(
                       imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                       contentDescription = "Back",
@@ -143,7 +153,10 @@ fun ChooseRouteScreen(
               }
             },
             actions = {
-              IconButton(onClick = navigateToRouteExplanationScreen) {
+              IconButton(
+                  onClick = navigateToRouteExplanationScreen,
+                  shapes = IconButtonDefaults.shapes(),
+              ) {
                 Icon(
                     imageVector = Icons.Outlined.Info,
                     contentDescription = "Administration routes info",

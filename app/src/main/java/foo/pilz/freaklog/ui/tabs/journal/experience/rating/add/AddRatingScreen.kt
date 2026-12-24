@@ -29,10 +29,11 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -87,7 +88,7 @@ fun AddRatingScreen(
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AddRatingScreen(
     onDone: () -> Unit,
@@ -103,7 +104,9 @@ fun AddRatingScreen(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("Add Shulgin rating") },
+            title = {
+              Text("Add Shulgin rating", style = MaterialTheme.typography.titleLargeEmphasized)
+            },
         )
       },
       floatingActionButton = {
@@ -122,11 +125,15 @@ fun AddRatingScreen(
     ) {
       Spacer(modifier = Modifier.height(3.dp))
       if (canAddOverallRating) {
-        ElevatedCard(modifier = Modifier.padding(vertical = 5.dp).fillMaxWidth()) {
+        Surface(
+            modifier = Modifier.padding(vertical = 5.dp).fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
           Row(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(10.dp),
-              modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 3.dp),
+              modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 6.dp),
           ) {
             Switch(
                 checked = isOverallRating,
@@ -134,7 +141,7 @@ fun AddRatingScreen(
             )
             Text(
                 text = "Overall rating",
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMediumEmphasized,
             )
           }
         }

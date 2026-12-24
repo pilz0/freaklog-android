@@ -24,13 +24,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Done
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,10 +41,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import foo.pilz.freaklog.ui.components.DeleteConfirmDialog
 import foo.pilz.freaklog.ui.components.NavigateBackButton
 import foo.pilz.freaklog.ui.tabs.journal.experience.timednote.TimedNoteScreenContent
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EditTimedNoteScreen(
     viewModel: EditTimedNoteViewModel = hiltViewModel(),
@@ -51,8 +53,9 @@ fun EditTimedNoteScreen(
 ) {
   var isShowingDeleteDialog by remember { mutableStateOf(false) }
   if (isShowingDeleteDialog) {
-    DeleteTimedNoteDialog(
-        onConfirm = {
+    DeleteConfirmDialog(
+        title = "Delete timed note?",
+        onDelete = {
           isShowingDeleteDialog = false
           viewModel.delete(navigateBack)
         },
@@ -63,17 +66,23 @@ fun EditTimedNoteScreen(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("Edit timed note") },
+            title = {
+              Text("Edit timed note", style = MaterialTheme.typography.titleLargeEmphasized)
+            },
             actions = {
               IconButton(
                   onClick = { isShowingDeleteDialog = true },
+                  shapes = IconButtonDefaults.shapes(),
               ) {
                 Icon(
                     Icons.Default.Delete,
                     contentDescription = "Delete note",
                 )
               }
-              IconButton(onClick = { viewModel.onDoneTap(navigateBack) }) {
+              IconButton(
+                  onClick = { viewModel.onDoneTap(navigateBack) },
+                  shapes = IconButtonDefaults.shapes(),
+              ) {
                 Icon(
                     Icons.Filled.Done,
                     contentDescription = "Save",
@@ -97,17 +106,4 @@ fun EditTimedNoteScreen(
         onChangeOfIsPartOfTimeline = viewModel::onChangeIsPartOfTimeline,
     )
   }
-}
-
-@Composable
-private fun DeleteTimedNoteDialog(
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-  AlertDialog(
-      onDismissRequest = onDismiss,
-      title = { Text("Delete timed note?") },
-      confirmButton = { TextButton(onClick = onConfirm) { Text("Delete") } },
-      dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-  )
 }

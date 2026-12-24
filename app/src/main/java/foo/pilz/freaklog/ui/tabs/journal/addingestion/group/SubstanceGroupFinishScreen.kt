@@ -26,14 +26,15 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -67,7 +68,7 @@ import foo.pilz.freaklog.ui.tabs.journal.experience.rating.FloatingDoneButton
 import foo.pilz.freaklog.ui.tabs.search.substance.roa.toReadableString
 import foo.pilz.freaklog.ui.theme.LocalSpacing
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SubstanceGroupFinishScreen(
     dismissAddIngestionScreens: () -> Unit,
@@ -91,7 +92,10 @@ fun SubstanceGroupFinishScreen(
 
   Scaffold(
       topBar = {
-        TopAppBar(navigationIcon = { NavigateBackButton() }, title = { Text("Log group") })
+        TopAppBar(
+            navigationIcon = { NavigateBackButton() },
+            title = { Text("Log group", style = MaterialTheme.typography.titleLargeEmphasized) },
+        )
       },
       floatingActionButton = {
         FloatingDoneButton(
@@ -116,7 +120,9 @@ fun SubstanceGroupFinishScreen(
           horizontalAlignment = Alignment.CenterHorizontally,
           modifier = Modifier.fillMaxSize().padding(vertical = spacing.md),
       ) {
-        ElevatedCard(
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             modifier =
                 Modifier.fillMaxWidth()
                     .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
@@ -144,7 +150,9 @@ fun SubstanceGroupFinishScreen(
         }
 
         SectionHeader(text = "When")
-        ElevatedCard(
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
         ) {
           Column(
@@ -166,7 +174,9 @@ fun SubstanceGroupFinishScreen(
         }
 
         SectionHeader(text = "Experience")
-        ElevatedCard(
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
         ) {
           val verticalSpacing by
@@ -262,7 +272,9 @@ fun SubstanceGroupFinishScreen(
         }
 
         SectionHeader(text = "Logged by")
-        ElevatedCard(
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
         ) {
           Column(
@@ -336,7 +348,9 @@ fun SubstanceGroupFinishScreen(
         }
 
         SectionHeader(text = "Substances")
-        ElevatedCard(
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
         ) {
           Column {
@@ -381,7 +395,9 @@ fun SubstanceGroupFinishScreen(
 
         if (enabledWebhooks.isNotEmpty()) {
           SectionHeader(text = "Send to")
-          ElevatedCard(
+          Surface(
+              shape = MaterialTheme.shapes.large,
+              color = MaterialTheme.colorScheme.surfaceContainer,
               modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
           ) {
             Column(modifier = Modifier.padding(vertical = spacing.sm)) {
@@ -409,7 +425,9 @@ fun SubstanceGroupFinishScreen(
         }
 
         SectionHeader(text = "Notes")
-        ElevatedCard(
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
         ) {
           Column(

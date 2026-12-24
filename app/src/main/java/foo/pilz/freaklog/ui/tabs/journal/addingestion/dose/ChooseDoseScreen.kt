@@ -41,8 +41,8 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -50,6 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -217,7 +218,7 @@ fun ChooseDoseScreenPreview2() {
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ChooseDoseScreen(
     navigateToVolumetricDosingScreen: () -> Unit,
@@ -252,7 +253,12 @@ fun ChooseDoseScreen(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("$substanceName ${administrationRoute.displayText} dose") },
+            title = {
+              Text(
+                  "$substanceName ${administrationRoute.displayText} dose",
+                  style = MaterialTheme.typography.titleLargeEmphasized,
+              )
+            },
         )
       },
       floatingActionButton = {
@@ -285,12 +291,15 @@ fun ChooseDoseScreen(
             modifier = Modifier.padding(vertical = 4.dp),
         )
       }
-      ElevatedCard(
+      Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
           modifier =
-              Modifier.padding(
-                  horizontal = horizontalPadding,
-                  vertical = 4.dp,
-              )
+              Modifier.fillMaxWidth()
+                  .padding(
+                      horizontal = horizontalPadding,
+                      vertical = 4.dp,
+                  ),
       ) {
         Column(
             modifier =
@@ -348,12 +357,15 @@ fun ChooseDoseScreen(
           OptionalDosageUnitDisclaimer(substanceName)
         }
       }
-      ElevatedCard(
+      Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
           modifier =
-              Modifier.padding(
-                  horizontal = horizontalPadding,
-                  vertical = 4.dp,
-              )
+              Modifier.fillMaxWidth()
+                  .padding(
+                      horizontal = horizontalPadding,
+                      vertical = 4.dp,
+                  ),
       ) {
         Column(
             modifier =
@@ -507,12 +519,15 @@ fun ChooseDoseScreen(
             onApplyDose = onChangeDoseText
         )
       }
-      ElevatedCard(
+      Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
           modifier =
-              Modifier.padding(
-                  horizontal = horizontalPadding,
-                  vertical = 4.dp,
-              )
+              Modifier.fillMaxWidth()
+                  .padding(
+                      horizontal = horizontalPadding,
+                      vertical = 4.dp,
+                  ),
       ) {
         Column(
             modifier =
@@ -556,12 +571,15 @@ fun ChooseDoseScreen(
         Text(text = "Log unknown dose")
       }
       AnimatedVisibility(visible = isValidDose) {
-        ElevatedCard(
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             modifier =
-                Modifier.padding(
-                    horizontal = horizontalPadding,
-                    vertical = 4.dp,
-                )
+                Modifier.fillMaxWidth()
+                    .padding(
+                        horizontal = horizontalPadding,
+                        vertical = 4.dp,
+                    ),
         ) {
           Column(
               modifier =
@@ -620,12 +638,15 @@ fun ChooseDoseScreen(
         }
       }
       if (administrationRoute == AdministrationRoute.SMOKED && substanceName != "Cannabis") {
-        ElevatedCard(
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             modifier =
-                Modifier.padding(
-                    horizontal = horizontalPadding,
-                    vertical = 4.dp,
-                )
+                Modifier.fillMaxWidth()
+                    .padding(
+                        horizontal = horizontalPadding,
+                        vertical = 4.dp,
+                    ),
         ) {
           ChasingTheDragonText(
               modifier =

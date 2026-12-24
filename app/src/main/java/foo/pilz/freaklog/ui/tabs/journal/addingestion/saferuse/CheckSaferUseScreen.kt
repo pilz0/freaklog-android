@@ -25,41 +25,57 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import foo.pilz.freaklog.ui.components.NavigateBackButton
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.NextFAB
 import foo.pilz.freaklog.ui.tabs.search.substance.BulletPoints
-import foo.pilz.freaklog.ui.theme.horizontalPadding
+import foo.pilz.freaklog.ui.theme.LocalSpacing
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CheckSaferUseScreen(
     navigateToNext: () -> Unit,
     viewModel: SaferUseViewModel = hiltViewModel(),
 ) {
+  val spacing = LocalSpacing.current
   Scaffold(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("${viewModel.substanceName} safer use") },
+            title = {
+              Text(
+                  "${viewModel.substanceName} safer use",
+                  style = MaterialTheme.typography.titleLargeEmphasized,
+              )
+            },
         )
       },
-      floatingActionButton = {
-        NextFAB(navigateToNext)
-      },
+      floatingActionButton = { NextFAB(navigateToNext) },
   ) { padding ->
-    Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(padding)) {
-      BulletPoints(
-          points = viewModel.substance?.saferUse.orEmpty(),
-          modifier = Modifier.padding(horizontal = horizontalPadding),
-      )
-      Spacer(modifier = Modifier.height(8.dp))
+    Column(
+        modifier =
+            Modifier.verticalScroll(rememberScrollState())
+                .padding(padding)
+                .padding(horizontal = spacing.screenHorizontal, vertical = spacing.xs)
+    ) {
+      Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
+      ) {
+        BulletPoints(
+            points = viewModel.substance?.saferUse.orEmpty(),
+            modifier = Modifier.padding(spacing.screenHorizontal),
+        )
+      }
+      Spacer(modifier = Modifier.height(spacing.fabBottomPad))
     }
   }
 }

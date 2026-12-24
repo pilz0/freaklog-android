@@ -37,8 +37,8 @@ import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.filled.QuestionMark
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,6 +46,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -153,7 +154,7 @@ fun CustomChooseDosePreview() {
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CustomSubstanceChooseDoseScreen(
     navigateToSaferSniffingScreen: () -> Unit,
@@ -181,7 +182,12 @@ fun CustomSubstanceChooseDoseScreen(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("$substanceName ${administrationRoute.displayText} dose") },
+            title = {
+              Text(
+                  "$substanceName ${administrationRoute.displayText} dose",
+                  style = MaterialTheme.typography.titleLargeEmphasized,
+              )
+            },
             actions = {
               var isShowingUnknownDoseDialog by remember { mutableStateOf(false) }
               IconButton(onClick = { isShowingUnknownDoseDialog = true }) {
@@ -223,12 +229,15 @@ fun CustomSubstanceChooseDoseScreen(
           modifier = Modifier.fillMaxWidth(),
       )
       Spacer(modifier = Modifier.height(4.dp))
-      ElevatedCard(
+      Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
           modifier =
-              Modifier.padding(
-                  horizontal = horizontalPadding,
-                  vertical = 4.dp,
-              )
+              Modifier.fillMaxWidth()
+                  .padding(
+                      horizontal = horizontalPadding,
+                      vertical = 4.dp,
+                  ),
       ) {
         Column(
             modifier =
@@ -340,12 +349,15 @@ fun CustomSubstanceChooseDoseScreen(
         }
       }
       AnimatedVisibility(visible = isValidDose) {
-        ElevatedCard(
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             modifier =
-                Modifier.padding(
-                    horizontal = horizontalPadding,
-                    vertical = 4.dp,
-                )
+                Modifier.fillMaxWidth()
+                    .padding(
+                        horizontal = horizontalPadding,
+                        vertical = 4.dp,
+                    ),
         ) {
           Column(
               modifier =

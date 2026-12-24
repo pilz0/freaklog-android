@@ -17,8 +17,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -45,7 +47,7 @@ import foo.pilz.freaklog.ui.utils.hasHealthPermissions
 import foo.pilz.freaklog.ui.utils.isHealthConnectAvailable
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AddHeartRateScreen(
     viewModel: AddHeartRateViewModel = hiltViewModel(),
@@ -72,7 +74,9 @@ fun AddHeartRateScreen(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("Record heart rate") },
+            title = {
+              Text("Record heart rate", style = MaterialTheme.typography.titleLargeEmphasized)
+            },
             actions = {
               SaveHeartRateButton(
                   viewModel = viewModel,
@@ -122,6 +126,7 @@ fun AddHeartRateScreen(
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SaveHeartRateButton(
     viewModel: AddHeartRateViewModel,
@@ -131,6 +136,7 @@ private fun SaveHeartRateButton(
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   IconButton(
+      shapes = IconButtonDefaults.shapes(),
       onClick = {
         when {
           !viewModel.isInputValid ->
@@ -150,7 +156,7 @@ private fun SaveHeartRateButton(
                 if (granted) viewModel.onDoneTap(onDone = onDone) else onRequestPermission()
               }
         }
-      }
+      },
   ) {
     Icon(
         Icons.Filled.Done,

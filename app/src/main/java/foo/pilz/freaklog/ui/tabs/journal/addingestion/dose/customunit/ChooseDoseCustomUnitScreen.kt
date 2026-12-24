@@ -34,14 +34,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -172,7 +173,7 @@ fun ChooseDoseCustomUnitScreenPreview(
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ChooseDoseCustomUnitScreen(
     customUnit: CustomUnit,
@@ -195,7 +196,12 @@ fun ChooseDoseCustomUnitScreen(
 ) {
   Scaffold(
       topBar = {
-        TopAppBar(navigationIcon = { NavigateBackButton() }, title = { Text(customUnit.name) })
+        TopAppBar(
+            navigationIcon = { NavigateBackButton() },
+            title = {
+              Text(customUnit.name, style = MaterialTheme.typography.titleLargeEmphasized)
+            },
+        )
       },
       floatingActionButton = {
         if (isValidDose) {
@@ -221,13 +227,16 @@ fun ChooseDoseCustomUnitScreen(
           modifier = Modifier.fillMaxWidth(),
       )
       Spacer(modifier = Modifier.height(4.dp))
-      ElevatedCard(
+      Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
           modifier =
-              Modifier.padding(
+              Modifier.fillMaxWidth()
+                  .padding(
                       horizontal = horizontalPadding,
                       vertical = 4.dp,
                   )
-                  .fillMaxWidth()
+                  .fillMaxWidth(),
       ) {
         Column(
             modifier =
@@ -257,12 +266,15 @@ fun ChooseDoseCustomUnitScreen(
           )
         }
       }
-      ElevatedCard(
+      Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
           modifier =
-              Modifier.padding(
-                  horizontal = horizontalPadding,
-                  vertical = 4.dp,
-              )
+              Modifier.fillMaxWidth()
+                  .padding(
+                      horizontal = horizontalPadding,
+                      vertical = 4.dp,
+                  ),
       ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),

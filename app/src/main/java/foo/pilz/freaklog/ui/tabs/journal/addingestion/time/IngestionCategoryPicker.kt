@@ -1,6 +1,7 @@
 package foo.pilz.freaklog.ui.tabs.journal.addingestion.time
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,18 +10,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import foo.pilz.freaklog.data.substances.classes.IngestionCategory
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun IngestionCategoryPicker(
     ingestionCategory: IngestionCategory?,
@@ -29,33 +32,35 @@ fun IngestionCategoryPicker(
     modifier: Modifier = Modifier,
 ) {
   Column(modifier = modifier) {
-    // Full width with no checkmark, or "Recreational" is squeezed out of the row.
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+    ) {
       val categories = IngestionCategory.entries
-
-      SegmentedButton(
-          shape =
-              SegmentedButtonDefaults.itemShape(
-                  index = 0,
-                  count = categories.size + 1,
-              ),
-          onClick = { onIngestionCategoryChange(null) },
-          selected = ingestionCategory == null,
-          icon = {},
-          label = { Text("Default", maxLines = 1) },
-      )
+      val total = categories.size + 1
+      ToggleButton(
+          checked = ingestionCategory == null,
+          onCheckedChange = { onIngestionCategoryChange(null) },
+          shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+          modifier = Modifier.weight(1f),
+      ) {
+        Text("Default", maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
       categories.forEachIndexed { index, category ->
-        SegmentedButton(
-            shape =
-                SegmentedButtonDefaults.itemShape(
-                    index = index + 1,
-                    count = categories.size + 1,
-                ),
-            onClick = { onIngestionCategoryChange(category) },
-            selected = ingestionCategory == category,
-            icon = {},
-            label = { Text(category.displayText, maxLines = 1) },
-        )
+        val shapes =
+            if (index + 1 == total - 1) {
+              ButtonGroupDefaults.connectedTrailingButtonShapes()
+            } else {
+              ButtonGroupDefaults.connectedMiddleButtonShapes()
+            }
+        ToggleButton(
+            checked = ingestionCategory == category,
+            onCheckedChange = { onIngestionCategoryChange(category) },
+            shapes = shapes,
+            modifier = Modifier.weight(1f),
+        ) {
+          Text(category.displayText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
       }
     }
 

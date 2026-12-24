@@ -23,6 +23,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -56,21 +57,25 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.Timer
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumTopAppBar
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -99,6 +104,7 @@ import foo.pilz.freaklog.data.room.experiences.entities.TimedNote
 import foo.pilz.freaklog.data.substances.AdministrationRoute
 import foo.pilz.freaklog.ui.FULL_STOMACH_DISCLAIMER
 import foo.pilz.freaklog.ui.YOU
+import foo.pilz.freaklog.ui.components.DeleteConfirmDialog
 import foo.pilz.freaklog.ui.components.NavigateBackButton
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.interactions.Interaction
 import foo.pilz.freaklog.ui.tabs.journal.experience.components.CardTitle
@@ -660,32 +666,36 @@ private fun ExperienceInteractionsSection(
     interactions: List<Interaction>,
     oneExperienceScreenModel: OneExperienceScreenModel,
 ) {
-  ElevatedCard(modifier = Modifier.padding(vertical = verticalCardPadding)) {
-    CardTitle(title = "Interactions")
-    interactions.forEachIndexed { index, interaction ->
-      InteractionRow(interaction = interaction)
-      if (index < interactions.size - 1) {
-        HorizontalDivider()
+  Surface(
+      modifier = Modifier.fillMaxWidth().padding(vertical = verticalCardPadding),
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
+    Column {
+      CardTitle(title = "Interactions")
+      interactions.forEachIndexed { index, interaction ->
+        InteractionRow(interaction = interaction)
+        if (index < interactions.size - 1) {
+          HorizontalDivider()
+        }
       }
-    }
-    Spacer(modifier = Modifier.height(5.dp))
-    Text(
-        text = "Explanations",
-        style = MaterialTheme.typography.labelMedium,
-        modifier = Modifier.padding(horizontal = horizontalPadding),
-    )
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        modifier = Modifier.padding(horizontal = horizontalPadding),
-    ) {
-      oneExperienceScreenModel.interactionExplanations.forEach {
-        val uriHandler = LocalUriHandler.current
-        SuggestionChip(
-            onClick = {
-              uriHandler.openUri(it.url)
-            },
-            label = { Text(it.name) },
-        )
+      Spacer(modifier = Modifier.height(5.dp))
+      Text(
+          text = "Explanations",
+          style = MaterialTheme.typography.labelMedium,
+          modifier = Modifier.padding(horizontal = horizontalPadding),
+      )
+      FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(5.dp),
+          modifier = Modifier.padding(horizontal = horizontalPadding),
+      ) {
+        oneExperienceScreenModel.interactionExplanations.forEach {
+          val uriHandler = LocalUriHandler.current
+          SuggestionChip(
+              onClick = { uriHandler.openUri(it.url) },
+              label = { Text(it.name) },
+          )
+        }
       }
     }
   }
@@ -696,43 +706,50 @@ private fun ExperienceAchievementsSection(
     verticalCardPadding: Dp,
     matchedAchievements: List<AchievementDef>,
 ) {
-  ElevatedCard(modifier = Modifier.padding(vertical = verticalCardPadding).fillMaxWidth()) {
-    CardTitle(title = "Achievements")
-    HorizontalDivider()
-    matchedAchievements.forEachIndexed { index, achievement ->
-      Row(
-          modifier =
-              Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 10.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+  Surface(
+      modifier = Modifier.padding(vertical = verticalCardPadding).fillMaxWidth(),
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
+    Column {
+      CardTitle(title = "Achievements")
+      HorizontalDivider()
+      matchedAchievements.forEachIndexed { index, achievement ->
+        Row(
+            modifier =
+                Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-          Text(
-              text = achievement.title,
-              style = MaterialTheme.typography.titleSmall,
-              color = MaterialTheme.colorScheme.primary,
-          )
-          Text(
-              text = achievement.description,
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
+          Column(
+              modifier = Modifier.weight(1f),
+              verticalArrangement = Arrangement.spacedBy(2.dp),
+          ) {
+            Text(
+                text = achievement.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = achievement.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          val tier = achievement.tier
+          if (tier != null) {
+            TierBadge(tier = tier)
+          }
         }
-        val tier = achievement.tier
-        if (tier != null) {
-          TierBadge(tier = tier)
+        if (index < matchedAchievements.size - 1) {
+          HorizontalDivider()
         }
-      }
-      if (index < matchedAchievements.size - 1) {
-        HorizontalDivider()
       }
     }
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ConsumerSection(
     verticalCardPadding: Dp,
@@ -743,80 +760,106 @@ private fun ConsumerSection(
     navigateToIngestionScreen: (ingestionId: Int) -> Unit,
     isTimelineHidden: Boolean,
 ) {
-  ElevatedCard(modifier = Modifier.padding(vertical = verticalCardPadding)) {
-    val redoseChipState by
-        foo.pilz.freaklog.ui.tabs.journal.experience.redose.rememberRedoseChipState()
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-      CardTitle(title = consumerWithIngestions.consumerName)
-      if (!isTimelineHidden) {
-        IconButton(onClick = { navigateToTimelineScreen(consumerWithIngestions.consumerName) }) {
-          Icon(
-              Icons.Default.OpenInFull,
-              contentDescription = "Expand timeline",
-          )
-        }
-      }
-    }
-    when (val timelineDisplayOption = consumerWithIngestions.timelineDisplayOption) {
-      TimelineDisplayOption.Hidden -> {}
-      TimelineDisplayOption.Loading -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-      TimelineDisplayOption.NotWorthDrawing -> {}
-      is TimelineDisplayOption.Shown -> {
-        val timelineModel = timelineDisplayOption.allTimelinesModel
-        Column(
-            modifier = Modifier.padding(horizontal = horizontalPadding).padding(bottom = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-          AllTimelines(
-              model = timelineModel,
-              timeDisplayOption = timeDisplayOption,
-              isShowingCurrentTime = true,
-              modifier = Modifier.fillMaxWidth().height(200.dp),
-          )
-        }
-      }
-    }
-    HorizontalDivider()
-    val allTimesSortedMap =
-        remember(consumerWithIngestions.ingestionElements) {
-          consumerWithIngestions.ingestionElements.map {
-            it.ingestionWithCompanionAndCustomUnit.ingestion.time
+  Surface(
+      modifier = Modifier.fillMaxWidth().padding(vertical = verticalCardPadding),
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
+    Column {
+      val redoseChipState by
+          foo.pilz.freaklog.ui.tabs.journal.experience.redose.rememberRedoseChipState()
+      Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        CardTitle(title = consumerWithIngestions.consumerName)
+        if (!isTimelineHidden) {
+          IconButton(
+              onClick = { navigateToTimelineScreen(consumerWithIngestions.consumerName) },
+              shapes = IconButtonDefaults.shapes(),
+          ) {
+            Icon(
+                Icons.Default.OpenInFull,
+                contentDescription = "Expand timeline",
+            )
           }
         }
-    consumerWithIngestions.ingestionElements.forEachIndexed { index, ingestionElement ->
-      IngestionRow(
-          ingestionElement = ingestionElement,
+      }
+      when (val timelineDisplayOption = consumerWithIngestions.timelineDisplayOption) {
+        TimelineDisplayOption.Hidden -> {}
+        TimelineDisplayOption.Loading -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        TimelineDisplayOption.NotWorthDrawing -> {}
+        is TimelineDisplayOption.Shown -> {
+          val timelineModel = timelineDisplayOption.allTimelinesModel
+          Column(
+              modifier = Modifier.padding(horizontal = horizontalPadding).padding(bottom = 10.dp),
+              verticalArrangement = Arrangement.spacedBy(5.dp),
+          ) {
+            AllTimelines(
+                model = timelineModel,
+                timeDisplayOption = timeDisplayOption,
+                isShowingCurrentTime = true,
+                modifier = Modifier.fillMaxWidth().height(200.dp),
+            )
+          }
+        }
+      }
+      HorizontalDivider()
+      ConsumerIngestionRows(
+          consumerWithIngestions = consumerWithIngestions,
           areDosageDotsHidden = areDosageDotsHidden,
-          modifier =
-              Modifier.clickable {
-                    navigateToIngestionScreen(
-                        ingestionElement.ingestionWithCompanionAndCustomUnit.ingestion.id
-                    )
-                  }
-                  .fillMaxWidth()
-                  .padding(vertical = 5.dp, horizontal = horizontalPadding),
-      ) {
-        val ingestion = ingestionElement.ingestionWithCompanionAndCustomUnit.ingestion
-        IngestionTimeOrDurationText(
-            time = ingestion.time,
-            endTime = ingestion.endTime,
-            index = index,
-            timeDisplayOption = timeDisplayOption,
-            allTimesSortedMap = allTimesSortedMap,
-        )
-      }
-      foo.pilz.freaklog.ui.tabs.journal.experience.redose.RedoseChip(
-          ingestionTime = ingestionElement.ingestionWithCompanionAndCustomUnit.ingestion.time,
-          roaDuration = ingestionElement.roaDuration,
-          state = redoseChipState,
-          modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 2.dp),
+          timeDisplayOption = timeDisplayOption,
+          redoseChipState = redoseChipState,
+          navigateToIngestionScreen = navigateToIngestionScreen,
       )
-      if (index < consumerWithIngestions.ingestionElements.size - 1) {
-        HorizontalDivider()
+    }
+  }
+}
+
+@Composable
+private fun ConsumerIngestionRows(
+    consumerWithIngestions: ConsumerWithIngestions,
+    areDosageDotsHidden: Boolean,
+    timeDisplayOption: TimeDisplayOption,
+    redoseChipState: foo.pilz.freaklog.ui.tabs.journal.experience.redose.RedoseChipState,
+    navigateToIngestionScreen: (ingestionId: Int) -> Unit,
+) {
+  val allTimesSortedMap =
+      remember(consumerWithIngestions.ingestionElements) {
+        consumerWithIngestions.ingestionElements.map {
+          it.ingestionWithCompanionAndCustomUnit.ingestion.time
+        }
       }
+  consumerWithIngestions.ingestionElements.forEachIndexed { index, ingestionElement ->
+    IngestionRow(
+        ingestionElement = ingestionElement,
+        areDosageDotsHidden = areDosageDotsHidden,
+        modifier =
+            Modifier.clickable {
+                  navigateToIngestionScreen(
+                      ingestionElement.ingestionWithCompanionAndCustomUnit.ingestion.id
+                  )
+                }
+                .fillMaxWidth()
+                .padding(vertical = 5.dp, horizontal = horizontalPadding),
+    ) {
+      val ingestion = ingestionElement.ingestionWithCompanionAndCustomUnit.ingestion
+      IngestionTimeOrDurationText(
+          time = ingestion.time,
+          endTime = ingestion.endTime,
+          index = index,
+          timeDisplayOption = timeDisplayOption,
+          allTimesSortedMap = allTimesSortedMap,
+      )
+    }
+    foo.pilz.freaklog.ui.tabs.journal.experience.redose.RedoseChip(
+        ingestionTime = ingestionElement.ingestionWithCompanionAndCustomUnit.ingestion.time,
+        roaDuration = ingestionElement.roaDuration,
+        state = redoseChipState,
+        modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 2.dp),
+    )
+    if (index < consumerWithIngestions.ingestionElements.size - 1) {
+      HorizontalDivider()
     }
   }
 }
@@ -827,18 +870,20 @@ private fun NotesSection(
     navigateToEditExperienceScreen: () -> Unit,
     oneExperienceScreenModel: OneExperienceScreenModel,
 ) {
-  ElevatedCard(
-      modifier =
-          Modifier.padding(vertical = verticalCardPadding).fillMaxWidth().clickable {
-            navigateToEditExperienceScreen()
-          }
+  Surface(
+      onClick = navigateToEditExperienceScreen,
+      modifier = Modifier.padding(vertical = verticalCardPadding).fillMaxWidth(),
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
   ) {
-    CardTitle(title = "Notes")
-    Column(modifier = Modifier.padding(horizontal = horizontalPadding).padding(bottom = 10.dp)) {
-      Text(text = oneExperienceScreenModel.notes)
-      if (oneExperienceScreenModel.locationName.isNotBlank()) {
-        Spacer(modifier = Modifier.height(5.dp))
-        Text(text = "Location: ${oneExperienceScreenModel.locationName}")
+    Column {
+      CardTitle(title = "Notes")
+      Column(modifier = Modifier.padding(horizontal = horizontalPadding).padding(bottom = 10.dp)) {
+        Text(text = oneExperienceScreenModel.notes)
+        if (oneExperienceScreenModel.locationName.isNotBlank()) {
+          Spacer(modifier = Modifier.height(5.dp))
+          Text(text = "Location: ${oneExperienceScreenModel.locationName}")
+        }
       }
     }
   }
@@ -851,56 +896,60 @@ private fun ShulginRatingsSection(
     navigateToEditRatingScreen: (ratingId: Int) -> Unit,
     timeDisplayOption: TimeDisplayOption,
 ) {
-  ElevatedCard(modifier = Modifier.padding(vertical = verticalCardPadding)) {
-    CardTitle(title = "Shulgin ratings")
-    HorizontalDivider()
-    val ratingsWithTime =
-        remember(oneExperienceScreenModel.ratings) {
-          oneExperienceScreenModel.ratings
-              .mapNotNull { rating ->
-                val time = rating.time
-                if (time != null) {
-                  Pair(time, rating)
-                } else {
-                  null
-                }
-              }
-              .sortedBy { it.first }
-        }
-    ratingsWithTime.forEachIndexed { index, pair ->
-      TimedRatingRow(
-          modifier =
-              Modifier.clickable {
-                    navigateToEditRatingScreen(pair.second.id)
+  Surface(
+      modifier = Modifier.fillMaxWidth().padding(vertical = verticalCardPadding),
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
+    Column {
+      CardTitle(title = "Shulgin ratings")
+      HorizontalDivider()
+      val ratingsWithTime =
+          remember(oneExperienceScreenModel.ratings) {
+            oneExperienceScreenModel.ratings
+                .mapNotNull { rating ->
+                  val time = rating.time
+                  if (time != null) {
+                    Pair(time, rating)
+                  } else {
+                    null
                   }
-                  .fillMaxWidth()
-                  .padding(vertical = 8.dp, horizontal = horizontalPadding),
-          ratingSign = pair.second.option.sign,
-      ) {
-        NoteOrRatingTimeOrDurationText(
-            time = pair.first,
-            timeDisplayOption = timeDisplayOption,
-            firstIngestionTime = oneExperienceScreenModel.firstIngestionTime,
+                }
+                .sortedBy { it.first }
+          }
+      ratingsWithTime.forEachIndexed { index, pair ->
+        TimedRatingRow(
+            modifier =
+                Modifier.clickable {
+                      navigateToEditRatingScreen(pair.second.id)
+                    }
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp, horizontal = horizontalPadding),
+            ratingSign = pair.second.option.sign,
+        ) {
+          NoteOrRatingTimeOrDurationText(
+              time = pair.first,
+              timeDisplayOption = timeDisplayOption,
+              firstIngestionTime = oneExperienceScreenModel.firstIngestionTime,
+          )
+        }
+        if (index < ratingsWithTime.size - 1) {
+          HorizontalDivider()
+        }
+      }
+      val overallRating = oneExperienceScreenModel.ratings.firstOrNull { it.time == null }
+      if (overallRating != null) {
+        if (ratingsWithTime.isNotEmpty()) {
+          HorizontalDivider()
+        }
+        OverallRatingRow(
+            modifier =
+                Modifier.clickable { navigateToEditRatingScreen(overallRating.id) }
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp, horizontal = horizontalPadding),
+            ratingSign = overallRating.option.sign,
         )
       }
-      if (index < ratingsWithTime.size - 1) {
-        HorizontalDivider()
-      }
-    }
-    val overallRating = oneExperienceScreenModel.ratings.firstOrNull { it.time == null }
-    if (overallRating != null) {
-      if (ratingsWithTime.isNotEmpty()) {
-        HorizontalDivider()
-      }
-      OverallRatingRow(
-          modifier =
-              Modifier.clickable {
-                    navigateToEditRatingScreen(overallRating.id)
-                  }
-                  .fillMaxWidth()
-                  .padding(vertical = 8.dp, horizontal = horizontalPadding),
-          ratingSign = overallRating.option.sign,
-      )
     }
   }
 }
@@ -913,29 +962,35 @@ private fun TimedNotesSection(
     timeDisplayOption: TimeDisplayOption,
     firstIngestionTime: Instant,
 ) {
-  ElevatedCard(modifier = Modifier.padding(vertical = verticalCardPadding)) {
-    CardTitle(title = "Timed notes")
-    if (timedNotesSorted.isNotEmpty()) {
-      HorizontalDivider()
-    }
-    timedNotesSorted.forEachIndexed { index, timedNote ->
-      TimedNoteRow(
-          timedNote = timedNote,
-          modifier =
-              Modifier.clickable {
-                    navigateToEditTimedNoteScreen(timedNote.id)
-                  }
-                  .fillMaxWidth()
-                  .padding(vertical = 5.dp, horizontal = horizontalPadding),
-      ) {
-        NoteOrRatingTimeOrDurationText(
-            time = timedNote.time,
-            timeDisplayOption = timeDisplayOption,
-            firstIngestionTime = firstIngestionTime,
-        )
-      }
-      if (index < timedNotesSorted.size - 1) {
+  Surface(
+      modifier = Modifier.fillMaxWidth().padding(vertical = verticalCardPadding),
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
+    Column {
+      CardTitle(title = "Timed notes")
+      if (timedNotesSorted.isNotEmpty()) {
         HorizontalDivider()
+      }
+      timedNotesSorted.forEachIndexed { index, timedNote ->
+        TimedNoteRow(
+            timedNote = timedNote,
+            modifier =
+                Modifier.clickable {
+                      navigateToEditTimedNoteScreen(timedNote.id)
+                    }
+                    .fillMaxWidth()
+                    .padding(vertical = 5.dp, horizontal = horizontalPadding),
+        ) {
+          NoteOrRatingTimeOrDurationText(
+              time = timedNote.time,
+              timeDisplayOption = timeDisplayOption,
+              firstIngestionTime = firstIngestionTime,
+          )
+        }
+        if (index < timedNotesSorted.size - 1) {
+          HorizontalDivider()
+        }
       }
     }
   }
@@ -947,20 +1002,26 @@ private fun CumulativeDosesSection(
     cumulativeDoses: List<CumulativeDose>,
     areDosageDotsHidden: Boolean,
 ) {
-  ElevatedCard(modifier = Modifier.padding(vertical = verticalCardPadding)) {
-    CardTitle(title = "Your cumulative doses")
-    if (cumulativeDoses.isNotEmpty()) {
-      HorizontalDivider()
-    }
-    cumulativeDoses.forEachIndexed { index, cumulativeDose ->
-      CumulativeDoseRow(
-          cumulativeDose = cumulativeDose,
-          areDosageDotsHidden = areDosageDotsHidden,
-          modifier =
-              Modifier.fillMaxWidth().padding(vertical = 5.dp, horizontal = horizontalPadding),
-      )
-      if (index < cumulativeDoses.size - 1) {
+  Surface(
+      modifier = Modifier.fillMaxWidth().padding(vertical = verticalCardPadding),
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
+    Column {
+      CardTitle(title = "Your cumulative doses")
+      if (cumulativeDoses.isNotEmpty()) {
         HorizontalDivider()
+      }
+      cumulativeDoses.forEachIndexed { index, cumulativeDose ->
+        CumulativeDoseRow(
+            cumulativeDose = cumulativeDose,
+            areDosageDotsHidden = areDosageDotsHidden,
+            modifier =
+                Modifier.fillMaxWidth().padding(vertical = 5.dp, horizontal = horizontalPadding),
+        )
+        if (index < cumulativeDoses.size - 1) {
+          HorizontalDivider()
+        }
       }
     }
   }
@@ -976,88 +1037,94 @@ private fun MyIngestionList(
     bloodPressureReadings: List<BloodPressureReading> = emptyList(),
     navigateToEditBloodPressureScreen: (recordId: String) -> Unit = {},
 ) {
-  ElevatedCard(modifier = Modifier.padding(vertical = verticalCardPadding)) {
-    val redoseChipState by
-        foo.pilz.freaklog.ui.tabs.journal.experience.redose.rememberRedoseChipState()
-    CardTitle(title = oneExperienceScreenModel.firstIngestionTime.getDateWithWeekdayText())
-    if (
-        oneExperienceScreenModel.ingestionElements.isNotEmpty() ||
-            bloodPressureReadings.isNotEmpty()
-    ) {
-      HorizontalDivider()
-    }
-    val ingestionElements = oneExperienceScreenModel.ingestionElements
-    val allTimesSortedMap =
-        remember(ingestionElements) {
-          ingestionElements.map { it.ingestionWithCompanionAndCustomUnit.ingestion.time }
-        }
-    val partitionedReadings =
-        remember(ingestionElements, bloodPressureReadings) {
-          partitionBloodPressureReadings(ingestionElements, bloodPressureReadings)
-        }
-    partitionedReadings.beforeFirstIngestion.forEach { reading ->
-      BloodPressureReadingRow(
-          reading = reading,
-          timeDisplayOption = timeDisplayOption,
-          firstIngestionTime = oneExperienceScreenModel.firstIngestionTime,
-          onClick = { navigateToEditBloodPressureScreen(reading.id) },
-      )
-      HorizontalDivider()
-    }
-    ingestionElements.forEachIndexed { index, ingestionElement ->
-      val readingsAfter = partitionedReadings.afterEachIngestion[index]
-      IngestionRow(
-          ingestionElement = ingestionElement,
-          areDosageDotsHidden = areDosageDotsHidden,
-          modifier =
-              Modifier.clickable {
-                    navigateToIngestionScreen(
-                        ingestionElement.ingestionWithCompanionAndCustomUnit.ingestion.id
-                    )
-                  }
-                  .fillMaxWidth()
-                  .padding(vertical = 5.dp, horizontal = horizontalPadding),
+  Surface(
+      modifier = Modifier.fillMaxWidth().padding(vertical = verticalCardPadding),
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
+    Column {
+      val redoseChipState by
+          foo.pilz.freaklog.ui.tabs.journal.experience.redose.rememberRedoseChipState()
+      CardTitle(title = oneExperienceScreenModel.firstIngestionTime.getDateWithWeekdayText())
+      if (
+          oneExperienceScreenModel.ingestionElements.isNotEmpty() ||
+              bloodPressureReadings.isNotEmpty()
       ) {
-        val ingestion = ingestionElement.ingestionWithCompanionAndCustomUnit.ingestion
-        IngestionTimeOrDurationText(
-            time = ingestion.time,
-            endTime = ingestion.endTime,
-            index = index,
-            timeDisplayOption = timeDisplayOption,
-            allTimesSortedMap = allTimesSortedMap,
-        )
-      }
-      foo.pilz.freaklog.ui.tabs.journal.experience.redose.RedoseChip(
-          ingestionTime = ingestionElement.ingestionWithCompanionAndCustomUnit.ingestion.time,
-          roaDuration = ingestionElement.roaDuration,
-          state = redoseChipState,
-          modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 2.dp),
-      )
-      readingsAfter.forEach { reading ->
         HorizontalDivider()
+      }
+      val ingestionElements = oneExperienceScreenModel.ingestionElements
+      val allTimesSortedMap =
+          remember(ingestionElements) {
+            ingestionElements.map { it.ingestionWithCompanionAndCustomUnit.ingestion.time }
+          }
+      val partitionedReadings =
+          remember(ingestionElements, bloodPressureReadings) {
+            partitionBloodPressureReadings(ingestionElements, bloodPressureReadings)
+          }
+      partitionedReadings.beforeFirstIngestion.forEach { reading ->
         BloodPressureReadingRow(
             reading = reading,
             timeDisplayOption = timeDisplayOption,
             firstIngestionTime = oneExperienceScreenModel.firstIngestionTime,
             onClick = { navigateToEditBloodPressureScreen(reading.id) },
         )
-      }
-      val isLastIngestion = index == oneExperienceScreenModel.ingestionElements.size - 1
-      if (isLastIngestion) {
-        if (oneExperienceScreenModel.isCurrentExperience) {
-          if (timeDisplayOption == TimeDisplayOption.TIME_BETWEEN) {
-            HorizontalDivider()
-            LastIngestionRelativeToNowText(
-                lastIngestionTime =
-                    ingestionElement.ingestionWithCompanionAndCustomUnit.ingestion.time
-            )
-          } else if (timeDisplayOption == TimeDisplayOption.RELATIVE_TO_START) {
-            HorizontalDivider()
-            NowRelativeToStartTimeText(startTime = oneExperienceScreenModel.firstIngestionTime)
-          }
-        }
-      } else {
         HorizontalDivider()
+      }
+      ingestionElements.forEachIndexed { index, ingestionElement ->
+        val readingsAfter = partitionedReadings.afterEachIngestion[index]
+        IngestionRow(
+            ingestionElement = ingestionElement,
+            areDosageDotsHidden = areDosageDotsHidden,
+            modifier =
+                Modifier.clickable {
+                      navigateToIngestionScreen(
+                          ingestionElement.ingestionWithCompanionAndCustomUnit.ingestion.id
+                      )
+                    }
+                    .fillMaxWidth()
+                    .padding(vertical = 5.dp, horizontal = horizontalPadding),
+        ) {
+          val ingestion = ingestionElement.ingestionWithCompanionAndCustomUnit.ingestion
+          IngestionTimeOrDurationText(
+              time = ingestion.time,
+              endTime = ingestion.endTime,
+              index = index,
+              timeDisplayOption = timeDisplayOption,
+              allTimesSortedMap = allTimesSortedMap,
+          )
+        }
+        foo.pilz.freaklog.ui.tabs.journal.experience.redose.RedoseChip(
+            ingestionTime = ingestionElement.ingestionWithCompanionAndCustomUnit.ingestion.time,
+            roaDuration = ingestionElement.roaDuration,
+            state = redoseChipState,
+            modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 2.dp),
+        )
+        readingsAfter.forEach { reading ->
+          HorizontalDivider()
+          BloodPressureReadingRow(
+              reading = reading,
+              timeDisplayOption = timeDisplayOption,
+              firstIngestionTime = oneExperienceScreenModel.firstIngestionTime,
+              onClick = { navigateToEditBloodPressureScreen(reading.id) },
+          )
+        }
+        val isLastIngestion = index == oneExperienceScreenModel.ingestionElements.size - 1
+        if (isLastIngestion) {
+          if (oneExperienceScreenModel.isCurrentExperience) {
+            if (timeDisplayOption == TimeDisplayOption.TIME_BETWEEN) {
+              HorizontalDivider()
+              LastIngestionRelativeToNowText(
+                  lastIngestionTime =
+                      ingestionElement.ingestionWithCompanionAndCustomUnit.ingestion.time
+              )
+            } else if (timeDisplayOption == TimeDisplayOption.RELATIVE_TO_START) {
+              HorizontalDivider()
+              NowRelativeToStartTimeText(startTime = oneExperienceScreenModel.firstIngestionTime)
+            }
+          }
+        } else {
+          HorizontalDivider()
+        }
       }
     }
   }
@@ -1071,18 +1138,24 @@ private fun BloodPressureReadingsSection(
     timeDisplayOption: TimeDisplayOption,
     firstIngestionTime: Instant,
 ) {
-  ElevatedCard(modifier = Modifier.padding(vertical = verticalCardPadding)) {
-    CardTitle(title = "Blood pressure")
-    HorizontalDivider()
-    readings.forEachIndexed { index, reading ->
-      BloodPressureReadingRow(
-          reading = reading,
-          timeDisplayOption = timeDisplayOption,
-          firstIngestionTime = firstIngestionTime,
-          onClick = { navigateToEditBloodPressureScreen(reading.id) },
-      )
-      if (index < readings.size - 1) {
-        HorizontalDivider()
+  Surface(
+      modifier = Modifier.fillMaxWidth().padding(vertical = verticalCardPadding),
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
+    Column {
+      CardTitle(title = "Blood pressure")
+      HorizontalDivider()
+      readings.forEachIndexed { index, reading ->
+        BloodPressureReadingRow(
+            reading = reading,
+            timeDisplayOption = timeDisplayOption,
+            firstIngestionTime = firstIngestionTime,
+            onClick = { navigateToEditBloodPressureScreen(reading.id) },
+        )
+        if (index < readings.size - 1) {
+          HorizontalDivider()
+        }
       }
     }
   }
@@ -1115,6 +1188,7 @@ private fun BloodPressureReadingRow(
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MyTimelineSection(
     timelineDisplayOption: TimelineDisplayOption,
@@ -1141,90 +1215,103 @@ private fun MyTimelineSection(
     TimelineDisplayOption.NotWorthDrawing -> {}
     is TimelineDisplayOption.Shown -> {
       val timelineModel = timelineDisplayOption.allTimelinesModel
-      ElevatedCard(modifier = Modifier.padding(vertical = verticalCardPadding)) {
-        Row(
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-          CardTitle(title = "Effect timeline")
-          Row {
-            TextButton(onClick = navigateToExplainTimeline) {
-              Text(text = "Info")
-            }
-            if (isHeartRateButtonVisible) {
-              IconButton(onClick = onToggleHeartRate) {
-                val isShown =
-                    heartRateSamples.isNotEmpty() ||
-                        sleepSamples.isNotEmpty() ||
-                        vitalSeries.isNotEmpty()
-                Icon(
-                    if (isShown) Icons.Filled.MonitorHeart else Icons.Outlined.MonitorHeart,
-                    contentDescription = if (isShown) "Hide vitals" else "Show vitals",
-                )
-              }
-            }
-            if (bloodPressureReadings.isNotEmpty()) {
-              IconButton(onClick = onToggleBloodPressureInSubstanceList) {
-                val icon =
-                    if (isBloodPressureInSubstanceList) {
-                      Icons.Filled.Bloodtype
-                    } else {
-                      Icons.Outlined.Bloodtype
-                    }
-                Icon(
-                    icon,
-                    contentDescription =
-                        if (isBloodPressureInSubstanceList) {
-                          "Separate blood pressure list"
-                        } else {
-                          "Merge blood pressure into substances list"
-                        },
-                )
-              }
-            }
-            IconButton(onClick = { navigateToTimelineScreen(YOU) }) {
-              Icon(
-                  Icons.Default.OpenInFull,
-                  contentDescription = "Expand timeline",
-              )
-            }
-          }
-        }
-        Column(
-            modifier = Modifier.padding(horizontal = horizontalPadding).padding(bottom = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-          AllTimelines(
-              model = timelineModel,
-              timeDisplayOption = timeDisplayOption,
-              isShowingCurrentTime = true,
-              heartRateSamples = heartRateSamples,
-              sleepSamples = sleepSamples,
-              showSleepStages = sleepStagesEnabled,
-              bloodPressureReadings = bloodPressureReadings,
-              vitalSeries = vitalSeries,
-              modifier = Modifier.fillMaxWidth().height(200.dp),
-          )
-          val ingestionElements = oneExperienceScreenModel.ingestionElements
-          val hasOralIngestion =
-              remember(ingestionElements) {
-                ingestionElements.any {
-                  it.ingestionWithCompanionAndCustomUnit.ingestion.administrationRoute ==
-                      AdministrationRoute.ORAL
+      Surface(
+          modifier = Modifier.fillMaxWidth().padding(vertical = verticalCardPadding),
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
+      ) {
+        Column {
+          Row(
+              horizontalArrangement = Arrangement.SpaceBetween,
+              modifier = Modifier.fillMaxWidth(),
+          ) {
+            CardTitle(title = "Effect timeline")
+            Row {
+              TextButton(onClick = navigateToExplainTimeline) { Text(text = "Info") }
+              if (isHeartRateButtonVisible) {
+                IconButton(onClick = onToggleHeartRate, shapes = IconButtonDefaults.shapes()) {
+                  val isShown =
+                      heartRateSamples.isNotEmpty() ||
+                          sleepSamples.isNotEmpty() ||
+                          vitalSeries.isNotEmpty()
+                  Icon(
+                      if (isShown) Icons.Filled.MonitorHeart else Icons.Outlined.MonitorHeart,
+                      contentDescription = if (isShown) "Hide vitals" else "Show vitals",
+                  )
                 }
               }
-          if (hasOralIngestion && !isOralDisclaimerHidden) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Text(
-                  text = FULL_STOMACH_DISCLAIMER,
-                  style = MaterialTheme.typography.bodySmall,
-                  modifier = Modifier.weight(1f),
-              )
-              IconButton(onClick = { onChangeIsOralDisclaimerHidden(true) }) {
+              if (bloodPressureReadings.isNotEmpty()) {
+                IconButton(
+                    onClick = onToggleBloodPressureInSubstanceList,
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
+                  val icon =
+                      if (isBloodPressureInSubstanceList) {
+                        Icons.Filled.Bloodtype
+                      } else {
+                        Icons.Outlined.Bloodtype
+                      }
+                  Icon(
+                      icon,
+                      contentDescription =
+                          if (isBloodPressureInSubstanceList) {
+                            "Separate blood pressure list"
+                          } else {
+                            "Merge blood pressure into substances list"
+                          },
+                  )
+                }
+              }
+              IconButton(
+                  onClick = { navigateToTimelineScreen(YOU) },
+                  shapes = IconButtonDefaults.shapes(),
+              ) {
                 Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "Close disclaimer",
+                    Icons.Default.OpenInFull,
+                    contentDescription = "Expand timeline",
                 )
+              }
+            }
+          }
+          Column(
+              modifier = Modifier.padding(horizontal = horizontalPadding).padding(bottom = 10.dp),
+              verticalArrangement = Arrangement.spacedBy(5.dp),
+          ) {
+            AllTimelines(
+                model = timelineModel,
+                timeDisplayOption = timeDisplayOption,
+                isShowingCurrentTime = true,
+                heartRateSamples = heartRateSamples,
+                sleepSamples = sleepSamples,
+                showSleepStages = sleepStagesEnabled,
+                bloodPressureReadings = bloodPressureReadings,
+                vitalSeries = vitalSeries,
+                modifier = Modifier.fillMaxWidth().height(200.dp),
+            )
+            val ingestionElements = oneExperienceScreenModel.ingestionElements
+            val hasOralIngestion =
+                remember(ingestionElements) {
+                  ingestionElements.any {
+                    it.ingestionWithCompanionAndCustomUnit.ingestion.administrationRoute ==
+                        AdministrationRoute.ORAL
+                  }
+                }
+            if (hasOralIngestion && !isOralDisclaimerHidden) {
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = FULL_STOMACH_DISCLAIMER,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = { onChangeIsOralDisclaimerHidden(true) },
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
+                  Icon(
+                      imageVector = Icons.Default.Close,
+                      contentDescription = "Close disclaimer",
+                  )
+                }
               }
             }
           }
@@ -1276,7 +1363,7 @@ private data class ExperienceTopBarExtras(
 )
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 private fun ExperienceTopBar(
     oneExperienceScreenModel: OneExperienceScreenModel,
     savedTimeDisplayOption: SavedTimeDisplayOption,
@@ -1288,21 +1375,26 @@ private fun ExperienceTopBar(
   MediumTopAppBar(
       navigationIcon = { NavigateBackButton() },
       title = {
-        Text(oneExperienceScreenModel.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(
+            oneExperienceScreenModel.title,
+            style = MaterialTheme.typography.headlineSmallEmphasized,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
       },
       actions = {
-        IconButton(onClick = extras.onShareExperience) {
+        IconButton(onClick = extras.onShareExperience, shapes = IconButtonDefaults.shapes()) {
           Icon(
-              androidx.compose.material.icons.Icons.Outlined.Share,
+              Icons.Outlined.Share,
               contentDescription = "Share as image",
           )
         }
-        IconButton(onClick = extras.onToggleNotification) {
+        IconButton(onClick = extras.onToggleNotification, shapes = IconButtonDefaults.shapes()) {
           Icon(
               if (extras.isNotificationActive) {
-                androidx.compose.material.icons.Icons.Filled.Notifications
+                Icons.Filled.Notifications
               } else {
-                androidx.compose.material.icons.Icons.Outlined.Notifications
+                Icons.Outlined.Notifications
               },
               contentDescription =
                   if (extras.isNotificationActive) {
@@ -1313,9 +1405,9 @@ private fun ExperienceTopBar(
           )
         }
         if (isAiAssistantEnabled) {
-          IconButton(onClick = callbacks.openAiChat) {
+          IconButton(onClick = callbacks.openAiChat, shapes = IconButtonDefaults.shapes()) {
             Icon(
-                androidx.compose.material.icons.Icons.Outlined.SmartToy,
+                Icons.Outlined.SmartToy,
                 contentDescription = "AI assistant",
             )
           }
@@ -1343,40 +1435,50 @@ private fun ExperienceTopBar(
   )
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ExperienceTimeDisplayMenu(
     savedTimeDisplayOption: SavedTimeDisplayOption,
     onChangeTimeDisplayOption: (SavedTimeDisplayOption) -> Unit,
 ) {
   var areTimeOptionsExpanded by remember { mutableStateOf(false) }
-  IconButton(onClick = { areTimeOptionsExpanded = true }) {
-    Icon(Icons.Outlined.Timer, contentDescription = "Time display option")
-  }
-  DropdownMenu(
-      expanded = areTimeOptionsExpanded,
-      onDismissRequest = { areTimeOptionsExpanded = false },
-  ) {
-    SavedTimeDisplayOption.entries.forEach { option ->
-      DropdownMenuItem(
-          text = { Text(option.text) },
-          onClick = {
-            onChangeTimeDisplayOption(option)
-            areTimeOptionsExpanded = false
-          },
-          leadingIcon = {
-            if (option == savedTimeDisplayOption) {
-              Icon(
-                  Icons.Filled.Check,
-                  contentDescription = null,
-                  modifier = Modifier.size(ButtonDefaults.IconSize),
-              )
-            }
-          },
-      )
+  Box {
+    IconButton(
+        onClick = { areTimeOptionsExpanded = true },
+        shapes = IconButtonDefaults.shapes(),
+    ) {
+      Icon(Icons.Outlined.Timer, contentDescription = "Time display option")
+    }
+    DropdownMenuPopup(
+        expanded = areTimeOptionsExpanded,
+        onDismissRequest = { areTimeOptionsExpanded = false },
+    ) {
+      DropdownMenuGroup(shapes = MenuDefaults.groupShape(index = 0, count = 1)) {
+        val options = SavedTimeDisplayOption.entries
+        options.forEachIndexed { index, option ->
+          SelectableDropdownMenuItem(
+              selected = option == savedTimeDisplayOption,
+              onClick = {
+                onChangeTimeDisplayOption(option)
+                areTimeOptionsExpanded = false
+              },
+              text = { Text(option.text) },
+              shapes = MenuDefaults.itemShape(index = index, count = options.size),
+              selectedLeadingIcon = {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(ButtonDefaults.IconSize),
+                )
+              },
+          )
+        }
+      }
     }
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ExperienceEditMenuButton(
     isFavorite: Boolean,
@@ -1386,84 +1488,84 @@ private fun ExperienceEditMenuButton(
 ) {
   var areEditOptionsExpanded by remember { mutableStateOf(false) }
   var isShowingDeleteDialog by remember { mutableStateOf(false) }
-  IconButton(onClick = { areEditOptionsExpanded = true }) {
-    Icon(
-        Icons.Default.Edit,
-        contentDescription = "Edit options",
-    )
+  Box {
+    IconButton(
+        onClick = { areEditOptionsExpanded = true },
+        shapes = IconButtonDefaults.shapes(),
+    ) {
+      Icon(Icons.Default.Edit, contentDescription = "Edit options")
+    }
+    DropdownMenuPopup(
+        expanded = areEditOptionsExpanded,
+        onDismissRequest = { areEditOptionsExpanded = false },
+    ) {
+      DropdownMenuGroup(shapes = MenuDefaults.groupShape(index = 0, count = 2)) {
+        DropdownMenuItem(
+            onClick = {
+              navigateToEditExperienceScreen()
+              areEditOptionsExpanded = false
+            },
+            text = { Text("Edit title/notes/location") },
+            shape = MenuDefaults.itemShape(index = 0, count = 2).shape,
+            leadingIcon = {
+              Icon(
+                  Icons.Outlined.Edit,
+                  contentDescription = "Edit experience",
+                  modifier = Modifier.size(ButtonDefaults.IconSize),
+              )
+            },
+        )
+        DropdownMenuItem(
+            onClick = {
+              saveIsFavorite(!isFavorite)
+              areEditOptionsExpanded = false
+            },
+            text = { Text(if (isFavorite) "Unmark favorite" else "Mark favorite") },
+            shape = MenuDefaults.itemShape(index = 1, count = 2).shape,
+            leadingIcon = {
+              Icon(
+                  if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                  contentDescription = if (isFavorite) "Unmark favorite" else "Mark favorite",
+                  modifier = Modifier.size(ButtonDefaults.IconSize),
+              )
+            },
+        )
+      }
+      Spacer(modifier = Modifier.height(MenuDefaults.GroupSpacing))
+      DropdownMenuGroup(shapes = MenuDefaults.groupShape(index = 1, count = 2)) {
+        DropdownMenuItem(
+            onClick = {
+              isShowingDeleteDialog = true
+              areEditOptionsExpanded = false
+            },
+            text = { Text("Delete experience") },
+            shape = MenuDefaults.itemShape(index = 0, count = 1).shape,
+            leadingIcon = {
+              Icon(
+                  Icons.Outlined.Delete,
+                  contentDescription = "Delete experience",
+                  modifier = Modifier.size(ButtonDefaults.IconSize),
+                  tint = MaterialTheme.colorScheme.error,
+              )
+            },
+        )
+      }
+    }
   }
   AnimatedVisibility(visible = isShowingDeleteDialog) {
-    DeleteExperienceDialog(
-        onConfirm = {
+    DeleteConfirmDialog(
+        title = "Delete experience?",
+        text = "This will also delete all its ingestions.",
+        onDelete = {
           isShowingDeleteDialog = false
           deleteExperience()
         },
         onDismiss = { isShowingDeleteDialog = false },
     )
   }
-  DropdownMenu(
-      expanded = areEditOptionsExpanded,
-      onDismissRequest = { areEditOptionsExpanded = false },
-  ) {
-    DropdownMenuItem(
-        text = { Text("Edit title/notes/location") },
-        onClick = {
-          navigateToEditExperienceScreen()
-          areEditOptionsExpanded = false
-        },
-        leadingIcon = {
-          Icon(
-              Icons.Outlined.Edit,
-              contentDescription = "Edit experience",
-              modifier = Modifier.size(ButtonDefaults.IconSize),
-          )
-        },
-    )
-    DropdownMenuItem(
-        text = { Text(if (isFavorite) "Unmark favorite" else "Mark favorite") },
-        onClick = {
-          saveIsFavorite(!isFavorite)
-          areEditOptionsExpanded = false
-        },
-        leadingIcon = {
-          Icon(
-              if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarOutline,
-              contentDescription = if (isFavorite) "Unmark favorite" else "Mark favorite",
-              modifier = Modifier.size(ButtonDefaults.IconSize),
-          )
-        },
-    )
-    DropdownMenuItem(
-        text = { Text("Delete experience") },
-        onClick = {
-          isShowingDeleteDialog = true
-          areEditOptionsExpanded = false
-        },
-        leadingIcon = {
-          Icon(
-              Icons.Outlined.Delete,
-              contentDescription = "Delete experience",
-              modifier = Modifier.size(ButtonDefaults.IconSize),
-          )
-        },
-    )
-  }
 }
 
-@Composable
-private fun DeleteExperienceDialog(
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-  AlertDialog(
-      onDismissRequest = onDismiss,
-      title = { Text(text = "Delete experience?") },
-      text = { Text("This will also delete all its ingestions.") },
-      confirmButton = { TextButton(onClick = onConfirm) { Text("Delete") } },
-      dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-  )
-}
-
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ExperienceAddMenuButton(
     addIngestion: () -> Unit,
@@ -1479,66 +1581,52 @@ private fun ExperienceAddMenuButton(
     action()
     areAddOptionsExpanded = false
   }
-  IconButton(onClick = { areAddOptionsExpanded = true }) {
-    Icon(
-        Icons.Outlined.Add,
-        contentDescription = "Add options",
-    )
-  }
-  DropdownMenu(
-      expanded = areAddOptionsExpanded,
-      onDismissRequest = { areAddOptionsExpanded = false },
-  ) {
-    AddMenuDropdownItem("Add ingestion", Icons.Outlined.Add, null) { open(addIngestion) }
-    AddMenuDropdownItem(
-        "Add timed note",
-        Icons.AutoMirrored.Outlined.NoteAdd,
-        "Add timed note",
-    ) {
-      open(navigateToAddTimedNoteScreen)
-    }
-    AddMenuDropdownItem(
-        "Add Shulgin rating",
-        Icons.Outlined.ExposurePlus2,
-        "Add Shulgin rating",
-    ) {
-      open(navigateToAddRatingScreen)
-    }
+  val menuItems = buildList {
+    add(Triple("Add ingestion", Icons.Outlined.Add, addIngestion))
+    add(Triple("Add timed note", Icons.AutoMirrored.Outlined.NoteAdd, navigateToAddTimedNoteScreen))
+    add(Triple("Add Shulgin rating", Icons.Outlined.ExposurePlus2, navigateToAddRatingScreen))
     if (isBloodPressureAvailable) {
-      AddMenuDropdownItem("Record blood pressure", Icons.Outlined.Bloodtype, null) {
-        open(navigateToRecordBloodPressureScreen)
-      }
+      add(
+          Triple(
+              "Record blood pressure",
+              Icons.Outlined.Bloodtype,
+              navigateToRecordBloodPressureScreen,
+          )
+      )
     }
     if (isHeartRateAvailable) {
-      AddMenuDropdownItem(
-          "Record heart rate",
-          Icons.Outlined.MonitorHeart,
-          "Record heart rate",
-      ) {
-        open(navigateToRecordHeartRateScreen)
+      add(Triple("Record heart rate", Icons.Outlined.MonitorHeart, navigateToRecordHeartRateScreen))
+    }
+  }
+  Box {
+    IconButton(
+        onClick = { areAddOptionsExpanded = true },
+        shapes = IconButtonDefaults.shapes(),
+    ) {
+      Icon(Icons.Outlined.Add, contentDescription = "Add options")
+    }
+    DropdownMenuPopup(
+        expanded = areAddOptionsExpanded,
+        onDismissRequest = { areAddOptionsExpanded = false },
+    ) {
+      DropdownMenuGroup(shapes = MenuDefaults.groupShape(index = 0, count = 1)) {
+        menuItems.forEachIndexed { index, (label, icon, action) ->
+          DropdownMenuItem(
+              onClick = { open(action) },
+              text = { Text(label) },
+              shape = MenuDefaults.itemShape(index = index, count = menuItems.size).shape,
+              leadingIcon = {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(ButtonDefaults.IconSize),
+                )
+              },
+          )
+        }
       }
     }
   }
-}
-
-@Composable
-private fun AddMenuDropdownItem(
-    text: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDescription: String?,
-    onClick: () -> Unit,
-) {
-  DropdownMenuItem(
-      text = { Text(text) },
-      onClick = onClick,
-      leadingIcon = {
-        Icon(
-            icon,
-            contentDescription = contentDescription,
-            modifier = Modifier.size(ButtonDefaults.IconSize),
-        )
-      },
-  )
 }
 
 @Composable

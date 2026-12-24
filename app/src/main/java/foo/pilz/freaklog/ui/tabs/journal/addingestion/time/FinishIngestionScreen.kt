@@ -50,8 +50,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +59,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -224,7 +225,7 @@ fun FinishIngestionScreenPreview() {
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Suppress("LongParameterList", "LongMethod")
 @Composable
 fun FinishIngestionScreen(
@@ -277,7 +278,12 @@ fun FinishIngestionScreen(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("$substanceName ingestion") },
+            title = {
+              Text(
+                  "$substanceName ingestion",
+                  style = MaterialTheme.typography.titleLargeEmphasized,
+              )
+            },
         )
       },
       floatingActionButton = {
@@ -386,7 +392,11 @@ fun FinishIngestionScreen(
           }
         }
         // Same spacing as the CardWithTitle cards around it.
-        ElevatedCard(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
           Column(
               modifier =
                   Modifier.padding(
@@ -537,7 +547,11 @@ fun FinishIngestionScreen(
           }
         }
         if (enabledWebhooks.isNotEmpty()) {
-          ElevatedCard(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+          Surface(
+              modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+              shape = MaterialTheme.shapes.large,
+              color = MaterialTheme.colorScheme.surfaceContainer,
+          ) {
             Column(
                 modifier =
                     Modifier.padding(

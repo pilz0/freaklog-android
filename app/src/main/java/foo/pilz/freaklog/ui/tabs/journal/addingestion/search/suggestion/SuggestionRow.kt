@@ -1,47 +1,46 @@
-/*
- * Copyright (c) 2023. Isaak Hanimann.
- * This file is part of PsychonautWiki Journal.
- *
- * PsychonautWiki Journal is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or (at
- * your option) any later version.
- *
- * PsychonautWiki Journal is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with PsychonautWiki Journal.  If not, see https://www.gnu.org/licenses/gpl-3.0.en.html.
- */
-
 package foo.pilz.freaklog.ui.tabs.journal.addingestion.search.suggestion
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemShapes
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import foo.pilz.freaklog.data.substances.AdministrationRoute
-import foo.pilz.freaklog.ui.tabs.journal.addingestion.search.ColorCircle
+import foo.pilz.freaklog.ui.components.segmentedListItemColors
+import foo.pilz.freaklog.ui.tabs.journal.addingestion.search.suggestion.models.DoseAndUnit
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.search.suggestion.models.Suggestion
 import foo.pilz.freaklog.ui.tabs.search.substance.roa.toReadableString
-import foo.pilz.freaklog.ui.theme.horizontalPadding
+import foo.pilz.freaklog.ui.theme.LocalSpacing
 
 @Preview(showBackground = true)
 @Composable
@@ -65,6 +64,7 @@ fun SuggestionRowPreview(
   )
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SuggestionRow(
     suggestion: Suggestion,
@@ -81,6 +81,7 @@ fun SuggestionRow(
             estimatedDoseStandardDeviation: Double?,
             customUnitId: Int?,
         ) -> Unit,
+    shapes: ListItemShapes? = null,
 ) {
   when (suggestion) {
     is Suggestion.CustomSubstanceSuggestion ->
@@ -88,23 +89,26 @@ fun SuggestionRow(
             customSubstanceSuggestion = suggestion,
             navigateToCustomDose = navigateToCustomDose,
             navigateToChooseTime = navigateToChooseTime,
+            shapes = shapes,
         )
     is Suggestion.CustomUnitSuggestion ->
         CustomUnitSuggestionRow(
             customUnitSuggestion = suggestion,
             navigateToCustomUnitChooseDose = navigateToCustomUnitChooseDose,
             navigateToChooseTime = navigateToChooseTime,
+            shapes = shapes,
         )
     is Suggestion.PureSubstanceSuggestion ->
         PureSubstanceSuggestionRow(
             pureSubstanceSuggestion = suggestion,
             navigateToDose = navigateToDose,
             navigateToChooseTime = navigateToChooseTime,
+            shapes = shapes,
         )
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PureSubstanceSuggestionRow(
     pureSubstanceSuggestion: Suggestion.PureSubstanceSuggestion,
@@ -119,77 +123,33 @@ fun PureSubstanceSuggestionRow(
             estimatedDoseStandardDeviation: Double?,
             customUnitId: Int?,
         ) -> Unit,
+    shapes: ListItemShapes? = null,
 ) {
-  Column(
-      modifier =
-          Modifier.fillMaxWidth()
-              .padding(top = 10.dp, bottom = 5.dp)
-              .padding(horizontal = horizontalPadding)
-  ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      ColorCircle(adaptiveColor = pureSubstanceSuggestion.adaptiveColor)
-      Text(
-          text =
-              pureSubstanceSuggestion.substanceName +
-                  " " +
-                  pureSubstanceSuggestion.administrationRoute.displayText.lowercase(),
-          style = MaterialTheme.typography.titleMedium,
-      )
-    }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-      pureSubstanceSuggestion.dosesAndUnit.forEach { doseAndUnit ->
-        SuggestionChip(
-            onClick = {
-              navigateToChooseTime(
-                  pureSubstanceSuggestion.substanceName,
-                  pureSubstanceSuggestion.administrationRoute,
-                  doseAndUnit.dose,
-                  doseAndUnit.unit,
-                  doseAndUnit.isEstimate,
-                  doseAndUnit.estimatedDoseStandardDeviation,
-                  null,
-              )
-            },
-            label = {
-              if (doseAndUnit.dose != null) {
-                val description = "${doseAndUnit.dose.toReadableString()} ${doseAndUnit.unit}"
-                if (doseAndUnit.isEstimate) {
-                  if (doseAndUnit.estimatedDoseStandardDeviation != null) {
-                    Text(
-                        text =
-                            "${doseAndUnit.dose.toReadableString()}±${
-                                            doseAndUnit.estimatedDoseStandardDeviation.toReadableString()
-                                        } ${doseAndUnit.unit}"
-                    )
-                  } else {
-                    Text(text = "~$description")
-                  }
-                } else {
-                  Text(text = description)
-                }
-              } else {
-                Text(text = "Unknown")
-              }
-            },
+  val isDarkTheme = isSystemInDarkTheme()
+  SuggestionCard(
+      color = pureSubstanceSuggestion.adaptiveColor.getComposeColor(isDarkTheme),
+      title =
+          "${pureSubstanceSuggestion.substanceName} ${pureSubstanceSuggestion.administrationRoute.displayText.lowercase()}",
+      onOtherDose = {
+        navigateToDose(
+            pureSubstanceSuggestion.substanceName,
+            pureSubstanceSuggestion.administrationRoute,
         )
-      }
-      SuggestionChip(
+      },
+      shapes = shapes,
+  ) {
+    pureSubstanceSuggestion.dosesAndUnit.forEach { doseAndUnit ->
+      DoseSuggestionPill(
+          label = formatDoseSuggestionLabel(doseAndUnit),
           onClick = {
-            navigateToDose(
+            navigateToChooseTime(
                 pureSubstanceSuggestion.substanceName,
                 pureSubstanceSuggestion.administrationRoute,
-            )
-          },
-          label = {
-            Text("Other dose")
-          },
-          icon = {
-            Icon(
-                imageVector = Icons.Default.Keyboard,
-                contentDescription = "Keyboard",
+                doseAndUnit.dose,
+                doseAndUnit.unit,
+                doseAndUnit.isEstimate,
+                doseAndUnit.estimatedDoseStandardDeviation,
+                null,
             )
           },
       )
@@ -197,7 +157,7 @@ fun PureSubstanceSuggestionRow(
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CustomUnitSuggestionRow(
     customUnitSuggestion: Suggestion.CustomUnitSuggestion,
@@ -212,59 +172,29 @@ fun CustomUnitSuggestionRow(
             estimatedDoseStandardDeviation: Double?,
             customUnitId: Int?,
         ) -> Unit,
+    shapes: ListItemShapes? = null,
 ) {
-  Column(
-      modifier =
-          Modifier.fillMaxWidth()
-              .padding(top = 10.dp, bottom = 5.dp)
-              .padding(horizontal = horizontalPadding)
+  val customUnit = customUnitSuggestion.customUnit
+  val isDarkTheme = isSystemInDarkTheme()
+  SuggestionCard(
+      color = customUnitSuggestion.adaptiveColor.getComposeColor(isDarkTheme),
+      title =
+          "${customUnit.substanceName} ${customUnit.administrationRoute.displayText.lowercase()}, ${customUnit.name}",
+      onOtherDose = { navigateToCustomUnitChooseDose(customUnit.id) },
+      shapes = shapes,
   ) {
-    val customUnit = customUnitSuggestion.customUnit
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      ColorCircle(adaptiveColor = customUnitSuggestion.adaptiveColor)
-      Text(
-          text =
-              customUnit.substanceName +
-                  " " +
-                  customUnit.administrationRoute.displayText.lowercase() +
-                  ", " +
-                  customUnit.name,
-          style = MaterialTheme.typography.titleMedium,
-      )
-    }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-      customUnitSuggestion.dosesAndUnit.forEach { customUnitDose ->
-        SuggestionChip(
-            onClick = {
-              navigateToChooseTime(
-                  customUnit.substanceName,
-                  customUnit.administrationRoute,
-                  customUnitDose.dose,
-                  customUnit.unit,
-                  customUnitDose.isEstimate,
-                  customUnitDose.estimatedDoseStandardDeviation,
-                  customUnit.id,
-              )
-            },
-            label = {
-              Text(text = customUnitDose.getDoseDescription(customUnit.getPluralizableUnit()))
-            },
-        )
-      }
-      SuggestionChip(
+    customUnitSuggestion.dosesAndUnit.forEach { customUnitDose ->
+      DoseSuggestionPill(
+          label = customUnitDose.getDoseDescription(customUnit.getPluralizableUnit()),
           onClick = {
-            navigateToCustomUnitChooseDose(customUnit.id)
-          },
-          label = {
-            Text(text = "Other dose")
-          },
-          icon = {
-            Icon(
-                imageVector = Icons.Default.Keyboard,
-                contentDescription = "Keyboard",
+            navigateToChooseTime(
+                customUnit.substanceName,
+                customUnit.administrationRoute,
+                customUnitDose.dose,
+                customUnit.unit,
+                customUnitDose.isEstimate,
+                customUnitDose.estimatedDoseStandardDeviation,
+                customUnit.id,
             )
           },
       )
@@ -272,7 +202,7 @@ fun CustomUnitSuggestionRow(
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CustomSubstanceSuggestionRow(
     customSubstanceSuggestion: Suggestion.CustomSubstanceSuggestion,
@@ -287,80 +217,266 @@ fun CustomSubstanceSuggestionRow(
             estimatedDoseStandardDeviation: Double?,
             customUnitId: Int?,
         ) -> Unit,
+    shapes: ListItemShapes? = null,
 ) {
-  Column(
-      modifier =
-          Modifier.fillMaxWidth()
-              .padding(top = 10.dp, bottom = 5.dp)
-              .padding(horizontal = horizontalPadding)
+  val isDarkTheme = isSystemInDarkTheme()
+  SuggestionCard(
+      color = customSubstanceSuggestion.adaptiveColor.getComposeColor(isDarkTheme),
+      title =
+          "${customSubstanceSuggestion.customSubstance.name} ${customSubstanceSuggestion.administrationRoute.displayText.lowercase()}",
+      onOtherDose = {
+        navigateToCustomDose(
+            customSubstanceSuggestion.customSubstance.name,
+            customSubstanceSuggestion.administrationRoute,
+        )
+      },
+      shapes = shapes,
+  ) {
+    customSubstanceSuggestion.dosesAndUnit.forEach { doseAndUnit ->
+      DoseSuggestionPill(
+          label = formatDoseSuggestionLabel(doseAndUnit),
+          onClick = {
+            navigateToChooseTime(
+                customSubstanceSuggestion.customSubstance.name,
+                customSubstanceSuggestion.administrationRoute,
+                doseAndUnit.dose,
+                doseAndUnit.unit,
+                doseAndUnit.isEstimate,
+                doseAndUnit.estimatedDoseStandardDeviation,
+                null,
+            )
+          },
+      )
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun SuggestionCard(
+    color: Color,
+    title: String,
+    onOtherDose: () -> Unit,
+    shapes: ListItemShapes?,
+    pills: @Composable () -> Unit,
+) {
+  val spacing = LocalSpacing.current
+  val body: @Composable () -> Unit = {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Box(
+          modifier = Modifier.size(16.dp).clip(CircleShape).background(color),
+      )
+      Column(
+          modifier = Modifier.weight(1f),
+          verticalArrangement = Arrangement.spacedBy(spacing.xs),
+      ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmallEmphasized,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+          SuggestionPillsLayout(
+              horizontalSpacing = 6.dp,
+              verticalSpacing = 6.dp,
+              maxLines = 2,
+              modifier = Modifier.fillMaxWidth(),
+          ) {
+            pills()
+            OtherDosePill(onClick = onOtherDose)
+          }
+        }
+      }
+    }
+  }
+
+  if (shapes != null) {
+    SegmentedListItem(
+        shapes = shapes,
+        colors = segmentedListItemColors(),
+        contentPadding =
+            PaddingValues(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
+        content = body,
+    )
+  } else {
+    Box(
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm)
+    ) {
+      body()
+    }
+  }
+}
+
+@Composable
+private fun SuggestionPillsLayout(
+    horizontalSpacing: Dp,
+    verticalSpacing: Dp,
+    maxLines: Int,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+  Layout(
+      modifier = modifier,
+      content = content,
+  ) { measurables, constraints ->
+    if (measurables.isEmpty()) {
+      return@Layout layout(0, 0) {}
+    }
+    val hGap = horizontalSpacing.roundToPx()
+    val vGap = verticalSpacing.roundToPx()
+    val maxWidth = constraints.maxWidth
+    val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+    val otherPlaceable = measurables.last().measure(childConstraints)
+    val dosePlaceables = measurables.dropLast(1).map { it.measure(childConstraints) }
+    val rows = packSuggestionRows(dosePlaceables, otherPlaceable, maxWidth, hGap, maxLines)
+    val rowHeights = rows.map { row -> row.maxOf { it.height } }
+    val totalHeight = rowHeights.sum() + vGap * (rows.size - 1).coerceAtLeast(0)
+    val totalWidth =
+        rows.maxOfOrNull { row ->
+          row.sumOf { it.width } + hGap * (row.size - 1).coerceAtLeast(0)
+        } ?: 0
+
+    layout(
+        width = totalWidth.coerceIn(constraints.minWidth, constraints.maxWidth),
+        height = totalHeight.coerceIn(constraints.minHeight, constraints.maxHeight),
+    ) {
+      var y = 0
+      rows.forEachIndexed { rowIndex, row ->
+        val rowHeight = rowHeights[rowIndex]
+        var x = 0
+        row.forEach { placeable ->
+          val yOffset = (rowHeight - placeable.height) / 2
+          placeable.placeRelative(x = x, y = y + yOffset)
+          x += placeable.width + hGap
+        }
+        y += rowHeight + vGap
+      }
+    }
+  }
+}
+
+private fun packSuggestionRows(
+    dosePlaceables: List<Placeable>,
+    otherPlaceable: Placeable,
+    maxWidth: Int,
+    hGap: Int,
+    maxLines: Int,
+): MutableList<MutableList<Placeable>> {
+  val rows = mutableListOf<MutableList<Placeable>>()
+  var currentRow = mutableListOf<Placeable>()
+  var currentRowWidth = 0
+  for (pill in dosePlaceables) {
+    val neededWidth = if (currentRow.isEmpty()) pill.width else currentRowWidth + hGap + pill.width
+    if (neededWidth <= maxWidth || currentRow.isEmpty()) {
+      currentRow.add(pill)
+      currentRowWidth = neededWidth
+    } else if (rows.size + 1 < maxLines) {
+      rows.add(currentRow)
+      currentRow = mutableListOf(pill)
+      currentRowWidth = pill.width
+    } else {
+      break
+    }
+  }
+  if (currentRow.isNotEmpty()) rows.add(currentRow)
+  appendOtherDosePill(rows, otherPlaceable, maxWidth, hGap, maxLines)
+  return rows
+}
+
+private fun appendOtherDosePill(
+    rows: MutableList<MutableList<Placeable>>,
+    otherPlaceable: Placeable,
+    maxWidth: Int,
+    hGap: Int,
+    maxLines: Int,
+) {
+  if (rows.isEmpty()) {
+    rows.add(mutableListOf(otherPlaceable))
+    return
+  }
+  val lastRow = rows.last()
+  var lastRowWidth = lastRow.sumOf { it.width } + hGap * (lastRow.size - 1).coerceAtLeast(0)
+  if (lastRowWidth + hGap + otherPlaceable.width <= maxWidth) {
+    lastRow.add(otherPlaceable)
+  } else if (rows.size < maxLines) {
+    rows.add(mutableListOf(otherPlaceable))
+  } else {
+    while (lastRow.isNotEmpty() && lastRowWidth + hGap + otherPlaceable.width > maxWidth) {
+      val removed = lastRow.removeAt(lastRow.lastIndex)
+      lastRowWidth -= removed.width
+      if (lastRow.isNotEmpty()) lastRowWidth -= hGap
+    }
+    lastRow.add(otherPlaceable)
+  }
+}
+
+@Composable
+private fun DoseSuggestionPill(
+    label: String,
+    onClick: () -> Unit,
+) {
+  Surface(
+      onClick = onClick,
+      shape = CircleShape,
+      color = MaterialTheme.colorScheme.secondaryContainer,
+      contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+  ) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        maxLines = 1,
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+    )
+  }
+}
+
+@Composable
+private fun OtherDosePill(
+    onClick: () -> Unit,
+) {
+  Surface(
+      onClick = onClick,
+      shape = CircleShape,
+      color = MaterialTheme.colorScheme.surfaceContainerHighest,
+      contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
   ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
     ) {
-      ColorCircle(adaptiveColor = customSubstanceSuggestion.adaptiveColor)
+      Icon(
+          imageVector = Icons.Default.Keyboard,
+          contentDescription = null,
+          modifier = Modifier.size(14.dp),
+      )
       Text(
-          text =
-              customSubstanceSuggestion.customSubstance.name +
-                  " " +
-                  customSubstanceSuggestion.administrationRoute.displayText.lowercase(),
-          style = MaterialTheme.typography.titleMedium,
+          text = "Other",
+          style = MaterialTheme.typography.labelMedium,
+          maxLines = 1,
       )
     }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-      customSubstanceSuggestion.dosesAndUnit.forEach { doseAndUnit ->
-        SuggestionChip(
-            onClick = {
-              navigateToChooseTime(
-                  customSubstanceSuggestion.customSubstance.name,
-                  customSubstanceSuggestion.administrationRoute,
-                  doseAndUnit.dose,
-                  doseAndUnit.unit,
-                  doseAndUnit.isEstimate,
-                  doseAndUnit.estimatedDoseStandardDeviation,
-                  null,
-              )
-            },
-            label = {
-              if (doseAndUnit.dose != null) {
-                val description = "${doseAndUnit.dose.toReadableString()} ${doseAndUnit.unit}"
-                if (doseAndUnit.isEstimate) {
-                  if (doseAndUnit.estimatedDoseStandardDeviation != null) {
-                    Text(
-                        text =
-                            "${doseAndUnit.dose.toReadableString()}±${
-                                            doseAndUnit.estimatedDoseStandardDeviation.toReadableString()
-                                        } ${doseAndUnit.unit}"
-                    )
-                  } else {
-                    Text(text = "~$description")
-                  }
-                } else {
-                  Text(text = description)
-                }
-              } else {
-                Text(text = "Unknown")
-              }
-            },
-        )
-      }
-      SuggestionChip(
-          onClick = {
-            navigateToCustomDose(
-                customSubstanceSuggestion.customSubstance.name,
-                customSubstanceSuggestion.administrationRoute,
-            )
-          },
-          label = {
-            Text("Other dose")
-          },
-          icon = {
-            Icon(
-                imageVector = Icons.Default.Keyboard,
-                contentDescription = "Keyboard",
-            )
-          },
-      )
+  }
+}
+
+private fun formatDoseSuggestionLabel(doseAndUnit: DoseAndUnit): String {
+  val dose = doseAndUnit.dose ?: return "Unknown"
+  val description = "${dose.toReadableString()} ${doseAndUnit.unit}"
+  return if (doseAndUnit.isEstimate) {
+    if (doseAndUnit.estimatedDoseStandardDeviation != null) {
+      "${dose.toReadableString()}±${doseAndUnit.estimatedDoseStandardDeviation.toReadableString()} ${doseAndUnit.unit}"
+    } else {
+      "~$description"
     }
+  } else {
+    description
   }
 }
