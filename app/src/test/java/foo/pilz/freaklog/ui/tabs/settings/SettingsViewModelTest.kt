@@ -61,6 +61,7 @@ class SettingsViewModelTest {
     every { userPreferences.redoseComeupFractionFlow } returns flowOf(1.0f)
     every { userPreferences.redosePeakFractionFlow } returns flowOf(0.5f)
     every { userPreferences.isHapticFeedbackEnabledFlow } returns flowOf(true)
+    every { userPreferences.nightModeFlow } returns flowOf(0)
     every { userPreferences.aiAssistantEnabledFlow } returns flowOf(true)
     every { userPreferences.useIntranasalForRectalFlow } returns flowOf(false)
     every { userPreferences.isLockEnabledFlow } returns flowOf(true)

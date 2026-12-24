@@ -18,6 +18,7 @@
 
 package foo.pilz.freaklog.ui.tabs.settings
 
+import android.app.UiModeManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
@@ -69,7 +70,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -321,7 +325,7 @@ private fun SettingsCategory.summary(
       SettingsCategory.JOURNAL -> "Timeline, dosage dots, substance heights"
       SettingsCategory.DOSING -> "Redose recommendations, intake limits, interactions"
       SettingsCategory.SUBSTANCES -> "Custom substances, custom units, substance groups"
-      SettingsCategory.APPEARANCE -> "Substance colors, visible tabs, app icon, haptics"
+      SettingsCategory.APPEARANCE -> "Theme, substance colors, visible tabs, app icon, haptics"
       SettingsCategory.NOTIFICATIONS -> "Reminders, live notification"
       SettingsCategory.INTEGRATIONS -> "Webhooks, AnodyneWiki, Health Connect, FreakQuery"
       SettingsCategory.AI_ASSISTANT ->
@@ -399,6 +403,8 @@ fun SettingsCategoryScreen(
       biometricAvailability = viewModel.biometricAvailability(),
       currentAppIcon = viewModel.currentAppIconFlow.collectAsStateWithLifecycle().value,
       selectAppIcon = viewModel::selectAppIcon,
+      nightMode = viewModel.nightModeFlow.collectAsStateWithLifecycle().value,
+      saveNightMode = viewModel::saveNightMode,
   )
 }
 
@@ -443,6 +449,8 @@ fun SettingsCategoryScreen(
     biometricAvailability: BiometricAvailability,
     currentAppIcon: AppIcon = AppIcon.DEFAULT,
     selectAppIcon: (AppIcon) -> Boolean = { false },
+    nightMode: Int = UiModeManager.MODE_NIGHT_AUTO,
+    saveNightMode: (Int) -> Unit = {},
 ) {
   val performHaptic = rememberHaptic()
   val openLink: (SettingsLink) -> Unit = { link ->
@@ -608,6 +616,11 @@ fun SettingsCategoryScreen(
 
         SettingsCategory.APPEARANCE ->
             SettingsCard {
+              ThemeModeRow(nightMode) {
+                performHaptic(HapticType.CLICK)
+                saveNightMode(it)
+              }
+              HorizontalDivider()
               SettingsButton(imageVector = Icons.Outlined.Palette, text = "Substance colors") {
                 openLink(SettingsLink.SUBSTANCE_COLORS)
               }
@@ -816,6 +829,30 @@ fun SettingsCategoryScreen(
             }
           },
       )
+    }
+  }
+}
+
+private val themeModes =
+    listOf(
+        UiModeManager.MODE_NIGHT_AUTO to "System",
+        UiModeManager.MODE_NIGHT_NO to "Light",
+        UiModeManager.MODE_NIGHT_YES to "Dark",
+    )
+
+@Composable
+private fun ThemeModeRow(nightMode: Int, onSelect: (Int) -> Unit) {
+  Column(modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 8.dp)) {
+    Text(text = "Theme", style = MaterialTheme.typography.bodyLarge)
+    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+      themeModes.forEachIndexed { index, (mode, label) ->
+        SegmentedButton(
+            selected = nightMode == mode,
+            onClick = { onSelect(mode) },
+            shape = SegmentedButtonDefaults.itemShape(index = index, count = themeModes.size),
+            label = { Text(label) },
+        )
+      }
     }
   }
 }

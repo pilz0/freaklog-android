@@ -59,6 +59,7 @@ class UserPreferences @Inject constructor(private val dataStore: DataStore<Prefe
     val KEY_HIDE_STATS = booleanPreferencesKey("KEY_HIDE_STATS")
     val KEY_HIDE_DRUGS = booleanPreferencesKey("KEY_HIDE_DRUGS")
     val KEY_HAPTIC_FEEDBACK_ENABLED = booleanPreferencesKey("KEY_HAPTIC_FEEDBACK_ENABLED")
+    val KEY_NIGHT_MODE = intPreferencesKey("KEY_NIGHT_MODE")
 
     val WEBHOOK_URL = stringPreferencesKey("webhook_url")
 
@@ -442,6 +443,14 @@ class UserPreferences @Inject constructor(private val dataStore: DataStore<Prefe
     dataStore.edit { preferences ->
       preferences[PreferencesKeys.KEY_HAPTIC_FEEDBACK_ENABLED] = value
     }
+  }
+
+  /** A `UiModeManager.MODE_NIGHT_*` value; 0 (`MODE_NIGHT_AUTO`) follows the system. */
+  val nightModeFlow: Flow<Int> =
+      dataStore.data.map { it[PreferencesKeys.KEY_NIGHT_MODE] ?: 0 }.distinctUntilChanged()
+
+  suspend fun saveNightMode(value: Int) {
+    dataStore.edit { it[PreferencesKeys.KEY_NIGHT_MODE] = value }
   }
 
   val aiAssistantEnabledFlow: Flow<Boolean> =

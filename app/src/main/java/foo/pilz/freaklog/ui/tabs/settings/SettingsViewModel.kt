@@ -18,6 +18,7 @@
 
 package foo.pilz.freaklog.ui.tabs.settings
 
+import android.app.UiModeManager
 import android.content.Context
 import androidx.compose.material3.SnackbarHostState
 import androidx.lifecycle.ViewModel
@@ -195,6 +196,19 @@ constructor(
           scope = viewModelScope,
           started = SharingStarted.WhileSubscribed(5000),
       )
+
+  val nightModeFlow =
+      userPreferences.nightModeFlow.stateIn(
+          initialValue = UiModeManager.MODE_NIGHT_AUTO,
+          scope = viewModelScope,
+          started = SharingStarted.WhileSubscribed(5000),
+      )
+
+  /** The system persists the per-app mode; the preference only remembers the choice for the UI. */
+  fun saveNightMode(mode: Int) = viewModelScope.launch {
+    userPreferences.saveNightMode(mode)
+    appContext.getSystemService(UiModeManager::class.java).setApplicationNightMode(mode)
+  }
 
   val aiAssistantEnabledFlow =
       userPreferences.aiAssistantEnabledFlow.stateIn(
