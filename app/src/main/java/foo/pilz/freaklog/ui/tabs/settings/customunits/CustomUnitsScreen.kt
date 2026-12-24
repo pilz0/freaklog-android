@@ -30,10 +30,12 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Inventory
 import androidx.compose.material.icons.outlined.Medication
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -85,7 +87,7 @@ fun CustomUnitsScreenPreview() {
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CustomUnitsScreenContent(
     filteredUnits: List<CustomUnit>,
@@ -99,9 +101,12 @@ fun CustomUnitsScreenContent(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("Custom units") },
+            title = { Text("Custom units", style = MaterialTheme.typography.titleLargeEmphasized) },
             actions = {
-              IconButton(onClick = navigateToCustomUnitArchive) {
+              IconButton(
+                  onClick = navigateToCustomUnitArchive,
+                  shapes = IconButtonDefaults.shapes(),
+              ) {
                 Icon(Icons.Default.Inventory, contentDescription = "Go to archive")
               }
             },

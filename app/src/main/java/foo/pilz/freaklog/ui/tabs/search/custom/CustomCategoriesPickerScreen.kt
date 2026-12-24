@@ -10,14 +10,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -47,7 +49,11 @@ fun CustomCategoriesPickerScreen(
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalLayoutApi::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+)
 @Composable
 fun CustomCategoriesPickerScreen(
     categories: List<Category>,
@@ -60,9 +66,9 @@ fun CustomCategoriesPickerScreen(
   Scaffold(
       topBar = {
         TopAppBar(
-            title = { Text("Categories") },
+            title = { Text("Categories", style = MaterialTheme.typography.titleLargeEmphasized) },
             navigationIcon = {
-              IconButton(onClick = navigateBack) {
+              IconButton(onClick = navigateBack, shapes = IconButtonDefaults.shapes()) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
               }
             },
@@ -75,7 +81,9 @@ fun CustomCategoriesPickerScreen(
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
       item {
-        ElevatedCard(
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
         ) {
           Text(
@@ -124,7 +132,9 @@ private fun CategoryChipsCard(
     onToggle: (String) -> Unit,
 ) {
   val spacing = LocalSpacing.current
-  ElevatedCard(
+  Surface(
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
       modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
   ) {
     FlowRow(

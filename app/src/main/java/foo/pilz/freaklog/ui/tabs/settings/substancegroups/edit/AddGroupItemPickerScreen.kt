@@ -10,9 +10,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -29,7 +31,7 @@ import foo.pilz.freaklog.ui.tabs.search.substancerow.SubstanceRow
 import foo.pilz.freaklog.ui.theme.LocalSpacing
 import foo.pilz.freaklog.ui.theme.SearchBar
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AddGroupItemPickerScreen(
     navigateBack: () -> Unit,
@@ -46,9 +48,11 @@ fun AddGroupItemPickerScreen(
   Scaffold(
       topBar = {
         TopAppBar(
-            title = { Text("Add substance") },
+            title = {
+              Text("Add substance", style = MaterialTheme.typography.titleLargeEmphasized)
+            },
             navigationIcon = {
-              IconButton(onClick = navigateBack) {
+              IconButton(onClick = navigateBack, shapes = IconButtonDefaults.shapes()) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
               }
             },
@@ -78,38 +82,53 @@ fun AddGroupItemPickerScreen(
         }
         return@Column
       }
-      LazyColumn {
-        if (customSubstances.isNotEmpty()) {
-          item { SectionHeader(text = "Custom substances") }
-          items(customSubstances, key = { "cs_${it.id}" }) { customSubstance ->
-            SubstanceRow(
-                substanceModel =
-                    SubstanceModel(
-                        name = customSubstance.name,
-                        commonNames = emptyList(),
-                        categories = emptyList(),
-                        hasSaferUse = false,
-                        hasInteractions = false,
-                    ),
-                onTap = { navigateToConfig(customSubstance.name, true) },
-            )
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-            )
-          }
-        }
-        if (isSearching && substances.isNotEmpty()) {
-          item { SectionHeader(text = "Substances") }
-          items(substances, key = { it.name }) { substance ->
-            SubstanceRow(
-                substanceModel = substance,
-                onTap = { navigateToConfig(substance.name, false) },
-            )
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-            )
-          }
-        }
+      GroupItemResultsList(
+          isSearching = isSearching,
+          customSubstances = customSubstances,
+          substances = substances,
+          navigateToConfig = navigateToConfig,
+      )
+    }
+  }
+}
+
+@Composable
+private fun GroupItemResultsList(
+    isSearching: Boolean,
+    customSubstances: List<foo.pilz.freaklog.data.room.experiences.entities.CustomSubstance>,
+    substances: List<SubstanceModel>,
+    navigateToConfig: (substanceName: String, isCustomSubstance: Boolean) -> Unit,
+) {
+  LazyColumn {
+    if (customSubstances.isNotEmpty()) {
+      item { SectionHeader(text = "Custom substances") }
+      items(customSubstances, key = { "cs_${it.id}" }) { customSubstance ->
+        SubstanceRow(
+            substanceModel =
+                SubstanceModel(
+                    name = customSubstance.name,
+                    commonNames = emptyList(),
+                    categories = emptyList(),
+                    hasSaferUse = false,
+                    hasInteractions = false,
+                ),
+            onTap = { navigateToConfig(customSubstance.name, true) },
+        )
+        HorizontalDivider(
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+        )
+      }
+    }
+    if (isSearching && substances.isNotEmpty()) {
+      item { SectionHeader(text = "Substances") }
+      items(substances, key = { it.name }) { substance ->
+        SubstanceRow(
+            substanceModel = substance,
+            onTap = { navigateToConfig(substance.name, false) },
+        )
+        HorizontalDivider(
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+        )
       }
     }
   }

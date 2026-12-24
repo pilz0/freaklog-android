@@ -6,8 +6,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,7 +24,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import foo.pilz.freaklog.data.room.experiences.entities.SubstanceGroupItem
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AddSubstanceGroupScreen(
     navigateBack: () -> Unit,
@@ -39,9 +42,14 @@ fun AddSubstanceGroupScreen(
   Scaffold(
       topBar = {
         TopAppBar(
-            title = { Text("Add substance group") },
+            title = {
+              Text("Add substance group", style = MaterialTheme.typography.titleLargeEmphasized)
+            },
             navigationIcon = {
-              IconButton(onClick = { isShowingDiscardDialog = true }) {
+              IconButton(
+                  onClick = { isShowingDiscardDialog = true },
+                  shapes = IconButtonDefaults.shapes(),
+              ) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
               }
             },

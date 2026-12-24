@@ -31,9 +31,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -110,7 +112,7 @@ fun SubstanceColorsScreenPreview() {
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SubstanceColorsScreenContent(
     substanceCompanions: List<SubstanceCompanion>,
@@ -125,12 +127,14 @@ fun SubstanceColorsScreenContent(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("Substance colors") },
+            title = {
+              Text("Substance colors", style = MaterialTheme.typography.titleLargeEmphasized)
+            },
             actions = {
-              IconButton(onClick = onImport) {
+              IconButton(onClick = onImport, shapes = IconButtonDefaults.shapes()) {
                 Icon(Icons.Outlined.FileDownload, contentDescription = "Import colors")
               }
-              IconButton(onClick = onShare) {
+              IconButton(onClick = onShare, shapes = IconButtonDefaults.shapes()) {
                 Icon(Icons.Outlined.Share, contentDescription = "Share colors")
               }
             },

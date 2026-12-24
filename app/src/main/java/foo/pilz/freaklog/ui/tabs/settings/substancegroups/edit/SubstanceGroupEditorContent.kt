@@ -18,14 +18,16 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -95,7 +97,9 @@ private fun SubstanceGroupBasicsCard(
 ) {
   val spacing = LocalSpacing.current
   val focusManager = LocalFocusManager.current
-  ElevatedCard(
+  Surface(
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
       modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
   ) {
     Column(
@@ -131,7 +135,9 @@ private fun SubstanceGroupItemsCard(
       } else {
         MaterialTheme.colorScheme.onSurfaceVariant
       }
-  ElevatedCard(
+  Surface(
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
       modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
   ) {
     Column {
@@ -163,6 +169,7 @@ private fun SubstanceGroupItemsCard(
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SubstanceGroupItemRow(
     item: SubstanceGroupItem,
@@ -190,7 +197,7 @@ private fun SubstanceGroupItemRow(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
-    IconButton(onClick = onRemove) {
+    IconButton(onClick = onRemove, shapes = IconButtonDefaults.shapes()) {
       Icon(
           Icons.Outlined.Close,
           contentDescription = "Remove substance",

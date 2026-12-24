@@ -44,11 +44,12 @@ import androidx.compose.material.icons.filled.GppBad
 import androidx.compose.material.icons.filled.Update
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -108,7 +109,7 @@ import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
 import kotlin.math.absoluteValue
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Suppress("LongParameterList")
 @Composable
 fun SubstanceScreen(
@@ -127,7 +128,12 @@ fun SubstanceScreen(
         topBar = {
           TopAppBar(
               navigationIcon = { NavigateBackButton() },
-              title = { Text(viewModel.substanceName.ifBlank { "Substance" }) },
+              title = {
+                Text(
+                    viewModel.substanceName.ifBlank { "Substance" },
+                    style = MaterialTheme.typography.titleLargeEmphasized,
+                )
+              },
           )
         }
     ) { padding ->
@@ -182,7 +188,11 @@ fun SubstanceScreenPreview(
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalLayoutApi::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+)
 @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @Composable
 fun SubstanceScreen(
@@ -209,7 +219,7 @@ fun SubstanceScreen(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text(substance.name) },
+            title = { Text(substance.name, style = MaterialTheme.typography.titleLargeEmphasized) },
             actions = {
               TextButton(
                   onClick = { uriHandler.openUri(AnodyneInstance.rebase(substance.url)) },
@@ -222,13 +232,15 @@ fun SubstanceScreen(
   ) { padding ->
     Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(padding)) {
       if (!substance.isApproved) {
-        ElevatedCard(
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             modifier =
                 Modifier.padding(
                         horizontal = horizontalPadding,
                         vertical = verticalPaddingCards,
                     )
-                    .fillMaxWidth()
+                    .fillMaxWidth(),
         ) {
           Row(
               modifier =
@@ -247,12 +259,14 @@ fun SubstanceScreen(
       val structureSvg = anodyneSubstance?.structureSvg
       if (substance.summary != null || categories.isNotEmpty() || structureSvg != null) {
         VerticalSpace()
-        ElevatedCard(
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             modifier =
                 Modifier.padding(
                     horizontal = horizontalPadding,
                     vertical = verticalPaddingCards,
-                )
+                ),
         ) {
           Column(
               modifier =
@@ -457,7 +471,10 @@ fun SubstanceScreen(
                       .absoluteValue > 5
               Spacer(modifier = Modifier.width(5.dp))
               AnimatedVisibility(visible = isTimeALotDifferentToNow) {
-                IconButton(onClick = { onChangeIngestionTime(LocalDateTime.now()) }) {
+                IconButton(
+                    onClick = { onChangeIngestionTime(LocalDateTime.now()) },
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
                   Icon(
                       imageVector = Icons.Default.Update,
                       contentDescription = "Reset to now",
@@ -465,7 +482,10 @@ fun SubstanceScreen(
                 }
               }
               Spacer(modifier = Modifier.weight(1f))
-              IconButton(onClick = navigateToExplainTimeline) {
+              IconButton(
+                  onClick = navigateToExplainTimeline,
+                  shapes = IconButtonDefaults.shapes(),
+              ) {
                 Icon(
                     imageVector = Icons.Outlined.Info,
                     contentDescription = "Timeline disclaimer",

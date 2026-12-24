@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,7 +62,7 @@ fun CategoryPreview() {
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CategoryScreen(category: Category?) {
   if (category == null) {
@@ -75,7 +77,12 @@ fun CategoryScreen(category: Category?) {
         topBar = {
           TopAppBar(
               navigationIcon = { NavigateBackButton() },
-              title = { Text(category.name.replaceFirstChar { it.uppercase() }) },
+              title = {
+                Text(
+                    category.name.replaceFirstChar { it.uppercase() },
+                    style = MaterialTheme.typography.titleLargeEmphasized,
+                )
+              },
               actions = {
                 if (category.url != null) {
                   TextButton(

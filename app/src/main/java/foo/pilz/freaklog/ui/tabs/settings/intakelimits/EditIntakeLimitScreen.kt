@@ -15,22 +15,21 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,12 +41,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import foo.pilz.freaklog.data.room.experiences.entities.IntakeLimitType
+import foo.pilz.freaklog.ui.components.DeleteConfirmDialog
 import foo.pilz.freaklog.ui.components.NavigateBackButton
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.components.WarningBanner
 import foo.pilz.freaklog.ui.tabs.search.substance.roa.dose.RoaDoseView
 import foo.pilz.freaklog.ui.theme.LocalSpacing
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EditIntakeLimitScreen(
     navigateBack: () -> Unit,
@@ -60,10 +60,18 @@ fun EditIntakeLimitScreen(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text(if (viewModel.isEditing) "Edit intake limit" else "New intake limit") },
+            title = {
+              Text(
+                  if (viewModel.isEditing) "Edit intake limit" else "New intake limit",
+                  style = MaterialTheme.typography.titleLargeEmphasized,
+              )
+            },
             actions = {
               if (viewModel.isEditing) {
-                IconButton(onClick = { isShowingDeleteDialog = true }) {
+                IconButton(
+                    onClick = { isShowingDeleteDialog = true },
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
                   Icon(Icons.Default.Delete, contentDescription = "Delete intake limit")
                 }
               }
@@ -81,8 +89,10 @@ fun EditIntakeLimitScreen(
         modifier = Modifier.padding(padding).imePadding().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
-      ElevatedCard(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal)
+      Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
+          modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
       ) {
         Column(modifier = Modifier.padding(spacing.lg)) {
           Text(
@@ -97,27 +107,37 @@ fun EditIntakeLimitScreen(
         }
       }
 
-      ElevatedCard(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal)
+      Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
+          modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
       ) {
         Column(
             modifier = Modifier.padding(spacing.lg),
             verticalArrangement = Arrangement.spacedBy(spacing.md),
         ) {
           Text("Limit type", style = MaterialTheme.typography.titleMedium)
-          SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            SegmentedButton(
-                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                onClick = { viewModel.limitType = IntakeLimitType.DOSE },
-                selected = viewModel.limitType == IntakeLimitType.DOSE,
-                label = { Text("Total dose") },
-            )
-            SegmentedButton(
-                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                onClick = { viewModel.limitType = IntakeLimitType.COUNT },
-                selected = viewModel.limitType == IntakeLimitType.COUNT,
-                label = { Text("Ingestions") },
-            )
+          Row(
+              horizontalArrangement =
+                  Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+              modifier = Modifier.fillMaxWidth(),
+          ) {
+            ToggleButton(
+                checked = viewModel.limitType == IntakeLimitType.DOSE,
+                onCheckedChange = { viewModel.limitType = IntakeLimitType.DOSE },
+                shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                modifier = Modifier.weight(1f),
+            ) {
+              Text("Total dose")
+            }
+            ToggleButton(
+                checked = viewModel.limitType == IntakeLimitType.COUNT,
+                onCheckedChange = { viewModel.limitType = IntakeLimitType.COUNT },
+                shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                modifier = Modifier.weight(1f),
+            ) {
+              Text("Ingestions")
+            }
           }
 
           when (viewModel.limitType) {
@@ -204,8 +224,10 @@ fun EditIntakeLimitScreen(
         }
       }
 
-      ElevatedCard(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal)
+      Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
+          modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
       ) {
         Column(
             modifier = Modifier.padding(spacing.lg),
@@ -217,28 +239,28 @@ fun EditIntakeLimitScreen(
               style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
-          SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+          Row(
+              horizontalArrangement =
+                  Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+              modifier = Modifier.fillMaxWidth(),
+          ) {
             val modes = WindowMode.entries
             modes.forEachIndexed { index, mode ->
-              SegmentedButton(
-                  shape =
-                      SegmentedButtonDefaults.itemShape(
-                          index = index,
-                          count = modes.size,
-                      ),
-                  onClick = { viewModel.windowMode = mode },
-                  selected = viewModel.windowMode == mode,
-                  label = {
-                    Text(
-                        when (mode) {
-                          WindowMode.DAY -> "Day"
-                          WindowMode.WEEK -> "Week"
-                          WindowMode.MONTH -> "Month"
-                          WindowMode.CUSTOM -> "Custom"
-                        }
-                    )
-                  },
-              )
+              ToggleButton(
+                  checked = viewModel.windowMode == mode,
+                  onCheckedChange = { viewModel.windowMode = mode },
+                  shapes = connectedSegmentShapes(index, modes.lastIndex),
+                  modifier = Modifier.weight(1f),
+              ) {
+                Text(
+                    when (mode) {
+                      WindowMode.DAY -> "Day"
+                      WindowMode.WEEK -> "Week"
+                      WindowMode.MONTH -> "Month"
+                      WindowMode.CUSTOM -> "Custom"
+                    }
+                )
+              }
             }
           }
 
@@ -257,19 +279,21 @@ fun EditIntakeLimitScreen(
                   singleLine = true,
                   modifier = Modifier.fillMaxWidth(),
               )
-              SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+              Row(
+                  horizontalArrangement =
+                      Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                  modifier = Modifier.fillMaxWidth(),
+              ) {
                 val units = CustomWindowUnit.entries
                 units.forEachIndexed { index, customUnit ->
-                  SegmentedButton(
-                      shape =
-                          SegmentedButtonDefaults.itemShape(
-                              index = index,
-                              count = units.size,
-                          ),
-                      onClick = { viewModel.customWindowUnit = customUnit },
-                      selected = viewModel.customWindowUnit == customUnit,
-                      label = { Text(customUnit.label) },
-                  )
+                  ToggleButton(
+                      checked = viewModel.customWindowUnit == customUnit,
+                      onCheckedChange = { viewModel.customWindowUnit = customUnit },
+                      shapes = connectedSegmentShapes(index, units.lastIndex),
+                      modifier = Modifier.weight(1f),
+                  ) {
+                    Text(customUnit.label)
+                  }
                 }
               }
             }
@@ -277,8 +301,10 @@ fun EditIntakeLimitScreen(
         }
       }
 
-      ElevatedCard(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal)
+      Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
+          modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
       ) {
         Column(
             modifier = Modifier.padding(spacing.lg),
@@ -307,8 +333,10 @@ fun EditIntakeLimitScreen(
         }
       }
 
-      ElevatedCard(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal)
+      Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
+          modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
       ) {
         Column(
             modifier = Modifier.padding(spacing.lg),
@@ -337,34 +365,23 @@ fun EditIntakeLimitScreen(
   }
 
   if (isShowingDeleteDialog) {
-    AlertDialog(
-        onDismissRequest = { isShowingDeleteDialog = false },
-        icon = {
-          Icon(
-              Icons.Default.Delete,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.error,
-          )
+    DeleteConfirmDialog(
+        title = "Delete intake limit?",
+        text = "You will no longer be warned about this limit.",
+        onDelete = {
+          isShowingDeleteDialog = false
+          viewModel.deleteAndDismiss(navigateBack)
         },
-        title = { Text("Delete intake limit?") },
-        text = { Text("You will no longer be warned about this limit.") },
-        confirmButton = {
-          TextButton(
-              onClick = {
-                isShowingDeleteDialog = false
-                viewModel.deleteAndDismiss(navigateBack)
-              },
-              colors =
-                  ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-          ) {
-            Text("Delete")
-          }
-        },
-        dismissButton = {
-          TextButton(onClick = { isShowingDeleteDialog = false }) {
-            Text("Cancel")
-          }
-        },
+        onDismiss = { isShowingDeleteDialog = false },
     )
   }
 }
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun connectedSegmentShapes(index: Int, lastIndex: Int) =
+    when (index) {
+      0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+      lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+      else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+    }

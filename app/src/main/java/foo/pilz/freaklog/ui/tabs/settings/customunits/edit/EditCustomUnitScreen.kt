@@ -18,13 +18,14 @@
 
 package foo.pilz.freaklog.ui.tabs.settings.customunits.edit
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,6 +41,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import foo.pilz.freaklog.data.substances.AdministrationRoute
 import foo.pilz.freaklog.data.substances.classes.roa.DoseClass
 import foo.pilz.freaklog.data.substances.classes.roa.RoaDose
+import foo.pilz.freaklog.ui.components.DeleteConfirmDialog
 import foo.pilz.freaklog.ui.components.NavigateBackButton
 import foo.pilz.freaklog.ui.tabs.search.substance.roa.dose.RoaDosePreviewProvider
 import foo.pilz.freaklog.ui.tabs.settings.customunits.add.EditCustomUnitSections
@@ -120,7 +122,7 @@ private fun EditCustomUnitScreenPreview(
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun EditCustomUnitScreenContent(
     substanceName: String,
@@ -154,41 +156,30 @@ private fun EditCustomUnitScreenContent(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("$substanceName unit") },
+            title = {
+              Text("$substanceName unit", style = MaterialTheme.typography.titleLargeEmphasized)
+            },
             actions = {
               var isShowingDeleteDialog by remember { mutableStateOf(false) }
-              IconButton(onClick = { isShowingDeleteDialog = true }) {
+              IconButton(
+                  onClick = { isShowingDeleteDialog = true },
+                  shapes = IconButtonDefaults.shapes(),
+              ) {
                 Icon(
                     Icons.Default.Delete,
                     contentDescription = "Delete custom unit",
                 )
               }
-              AnimatedVisibility(visible = isShowingDeleteDialog) {
-                AlertDialog(
-                    onDismissRequest = { isShowingDeleteDialog = false },
-                    title = {
-                      Text(text = "Delete custom unit?")
+              if (isShowingDeleteDialog) {
+                DeleteConfirmDialog(
+                    title = "Delete custom unit?",
+                    text =
+                        "This will affect all ingestions that are using it. Consider archiving it instead.",
+                    onDelete = {
+                      isShowingDeleteDialog = false
+                      onDelete()
                     },
-                    text = {
-                      Text(
-                          "This will affect all ingestions that are using it. Consider archiving it instead."
-                      )
-                    },
-                    confirmButton = {
-                      TextButton(
-                          onClick = {
-                            isShowingDeleteDialog = false
-                            onDelete()
-                          }
-                      ) {
-                        Text("Delete")
-                      }
-                    },
-                    dismissButton = {
-                      TextButton(onClick = { isShowingDeleteDialog = false }) {
-                        Text("Cancel")
-                      }
-                    },
+                    onDismiss = { isShowingDeleteDialog = false },
                 )
               }
               TextButton(onClick = dismiss) {

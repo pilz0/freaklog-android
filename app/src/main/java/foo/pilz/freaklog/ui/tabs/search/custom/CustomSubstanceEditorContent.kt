@@ -17,7 +17,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -25,6 +24,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -74,7 +74,9 @@ fun CustomSubstanceEditorContent(
       verticalArrangement = Arrangement.spacedBy(spacing.sm),
   ) {
     SectionHeader("Basics")
-    ElevatedCard(
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
     ) {
       Column(
@@ -128,7 +130,9 @@ fun CustomSubstanceEditorContent(
     }
 
     SectionHeader("Default ingestion category")
-    ElevatedCard(
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
     ) {
       Column(modifier = Modifier.padding(horizontal = spacing.lg, vertical = spacing.sm)) {
@@ -196,7 +200,9 @@ fun CustomSubstanceEditorContent(
 
     if (sectionRows.isNotEmpty()) {
       SectionHeader("Details")
-      ElevatedCard(
+      Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
           modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
       ) {
         Column {

@@ -27,10 +27,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -84,20 +85,26 @@ fun CombinationSettingsPreview() {
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CombinationSettingsScreen(substanceInteractions: List<SubstanceInteraction>) {
   Scaffold(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("Interaction settings") },
+            title = {
+              Text("Interaction settings", style = MaterialTheme.typography.titleLargeEmphasized)
+            },
         )
       }
   ) { padding ->
     Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(padding)) {
       Spacer(modifier = Modifier.height(5.dp))
-      ElevatedCard(modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 4.dp)) {
+      Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
+          modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 4.dp),
+      ) {
         Column(
             modifier =
                 Modifier.padding(
@@ -107,7 +114,7 @@ fun CombinationSettingsScreen(substanceInteractions: List<SubstanceInteraction>)
         ) {
           Text(
               text = "Interaction alerts",
-              style = MaterialTheme.typography.titleMedium,
+              style = MaterialTheme.typography.titleMediumEmphasized,
           )
           Text(
               text =

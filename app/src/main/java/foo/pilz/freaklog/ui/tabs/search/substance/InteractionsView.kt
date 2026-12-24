@@ -29,9 +29,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -151,13 +151,18 @@ fun InteractionRowSubstanceScreen(
 @Composable
 fun InteractionsContent(rows: List<Pair<String, InteractionType>>) {
   if (rows.isEmpty()) return
-  ElevatedCard(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = LocalSpacing.current.screenHorizontal)
+  Surface(
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+      modifier =
+          Modifier.fillMaxWidth().padding(horizontal = LocalSpacing.current.screenHorizontal),
   ) {
-    rows.forEachIndexed { index, (text, type) ->
-      InteractionRowSubstanceScreen(text = text, interactionType = type)
-      if (index < rows.lastIndex) {
-        HorizontalDivider()
+    Column {
+      rows.forEachIndexed { index, (text, type) ->
+        InteractionRowSubstanceScreen(text = text, interactionType = type)
+        if (index < rows.lastIndex) {
+          HorizontalDivider()
+        }
       }
     }
   }

@@ -11,12 +11,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -179,7 +181,7 @@ fun CustomDurationScreen(
         animatedVisibilityScope = animatedVisibilityScope,
     )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CustomDurationScreen(
     durations: List<CustomRoaDuration>,
@@ -197,13 +199,13 @@ fun CustomDurationScreen(
       topBar = {
         TopAppBar(
             title = {
-              Column() {
-                Text("Ingestion durations")
+              Column {
+                Text("Ingestion durations", style = MaterialTheme.typography.titleLargeEmphasized)
                 Text(substanceName, style = MaterialTheme.typography.bodyMedium)
               }
             },
             navigationIcon = {
-              IconButton(onClick = navigateBack) {
+              IconButton(onClick = navigateBack, shapes = IconButtonDefaults.shapes()) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
               }
             },
@@ -213,7 +215,11 @@ fun CustomDurationScreen(
     Column(
         modifier = Modifier.padding(padding).verticalScroll(scrollState),
     ) {
-      ElevatedCard(modifier = Modifier.padding(horizontal = spacing.sm)) {
+      Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
+          modifier = Modifier.padding(horizontal = spacing.sm),
+      ) {
         Text(
             text =
                 "You can specify custom effect durations for an administration " +

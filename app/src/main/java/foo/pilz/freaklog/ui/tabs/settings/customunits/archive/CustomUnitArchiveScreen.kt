@@ -26,7 +26,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -90,7 +92,7 @@ fun CustomUnitArchiveScreenPreview() {
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CustomUnitArchiveScreenContent(
     customUnits: List<CustomUnit>,
@@ -100,7 +102,9 @@ fun CustomUnitArchiveScreenContent(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("Custom unit archive") },
+            title = {
+              Text("Custom unit archive", style = MaterialTheme.typography.titleLargeEmphasized)
+            },
         )
       }
   ) { padding ->

@@ -24,20 +24,26 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.ImeAction
@@ -81,6 +88,7 @@ fun AddIngestionSearchScreen(
   )
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun AddIngestionSearchScreen(
     navigateToChooseRoute: (substanceName: String) -> Unit,
@@ -107,50 +115,50 @@ private fun AddIngestionSearchScreen(
           progress = { 0.17f },
           modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
       )
-      TextField(
-          value = searchText,
-          onValueChange = { value ->
-            onChangeSearchText(value)
-          },
-          modifier =
-              Modifier.fillMaxWidth()
-                  .focusRequester(focusRequester)
-                  .onFocusChanged { focusState ->
-                    isFocused = focusState.isFocused
+      Surface(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+          shape = CircleShape,
+          color = MaterialTheme.colorScheme.surfaceContainerHigh,
+      ) {
+        TextField(
+            value = searchText,
+            onValueChange = { value -> onChangeSearchText(value) },
+            modifier =
+                Modifier.fillMaxWidth()
+                    .focusRequester(focusRequester)
+                    .onFocusChanged { focusState -> isFocused = focusState.isFocused }
+                    .clearAndSetSemantics {},
+            placeholder = { Text(text = "Search substances") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
+            trailingIcon = {
+              Row {
+                if (searchText.isNotEmpty()) {
+                  IconButton(
+                      onClick = { onChangeSearchText("") },
+                      shapes = IconButtonDefaults.shapes(),
+                  ) {
+                    Icon(Icons.Default.Close, contentDescription = "Close")
                   }
-                  .clearAndSetSemantics {},
-          placeholder = { Text(text = "Search substances") },
-          leadingIcon = {
-            Icon(
-                Icons.Default.Search,
-                contentDescription = "Search",
-            )
-          },
-          trailingIcon = {
-            Row {
-              if (searchText.isNotEmpty()) {
-                IconButton(
-                    onClick = {
-                      onChangeSearchText("")
-                    }
-                ) {
-                  Icon(
-                      Icons.Default.Close,
-                      contentDescription = "Close",
-                  )
                 }
               }
-            }
-          },
-          keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-          keyboardOptions =
-              KeyboardOptions.Default.copy(
-                  autoCorrectEnabled = false,
-                  imeAction = ImeAction.Done,
-                  capitalization = KeyboardCapitalization.Words,
-              ),
-          singleLine = true,
-      )
+            },
+            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+            keyboardOptions =
+                KeyboardOptions.Default.copy(
+                    autoCorrectEnabled = false,
+                    imeAction = ImeAction.Done,
+                    capitalization = KeyboardCapitalization.Words,
+                ),
+            singleLine = true,
+            colors =
+                TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
+        )
+      }
       LazyColumn {
         items(filteredSubstances, key = { "substance_${it.name}" }) { substance ->
           SubstanceRowAddIngestion(

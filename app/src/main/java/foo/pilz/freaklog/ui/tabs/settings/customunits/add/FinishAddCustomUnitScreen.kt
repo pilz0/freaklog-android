@@ -32,13 +32,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -148,7 +149,7 @@ private fun FinishAddCustomUnitScreenPreview(
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun FinishAddCustomUnitScreenContent(
     substanceName: String,
@@ -180,7 +181,9 @@ private fun FinishAddCustomUnitScreenContent(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("$substanceName unit") },
+            title = {
+              Text("$substanceName unit", style = MaterialTheme.typography.titleLargeEmphasized)
+            },
             actions = {
               TextButton(onClick = dismiss) {
                 Text("Save")
@@ -260,12 +263,14 @@ fun EditCustomUnitSections(
     }
     AnimatedVisibility(visible = numberOfIngestionsWithThisCustomUnit != null) {
       if (numberOfIngestionsWithThisCustomUnit != null) {
-        ElevatedCard(
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             modifier =
                 Modifier.padding(
                         horizontal = horizontalPadding,
                     )
-                    .padding(bottom = 4.dp)
+                    .padding(bottom = 4.dp),
         ) {
           Column(
               modifier =
@@ -292,12 +297,14 @@ fun EditCustomUnitSections(
       }
     }
     if (substanceName == "Cannabis" && administrationRoute == AdministrationRoute.SMOKED) {
-      ElevatedCard(
+      Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
           modifier =
               Modifier.padding(
                       horizontal = horizontalPadding,
                   )
-                  .padding(bottom = 4.dp)
+                  .padding(bottom = 4.dp),
       ) {
         Column(
             modifier =
@@ -319,12 +326,14 @@ fun EditCustomUnitSections(
         }
       }
     } else if (substanceName == "Psilocybin mushrooms") {
-      ElevatedCard(
+      Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
           modifier =
               Modifier.padding(
                   horizontal = horizontalPadding,
                   vertical = 4.dp,
-              )
+              ),
       ) {
         Column(
             modifier =
@@ -342,12 +351,14 @@ fun EditCustomUnitSections(
         }
       }
     } else if (substanceName == "Alcohol") {
-      ElevatedCard(
+      Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
           modifier =
               Modifier.padding(
                   horizontal = horizontalPadding,
                   vertical = 4.dp,
-              )
+              ),
       ) {
         Column(
             modifier =
@@ -362,7 +373,11 @@ fun EditCustomUnitSections(
         }
       }
     }
-    ElevatedCard(modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 4.dp)) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 4.dp),
+    ) {
       val prompt =
           when (substanceName) {
             "Cannabis" ->
@@ -505,7 +520,11 @@ fun EditCustomUnitSections(
         )
       }
     }
-    ElevatedCard(modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 4.dp)) {
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 4.dp),
+    ) {
       Column(
           modifier =
               Modifier.padding(
@@ -652,9 +671,11 @@ fun EditCustomUnitSections(
       }
     }
     if (name.isNotBlank() && unit.isNotBlank()) {
-      ElevatedCard(
+      Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
           modifier =
-              Modifier.padding(horizontal = horizontalPadding, vertical = 4.dp).fillMaxWidth()
+              Modifier.padding(horizontal = horizontalPadding, vertical = 4.dp).fillMaxWidth(),
       ) {
         Column(
             modifier = Modifier.padding(vertical = 10.dp),
@@ -722,8 +743,10 @@ fun EditCustomUnitSections(
         }
       }
     }
-    ElevatedCard(
-        modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 4.dp).fillMaxWidth()
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 4.dp).fillMaxWidth(),
     ) {
       Column(
           modifier =

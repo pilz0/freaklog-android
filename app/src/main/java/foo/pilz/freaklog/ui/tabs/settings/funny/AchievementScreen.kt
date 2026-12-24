@@ -12,10 +12,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -33,7 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import foo.pilz.freaklog.ui.components.NavigateBackButton
 import foo.pilz.freaklog.ui.theme.horizontalPadding
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AchievementsScreen(viewModel: AchievementViewModel = hiltViewModel()) {
   // Null until evaluated: showing everything as locked first would put the unlocked ones above
@@ -61,7 +62,7 @@ fun AchievementsScreen(viewModel: AchievementViewModel = hiltViewModel()) {
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("Achievements") },
+            title = { Text("Achievements", style = MaterialTheme.typography.titleLargeEmphasized) },
             actions = {
               Text(
                   text = achievements?.let { "${unlocked.size}/${it.size}" } ?: "",
@@ -115,6 +116,7 @@ fun AchievementsScreen(viewModel: AchievementViewModel = hiltViewModel()) {
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun AchievementCard(
     title: String,
@@ -122,7 +124,11 @@ private fun AchievementCard(
     tier: AchievementTier?,
     isLocked: Boolean,
 ) {
-  ElevatedCard(modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding)) {
+  Surface(
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+      modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding),
+  ) {
     Row(
         modifier = Modifier.padding(16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -138,8 +144,7 @@ private fun AchievementCard(
         ) {
           Text(
               text = title,
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.SemiBold,
+              style = MaterialTheme.typography.titleMediumEmphasized,
               color =
                   if (isLocked) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
                   else MaterialTheme.colorScheme.primary,

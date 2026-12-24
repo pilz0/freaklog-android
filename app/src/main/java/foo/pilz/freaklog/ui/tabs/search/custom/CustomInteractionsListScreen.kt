@@ -1,6 +1,7 @@
 package foo.pilz.freaklog.ui.tabs.search.custom
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,11 +13,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -37,7 +39,7 @@ import foo.pilz.freaklog.data.substances.classes.InteractionType
 import foo.pilz.freaklog.ui.components.SectionHeader
 import foo.pilz.freaklog.ui.theme.LocalSpacing
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CustomInteractionsListScreen(
     navigateBack: () -> Unit,
@@ -50,9 +52,9 @@ fun CustomInteractionsListScreen(
   Scaffold(
       topBar = {
         TopAppBar(
-            title = { Text("Interactions") },
+            title = { Text("Interactions", style = MaterialTheme.typography.titleLargeEmphasized) },
             navigationIcon = {
-              IconButton(onClick = navigateBack) {
+              IconButton(onClick = navigateBack, shapes = IconButtonDefaults.shapes()) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
               }
             },
@@ -79,6 +81,7 @@ fun CustomInteractionsListScreen(
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SeverityCard(
     severity: CustomInteractionSeverity,
@@ -89,40 +92,47 @@ private fun SeverityCard(
   val spacing = LocalSpacing.current
   val accent = severity.toInteractionType().color
 
-  ElevatedCard(
+  Surface(
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
       modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
   ) {
-    if (entries.isEmpty()) {
-      Text(
-          text = "No ${severity.displayLabel().lowercase()} interactions yet.",
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.padding(spacing.lg),
-      )
-    } else {
-      entries.forEach { entry ->
-        ListItem(
-            leadingContent = { AccentBar(color = accent) },
-            content = { Text(entry.targetName) },
-            supportingContent = { Text(entry.targetType.displayLabel()) },
-            trailingContent = {
-              IconButton(onClick = { onRemove(entry) }) {
-                Icon(Icons.Outlined.Close, contentDescription = "Remove")
-              }
-            },
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    Column {
+      if (entries.isEmpty()) {
+        Text(
+            text = "No ${severity.displayLabel().lowercase()} interactions yet.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(spacing.lg),
+        )
+      } else {
+        entries.forEach { entry ->
+          ListItem(
+              leadingContent = { AccentBar(color = accent) },
+              content = { Text(entry.targetName) },
+              supportingContent = { Text(entry.targetType.displayLabel()) },
+              trailingContent = {
+                IconButton(
+                    onClick = { onRemove(entry) },
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
+                  Icon(Icons.Outlined.Close, contentDescription = "Remove")
+                }
+              },
+              colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+          )
+        }
+      }
+      FilledTonalButton(
+          onClick = onAdd,
+          modifier = Modifier.fillMaxWidth().padding(spacing.md),
+      ) {
+        Icon(Icons.Default.Add, contentDescription = null)
+        Text(
+            text = "Add ${severity.displayLabel().lowercase()} interaction",
+            modifier = Modifier.padding(start = spacing.sm),
         )
       }
-    }
-    FilledTonalButton(
-        onClick = onAdd,
-        modifier = Modifier.fillMaxWidth().padding(spacing.md),
-    ) {
-      Icon(Icons.Default.Add, contentDescription = null)
-      Text(
-          text = "Add ${severity.displayLabel().lowercase()} interaction",
-          modifier = Modifier.padding(start = spacing.sm),
-      )
     }
   }
 }

@@ -17,10 +17,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -43,7 +44,7 @@ import foo.pilz.freaklog.data.room.experiences.entities.CustomInteractionTargetT
 import foo.pilz.freaklog.ui.components.SectionHeader
 import foo.pilz.freaklog.ui.theme.LocalSpacing
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CustomInteractionsPickerScreen(
     navigateBack: () -> Unit,
@@ -58,9 +59,9 @@ fun CustomInteractionsPickerScreen(
   Scaffold(
       topBar = {
         TopAppBar(
-            title = { Text(title) },
+            title = { Text(title, style = MaterialTheme.typography.titleLargeEmphasized) },
             navigationIcon = {
-              IconButton(onClick = navigateBack) {
+              IconButton(onClick = navigateBack, shapes = IconButtonDefaults.shapes()) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
               }
             },
@@ -162,7 +163,7 @@ private fun LazyListScope.pickerSection(
                 .padding(horizontal = spacing.screenHorizontal)
                 .padding(bottom = if (isLast) spacing.sm else 0.dp)
                 .clip(shape)
-                .background(CardDefaults.elevatedCardColors().containerColor)
+                .background(MaterialTheme.colorScheme.surfaceContainer)
                 .clickable { onPick(name, targetType) },
     )
   }

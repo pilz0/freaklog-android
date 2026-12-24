@@ -22,11 +22,12 @@ import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.filled.Update
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.IosShare
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -114,7 +115,11 @@ fun CustomSubstanceScreen(
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalLayoutApi::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+)
 @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @Composable
 fun CustomSubstanceScreen(
@@ -137,17 +142,22 @@ fun CustomSubstanceScreen(
   Scaffold(
       topBar = {
         TopAppBar(
-            title = { Text(substance?.substance?.name ?: "") },
+            title = {
+              Text(
+                  substance?.substance?.name ?: "",
+                  style = MaterialTheme.typography.titleLargeEmphasized,
+              )
+            },
             navigationIcon = {
-              IconButton(onClick = navigateBack) {
+              IconButton(onClick = navigateBack, shapes = IconButtonDefaults.shapes()) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
               }
             },
             actions = {
-              IconButton(onClick = onShare) {
+              IconButton(onClick = onShare, shapes = IconButtonDefaults.shapes()) {
                 Icon(Icons.Outlined.IosShare, contentDescription = "Share")
               }
-              IconButton(onClick = navigateToEdit) {
+              IconButton(onClick = navigateToEdit, shapes = IconButtonDefaults.shapes()) {
                 Icon(Icons.Outlined.Edit, contentDescription = "Edit")
               }
             },
@@ -171,7 +181,9 @@ fun CustomSubstanceScreen(
       // The structure gets the card on its own too: most custom substances have no summary.
       if (custom.summary != null || customCategories.isNotEmpty() || structureSvg != null) {
         item(key = "summary_card") {
-          ElevatedCard(
+          Surface(
+              shape = MaterialTheme.shapes.large,
+              color = MaterialTheme.colorScheme.surfaceContainer,
               modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
           ) {
             Column(
@@ -225,7 +237,9 @@ fun CustomSubstanceScreen(
       if (roasWithDoses.isNotEmpty()) {
         item(key = "dosage_header") { SectionHeader("Dosage") }
         item(key = "dosage_card") {
-          ElevatedCard(
+          Surface(
+              shape = MaterialTheme.shapes.large,
+              color = MaterialTheme.colorScheme.surfaceContainer,
               modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
           ) {
             Column(modifier = Modifier.padding(spacing.lg)) {
@@ -255,7 +269,9 @@ fun CustomSubstanceScreen(
       if (tolerance != null || crossToleranceNames.isNotEmpty()) {
         item(key = "tolerance_header") { SectionHeader("Tolerance") }
         item(key = "tolerance_card") {
-          ElevatedCard(
+          Surface(
+              shape = MaterialTheme.shapes.large,
+              color = MaterialTheme.colorScheme.surfaceContainer,
               modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
           ) {
             ToleranceSection(
@@ -279,7 +295,9 @@ fun CustomSubstanceScreen(
       if (roasWithDurations.isNotEmpty()) {
         item(key = "duration_header") { SectionHeader("Duration") }
         item(key = "duration_card") {
-          ElevatedCard(
+          Surface(
+              shape = MaterialTheme.shapes.large,
+              color = MaterialTheme.colorScheme.surfaceContainer,
               modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
           ) {
             Column(modifier = Modifier.padding(spacing.lg)) {
@@ -306,7 +324,10 @@ fun CustomSubstanceScreen(
                         )
                         .absoluteValue > 5
                 AnimatedVisibility(visible = isTimeALotDifferentToNow) {
-                  IconButton(onClick = { onChangeIngestionTime(LocalDateTime.now()) }) {
+                  IconButton(
+                      onClick = { onChangeIngestionTime(LocalDateTime.now()) },
+                      shapes = IconButtonDefaults.shapes(),
+                  ) {
                     Icon(
                         imageVector = Icons.Default.Update,
                         contentDescription = "Reset to now",
@@ -492,7 +513,9 @@ private fun RouteDurationBlock(info: CustomRoaInfo) {
 @Composable
 private fun TextCard(text: String) {
   val spacing = LocalSpacing.current
-  ElevatedCard(
+  Surface(
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
       modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.screenHorizontal),
   ) {
     Text(

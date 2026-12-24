@@ -23,8 +23,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -36,7 +39,7 @@ import foo.pilz.freaklog.ui.components.NavigateBackButton
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.route.AdministrationRoutePicker
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.route.ChooseRouteViewModel
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ChooseRouteDuringAddCustomUnitScreen(
     onRouteChosen: (administrationRoute: AdministrationRoute) -> Unit,
@@ -45,10 +48,18 @@ fun ChooseRouteDuringAddCustomUnitScreen(
   Scaffold(
       topBar = {
         TopAppBar(
-            title = { Text("${viewModel.substanceName} route") },
+            title = {
+              Text(
+                  "${viewModel.substanceName} route",
+                  style = MaterialTheme.typography.titleLargeEmphasized,
+              )
+            },
             navigationIcon = {
               if (viewModel.showOtherRoutes && viewModel.pwRoutes.isNotEmpty()) {
-                IconButton(onClick = { viewModel.showOtherRoutes = false }) {
+                IconButton(
+                    onClick = { viewModel.showOtherRoutes = false },
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
                   Icon(
                       imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                       contentDescription = "Back",

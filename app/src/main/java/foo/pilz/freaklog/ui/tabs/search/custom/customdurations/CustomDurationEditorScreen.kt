@@ -33,12 +33,13 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -169,7 +170,7 @@ fun CustomDurationEditorScreen(
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Suppress("LongMethod", "LongParameterList")
 @Composable
 fun CustomDurationEditorScreen(
@@ -216,7 +217,7 @@ fun CustomDurationEditorScreen(
             navigationIcon = { NavigateBackButton() },
             title = {
               Column {
-                Text("Edit route")
+                Text("Edit route", style = MaterialTheme.typography.titleLargeEmphasized)
                 Text(
                     "$substanceName · ${route.displayText}",
                     style = MaterialTheme.typography.bodyMedium,
@@ -224,7 +225,10 @@ fun CustomDurationEditorScreen(
               }
             },
             actions = {
-              IconButton(onClick = { showDeleteDialog = true }) {
+              IconButton(
+                  onClick = { showDeleteDialog = true },
+                  shapes = IconButtonDefaults.shapes(),
+              ) {
                 Icon(Icons.Outlined.Delete, "Delete")
               }
               TextButton(onClick = onDone) {
@@ -235,7 +239,11 @@ fun CustomDurationEditorScreen(
       },
   ) { padding ->
     Column(modifier = Modifier.padding(padding).verticalScroll(scrollState).imePadding()) {
-      ElevatedCard(modifier = Modifier.fillMaxWidth().padding(spacing.sm)) {
+      Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
+          modifier = Modifier.fillMaxWidth().padding(spacing.sm),
+      ) {
         if (roaDuration != null) {
           Column(modifier = Modifier.padding(spacing.lg)) {
             Text(
@@ -321,7 +329,11 @@ fun CustomDurationEditorScreen(
       }
 
       key(copyCount) {
-        ElevatedCard(modifier = Modifier.fillMaxWidth().padding(spacing.sm)) {
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth().padding(spacing.sm),
+        ) {
           if (roaDuration != null) {
             Column(modifier = Modifier.padding(spacing.sm)) {
               Text(
@@ -372,7 +384,11 @@ fun CustomDurationEditorScreen(
         }
       }
 
-      ElevatedCard(modifier = Modifier.fillMaxWidth().padding(spacing.sm)) {
+      Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
+          modifier = Modifier.fillMaxWidth().padding(spacing.sm),
+      ) {
         if (roaDose != null) {
           Column(modifier = Modifier.padding(spacing.sm)) {
             Text(
@@ -426,7 +442,11 @@ fun CustomDurationEditorScreen(
         }
       }
 
-      ElevatedCard(modifier = Modifier.fillMaxWidth().padding(spacing.sm)) {
+      Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
+          modifier = Modifier.fillMaxWidth().padding(spacing.sm),
+      ) {
         if (roa != null) {
           Column(modifier = Modifier.padding(spacing.sm)) {
             Text(
@@ -540,7 +560,9 @@ fun DurationInputRow(
           )
         }
       } else {
-        ElevatedCard(
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.padding(spacing.xs).fillMaxWidth(),
         ) {
           Column {
