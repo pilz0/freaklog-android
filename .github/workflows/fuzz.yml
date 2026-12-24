@@ -1,0 +1,51 @@
+---
+# Coverage-guided fuzzing of FreakQuery with ClusterFuzzLite (.clusterfuzzlite/).
+name: Fuzzing
+
+on:
+  schedule:
+    # Weekly run, Wednesday 03:27 UTC
+    - cron: "27 3 * * 3"
+  push:
+    branches: [main]
+    paths:
+      - .clusterfuzzlite/**
+      - .github/workflows/fuzz.yml
+      - freakquery-android/src/main/**
+  workflow_dispatch:
+
+# Deny all permissions by default; each job grants the minimum required.
+permissions: {}
+
+concurrency:
+  group: fuzz-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  fuzz:
+    name: Fuzz FreakQuery
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+
+      # Checks out the repository itself and builds .clusterfuzzlite/Dockerfile.
+      - name: Build fuzz targets
+        uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          language: jvm
+          sanitizer: address
+
+      - name: Run fuzz targets
+        uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          github-token: ${{ github.token }}
+          language: jvm
+          sanitizer: address
+          mode: batch
+          fuzz-seconds: 600

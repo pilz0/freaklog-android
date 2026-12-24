@@ -5,7 +5,11 @@ on:
   schedule:
     # Weekly run, Tuesday 04:13 UTC
     - cron: "13 4 * * 2"
-  push:
+  # After every push to main, once the Gradle wrapper of that commit is validated:
+  # the Binary-Artifacts check looks for that run.
+  workflow_run:
+    workflows: ["Validate Gradle wrapper"]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 

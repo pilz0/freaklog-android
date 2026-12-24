@@ -1,0 +1,39 @@
+---
+# Validates gradle-wrapper.jar in a few seconds. It is a workflow of its own so
+# that Scorecard's Binary-Artifacts check finds a successful run for the newest
+# commit; build.yml takes about half an hour. Scorecard only looks at the first
+# workflow that uses the action, in file name order, so this file has to sort
+# before copilot-setup-steps.yml and build.yml has to call it instead of using
+# the action itself.
+name: Validate Gradle wrapper
+
+on:
+  push:
+    branches: [main]
+  workflow_call:
+
+# Deny all permissions by default; each job grants the minimum required.
+permissions: {}
+
+concurrency:
+  group: gradle-wrapper-${{ github.workflow }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate Gradle wrapper
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
