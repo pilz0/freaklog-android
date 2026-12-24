@@ -21,10 +21,15 @@ package foo.pilz.freaklog.ui.main
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.only
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ShortNavigationBarDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.WideNavigationRailDefaults
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
@@ -147,10 +152,10 @@ fun MainScreen(
                     adaptiveLayout == NavigationSuiteType.ShortNavigationBarMedium ||
                     adaptiveLayout == NavigationSuiteType.NavigationBar)
         val isWrapped = navBackStackEntry?.destination?.hasRoute<WrappedRoute>() == true
+        val layoutType =
+            if (isBottomBarUnderKeyboard || isWrapped) NavigationSuiteType.None else adaptiveLayout
         NavigationSuiteScaffold(
-            layoutType =
-                if (isBottomBarUnderKeyboard || isWrapped) NavigationSuiteType.None
-                else adaptiveLayout,
+            layoutType = layoutType,
             navigationSuiteItems = {
               val currentDestination = navBackStackEntry?.destination
               routes.forEach { topLevelRoute ->
@@ -203,6 +208,7 @@ fun MainScreen(
         ) {
           NavHost(
               navController,
+              modifier = Modifier.consumeWindowInsets(insetsCoveredByNavigation(layoutType)),
               startDestination = JournalTopLevelRoute,
               enterTransition = { navEnterTransition() },
               exitTransition = { navExitTransition() },
@@ -228,6 +234,22 @@ fun MainScreen(
     AcceptConditionsScreen(onTapAccept = viewModel::accept)
   }
 }
+
+/**
+ * This [NavigationSuiteScaffold] overload only consumes the insets of the older bar and rail types,
+ * so with the short bar every screen would pad for the gesture bar a second time.
+ */
+@Composable
+private fun insetsCoveredByNavigation(layoutType: NavigationSuiteType): WindowInsets =
+    when (layoutType) {
+      NavigationSuiteType.ShortNavigationBarCompact,
+      NavigationSuiteType.ShortNavigationBarMedium ->
+          ShortNavigationBarDefaults.windowInsets.only(WindowInsetsSides.Bottom)
+      NavigationSuiteType.WideNavigationRailCollapsed,
+      NavigationSuiteType.WideNavigationRailExpanded ->
+          WideNavigationRailDefaults.windowInsets.only(WindowInsetsSides.Start)
+      else -> WindowInsets()
+    }
 
 @Composable
 private fun UltraFunSkinOverlay(navController: NavHostController) {
