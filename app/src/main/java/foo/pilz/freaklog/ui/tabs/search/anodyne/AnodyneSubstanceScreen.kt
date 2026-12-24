@@ -1,6 +1,5 @@
 package foo.pilz.freaklog.ui.tabs.search.anodyne
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -22,14 +20,15 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -49,7 +48,7 @@ import foo.pilz.freaklog.ui.theme.horizontalPadding
 import foo.pilz.freaklog.ui.utils.HapticType
 import foo.pilz.freaklog.ui.utils.rememberHaptic
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AnodyneSubstanceScreen(
     navigateBack: () -> Unit,
@@ -64,38 +63,20 @@ fun AnodyneSubstanceScreen(
 
   Scaffold(
       topBar = {
-        TopAppBar(
-            title = { Text(viewModel.title.ifBlank { "AnodyneWiki" }) },
-            navigationIcon = {
-              IconButton(
-                  onClick = {
-                    performHaptic(HapticType.CLICK)
-                    navigateBack()
-                  }
-              ) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
-              }
+        AnodyneSubstanceTopBar(
+            title = viewModel.title.ifBlank { "AnodyneWiki" },
+            canAddCustom = phase.let { it is AnodyneSubstancePhase.Found && it.localMatch == null },
+            onBack = {
+              performHaptic(HapticType.CLICK)
+              navigateBack()
             },
-            actions = {
-              val currentPhase = phase
-              if (currentPhase is AnodyneSubstancePhase.Found && currentPhase.localMatch == null) {
-                IconButton(
-                    onClick = {
-                      performHaptic(HapticType.CLICK)
-                      showAddSheet = true
-                    }
-                ) {
-                  Icon(Icons.Outlined.Add, contentDescription = "Add as custom substance")
-                }
-              }
-              IconButton(
-                  onClick = {
-                    performHaptic(HapticType.CLICK)
-                    viewModel.load()
-                  }
-              ) {
-                Icon(Icons.Outlined.Refresh, contentDescription = "Reload")
-              }
+            onAdd = {
+              performHaptic(HapticType.CLICK)
+              showAddSheet = true
+            },
+            onReload = {
+              performHaptic(HapticType.CLICK)
+              viewModel.load()
             },
         )
       },
@@ -131,6 +112,35 @@ fun AnodyneSubstanceScreen(
       }
     }
   }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AnodyneSubstanceTopBar(
+    title: String,
+    canAddCustom: Boolean,
+    onBack: () -> Unit,
+    onAdd: () -> Unit,
+    onReload: () -> Unit,
+) {
+  TopAppBar(
+      title = { Text(title, style = MaterialTheme.typography.titleLargeEmphasized) },
+      navigationIcon = {
+        IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes()) {
+          Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+        }
+      },
+      actions = {
+        if (canAddCustom) {
+          IconButton(onClick = onAdd, shapes = IconButtonDefaults.shapes()) {
+            Icon(Icons.Outlined.Add, contentDescription = "Add as custom substance")
+          }
+        }
+        IconButton(onClick = onReload, shapes = IconButtonDefaults.shapes()) {
+          Icon(Icons.Outlined.Refresh, contentDescription = "Reload")
+        }
+      },
+  )
 }
 
 @Composable
@@ -245,22 +255,17 @@ private fun FreakLogMatchCard(
     navigateToCustomSubstance: (Int) -> Unit,
 ) {
   val performHaptic = rememberHaptic()
-  Card(
-      modifier =
-          Modifier.fillMaxWidth()
-              .padding(horizontal = horizontalPadding, vertical = 8.dp)
-              .clickable {
-                performHaptic(HapticType.CLICK)
-                when (match) {
-                  is LocalSubstanceMatch.Psychonaut -> navigateToPsychonautSubstance(match.name)
-                  is LocalSubstanceMatch.Custom -> navigateToCustomSubstance(match.id)
-                }
-              },
-      colors =
-          CardDefaults.cardColors(
-              containerColor = MaterialTheme.colorScheme.primaryContainer,
-          ),
-      shape = RoundedCornerShape(12.dp),
+  Surface(
+      onClick = {
+        performHaptic(HapticType.CLICK)
+        when (match) {
+          is LocalSubstanceMatch.Psychonaut -> navigateToPsychonautSubstance(match.name)
+          is LocalSubstanceMatch.Custom -> navigateToCustomSubstance(match.id)
+        }
+      },
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.primaryContainer,
+      modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 8.dp),
   ) {
     Row(
         modifier = Modifier.padding(16.dp),
@@ -301,17 +306,14 @@ private fun ExperienceReportsSection(
   val performHaptic = rememberHaptic()
   AnodyneCard("Experience Reports") {
     if (userNotes.isNotEmpty()) {
-      Card(
-          modifier =
-              Modifier.fillMaxWidth().clickable {
-                performHaptic(HapticType.CLICK)
-                navigateToUserNotes(sub.title)
-              },
-          colors =
-              CardDefaults.cardColors(
-                  containerColor = MaterialTheme.colorScheme.surfaceVariant,
-              ),
-          shape = RoundedCornerShape(8.dp),
+      Surface(
+          onClick = {
+            performHaptic(HapticType.CLICK)
+            navigateToUserNotes(sub.title)
+          },
+          shape = MaterialTheme.shapes.medium,
+          color = MaterialTheme.colorScheme.surfaceContainerHigh,
+          modifier = Modifier.fillMaxWidth(),
       ) {
         Row(
             modifier = Modifier.padding(12.dp),

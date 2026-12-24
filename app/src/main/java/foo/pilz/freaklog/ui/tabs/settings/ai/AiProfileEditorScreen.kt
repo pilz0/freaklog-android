@@ -22,16 +22,17 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
@@ -58,9 +59,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import foo.pilz.freaklog.data.ai.profiles.AiProviderPreset
 import foo.pilz.freaklog.data.ai.profiles.isInsecureRemoteUrl
 import foo.pilz.freaklog.data.ai.provider.AiApiStandard
+import foo.pilz.freaklog.ui.components.DeleteConfirmDialog
 import foo.pilz.freaklog.ui.theme.horizontalPadding
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AiProfileEditorScreen(
     navigateBack: () -> Unit,
@@ -73,15 +75,23 @@ fun AiProfileEditorScreen(
   Scaffold(
       topBar = {
         TopAppBar(
-            title = { Text(if (state.isNew) "Add provider" else "Edit provider") },
+            title = {
+              Text(
+                  if (state.isNew) "Add provider" else "Edit provider",
+                  style = MaterialTheme.typography.titleLargeEmphasized,
+              )
+            },
             navigationIcon = {
-              IconButton(onClick = navigateBack) {
+              IconButton(onClick = navigateBack, shapes = IconButtonDefaults.shapes()) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
               }
             },
             actions = {
               if (!state.isNew) {
-                IconButton(onClick = { confirmDelete = true }) {
+                IconButton(
+                    onClick = { confirmDelete = true },
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
                   Icon(Icons.Outlined.Delete, contentDescription = "Delete provider")
                 }
               }
@@ -98,21 +108,14 @@ fun AiProfileEditorScreen(
   }
 
   if (confirmDelete) {
-    AlertDialog(
-        onDismissRequest = { confirmDelete = false },
-        title = { Text("Delete ${draft.name}?") },
-        text = { Text("The profile and its saved API key are removed from this device.") },
-        confirmButton = {
-          TextButton(
-              onClick = {
-                confirmDelete = false
-                viewModel.delete(navigateBack)
-              }
-          ) {
-            Text("Delete")
-          }
+    DeleteConfirmDialog(
+        title = "Delete ${draft.name}?",
+        text = "The profile and its saved API key are removed from this device.",
+        onDelete = {
+          confirmDelete = false
+          viewModel.delete(navigateBack)
         },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        onDismiss = { confirmDelete = false },
     )
   }
 }

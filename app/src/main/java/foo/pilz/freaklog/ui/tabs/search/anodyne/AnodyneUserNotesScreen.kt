@@ -1,6 +1,5 @@
 package foo.pilz.freaklog.ui.tabs.search.anodyne
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,19 +10,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -40,7 +39,7 @@ import foo.pilz.freaklog.ui.theme.horizontalPadding
 import foo.pilz.freaklog.ui.utils.HapticType
 import foo.pilz.freaklog.ui.utils.rememberHaptic
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AnodyneUserNotesScreen(
     viewModel: AnodyneUserNotesViewModel = hiltViewModel(),
@@ -55,13 +54,19 @@ fun AnodyneUserNotesScreen(
   Scaffold(
       topBar = {
         TopAppBar(
-            title = { Text("Notes: ${viewModel.substanceName}") },
+            title = {
+              Text(
+                  "Notes: ${viewModel.substanceName}",
+                  style = MaterialTheme.typography.titleLargeEmphasized,
+              )
+            },
             navigationIcon = {
               IconButton(
                   onClick = {
                     performHaptic(HapticType.CLICK)
                     navigateBack()
-                  }
+                  },
+                  shapes = IconButtonDefaults.shapes(),
               ) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
               }
@@ -71,7 +76,8 @@ fun AnodyneUserNotesScreen(
                   onClick = {
                     performHaptic(HapticType.CLICK)
                     viewModel.loadNotes()
-                  }
+                  },
+                  shapes = IconButtonDefaults.shapes(),
               ) {
                 Icon(Icons.Outlined.Refresh, contentDescription = "Refresh")
               }
@@ -167,13 +173,11 @@ private fun UserNoteCard(
     note: AnodyneUserNote,
     onClick: () -> Unit,
 ) {
-  Card(
-      modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-      shape = RoundedCornerShape(12.dp),
-      colors =
-          CardDefaults.cardColors(
-              containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-          ),
+  Surface(
+      onClick = onClick,
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+      modifier = Modifier.fillMaxWidth(),
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
       Text(

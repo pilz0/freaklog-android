@@ -12,18 +12,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -53,7 +53,7 @@ import foo.pilz.freaklog.ui.theme.horizontalPadding
 import foo.pilz.freaklog.ui.utils.HapticType
 import foo.pilz.freaklog.ui.utils.rememberHaptic
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AnodyneUserNoteScreen(
     user: String,
@@ -74,13 +74,14 @@ fun AnodyneUserNoteScreen(
   Scaffold(
       topBar = {
         TopAppBar(
-            title = { Text("$user's Note") },
+            title = { Text("$user's Note", style = MaterialTheme.typography.titleLargeEmphasized) },
             navigationIcon = {
               IconButton(
                   onClick = {
                     performHaptic(HapticType.CLICK)
                     navigateBack()
-                  }
+                  },
+                  shapes = IconButtonDefaults.shapes(),
               ) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
               }
@@ -173,13 +174,10 @@ private fun NoteDetailContent(
 
 @Composable
 private fun NoteHeaderCard(note: AnodyneUserNote) {
-  Card(
+  Surface(
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
       modifier = Modifier.fillMaxWidth(),
-      shape = RoundedCornerShape(12.dp),
-      colors =
-          CardDefaults.cardColors(
-              containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-          ),
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
       Text(
@@ -206,13 +204,10 @@ private fun NoteHeaderCard(note: AnodyneUserNote) {
 
 @Composable
 private fun NoteRoutesCard(note: AnodyneUserNote) {
-  Card(
+  Surface(
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
       modifier = Modifier.fillMaxWidth(),
-      shape = RoundedCornerShape(12.dp),
-      colors =
-          CardDefaults.cardColors(
-              containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-          ),
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
       Text(
@@ -258,13 +253,10 @@ private fun KeyValueRow(label: String, value: String) {
 
 @Composable
 private fun NoteEffectsCard(effects: List<String>) {
-  Card(
+  Surface(
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
       modifier = Modifier.fillMaxWidth(),
-      shape = RoundedCornerShape(12.dp),
-      colors =
-          CardDefaults.cardColors(
-              containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-          ),
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
       Text(
@@ -284,13 +276,10 @@ private fun NoteEffectsCard(effects: List<String>) {
 
 @Composable
 private fun NoteListCard(title: String, items: List<String>) {
-  Card(
+  Surface(
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
       modifier = Modifier.fillMaxWidth(),
-      shape = RoundedCornerShape(12.dp),
-      colors =
-          CardDefaults.cardColors(
-              containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-          ),
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
       Text(

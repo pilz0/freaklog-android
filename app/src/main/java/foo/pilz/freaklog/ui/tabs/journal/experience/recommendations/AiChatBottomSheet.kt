@@ -52,10 +52,12 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -252,6 +254,7 @@ private fun AiChatDialogs(
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Header(
     uiState: AiChatUiState,
@@ -269,7 +272,7 @@ private fun Header(
     Column(modifier = Modifier.weight(1f)) {
       Text(
           text = "AI assistant",
-          style = MaterialTheme.typography.titleLarge,
+          style = MaterialTheme.typography.titleLargeEmphasized,
       )
       ProfileSwitcher(
           profiles = uiState.profiles,
@@ -293,7 +296,11 @@ private fun Header(
       }
     }
     if (uiState.setupMessage == null && !uiState.isAssistantDisabled) {
-      IconButton(onClick = onShowHistory, enabled = !uiState.isAssistantBusy) {
+      IconButton(
+          onClick = onShowHistory,
+          enabled = !uiState.isAssistantBusy,
+          shapes = IconButtonDefaults.shapes(),
+      ) {
         Icon(Icons.Filled.History, contentDescription = "Chat history")
       }
     }

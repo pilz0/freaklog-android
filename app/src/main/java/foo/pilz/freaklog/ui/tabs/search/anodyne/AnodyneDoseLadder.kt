@@ -12,9 +12,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -27,18 +27,16 @@ import foo.pilz.freaklog.data.anodyne.model.AnodyneDosing
 import foo.pilz.freaklog.data.anodyne.model.AnodyneTier
 import foo.pilz.freaklog.data.substances.classes.roa.DoseClass
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AnodyneDoseLadder(
     dosing: AnodyneDosing,
     modifier: Modifier = Modifier,
 ) {
-  Card(
+  Surface(
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainerHigh,
       modifier = modifier.fillMaxWidth(),
-      colors =
-          CardDefaults.cardColors(
-              containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-          ),
-      shape = RoundedCornerShape(12.dp),
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
       Row(
@@ -48,8 +46,7 @@ fun AnodyneDoseLadder(
       ) {
         Text(
             text = dosing.method,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleMediumEmphasized,
         )
         if (dosing.totalEntries > 0) {
           Text(

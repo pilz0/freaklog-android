@@ -21,14 +21,16 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,7 +49,7 @@ import foo.pilz.freaklog.data.anodyne.AnodyneRepository
 import foo.pilz.freaklog.ui.theme.horizontalPadding
 import foo.pilz.freaklog.ui.theme.verticalPaddingCards
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AnodyneSettingsScreen(
     navigateBack: () -> Unit,
@@ -65,9 +67,9 @@ fun AnodyneSettingsScreen(
   Scaffold(
       topBar = {
         TopAppBar(
-            title = { Text("AnodyneWiki") },
+            title = { Text("AnodyneWiki", style = MaterialTheme.typography.titleLargeEmphasized) },
             navigationIcon = {
-              IconButton(onClick = navigateBack) {
+              IconButton(onClick = navigateBack, shapes = IconButtonDefaults.shapes()) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
               }
             },
@@ -179,7 +181,9 @@ private fun AutoLoadCard(
     isAutoLoad: Boolean,
     onAutoLoadChanged: (Boolean) -> Unit,
 ) {
-  ElevatedCard(
+  Surface(
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
       modifier = Modifier.fillMaxWidth().padding(vertical = verticalPaddingCards),
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
@@ -221,7 +225,9 @@ private fun InstanceUrlCard(
       else AnodyneRepository.normalizeUrl(draftUrl.trim())
   val hasUnsavedChanges = effectiveDraft != null && effectiveDraft != configuredUrl
 
-  ElevatedCard(
+  Surface(
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
       modifier = Modifier.fillMaxWidth().padding(vertical = verticalPaddingCards),
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
@@ -287,7 +293,9 @@ private fun UserPageCard(
 ) {
   val hasUnsavedChanges = draftUsername.trim() != configuredUsername
   val previewUser = AnodyneRepository.normalizeUsername(draftUsername)
-  ElevatedCard(
+  Surface(
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
       modifier = Modifier.fillMaxWidth().padding(vertical = verticalPaddingCards),
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
@@ -340,7 +348,9 @@ private fun DownloadedDataCard(
     cacheSize: Long,
     onClearCache: () -> Unit,
 ) {
-  ElevatedCard(
+  Surface(
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
       modifier = Modifier.fillMaxWidth().padding(vertical = verticalPaddingCards),
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
@@ -376,7 +386,9 @@ private fun NavigationActionsCard(
     navigateToBrowse: () -> Unit,
     onOpenWebsite: () -> Unit,
 ) {
-  ElevatedCard(
+  Surface(
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
       modifier = Modifier.fillMaxWidth().padding(vertical = verticalPaddingCards),
   ) {
     Column(modifier = Modifier.padding(16.dp)) {

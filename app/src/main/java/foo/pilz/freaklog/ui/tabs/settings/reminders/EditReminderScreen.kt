@@ -26,23 +26,24 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -68,7 +69,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Calendar
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EditReminderScreen(
     navigateBack: () -> Unit,
@@ -79,9 +80,14 @@ fun EditReminderScreen(
   Scaffold(
       topBar = {
         TopAppBar(
-            title = { Text(if (viewModel.isNew) "Add reminder" else "Edit reminder") },
+            title = {
+              Text(
+                  if (viewModel.isNew) "Add reminder" else "Edit reminder",
+                  style = MaterialTheme.typography.titleLargeEmphasized,
+              )
+            },
             navigationIcon = {
-              IconButton(onClick = navigateBack) {
+              IconButton(onClick = navigateBack, shapes = IconButtonDefaults.shapes()) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
               }
             },
@@ -209,7 +215,7 @@ fun EditReminderScreen(
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ScheduleTypePicker(current: String, onChange: (String) -> Unit) {
   val options =
@@ -217,12 +223,18 @@ private fun ScheduleTypePicker(current: String, onChange: (String) -> Unit) {
           ReminderSchedule.SCHEDULE_TYPE_DAILY_AT_TIMES to "Times of day",
           ReminderSchedule.SCHEDULE_TYPE_INTERVAL to "Every X",
       )
-  SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+  Row(
+      horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+      modifier = Modifier.fillMaxWidth(),
+  ) {
     options.forEachIndexed { index, (value, label) ->
-      SegmentedButton(
-          selected = current == value,
-          onClick = { onChange(value) },
-          shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+      ToggleButton(
+          checked = current == value,
+          onCheckedChange = { onChange(value) },
+          shapes =
+              if (index == 0) ButtonGroupDefaults.connectedLeadingButtonShapes()
+              else ButtonGroupDefaults.connectedTrailingButtonShapes(),
+          modifier = Modifier.weight(1f),
       ) {
         Text(label)
       }

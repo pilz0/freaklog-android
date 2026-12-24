@@ -34,8 +34,10 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -81,7 +83,11 @@ fun FreakQueryShellScreen(
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalLayoutApi::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+)
 @Suppress("LongMethod", "LongParameterList")
 @Composable
 fun FreakQueryShellScreenContent(
@@ -106,20 +112,25 @@ fun FreakQueryShellScreenContent(
   Scaffold(
       topBar = {
         TopAppBar(
-            title = { Text("FreakQuery shell") },
+            title = {
+              Text("FreakQuery shell", style = MaterialTheme.typography.titleLargeEmphasized)
+            },
             navigationIcon = {
-              IconButton(onClick = navigateBack) {
+              IconButton(onClick = navigateBack, shapes = IconButtonDefaults.shapes()) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
               }
             },
             actions = {
-              IconButton(onClick = { uriHandler.openUri(FREAKQUERY_GUIDE_URL) }) {
+              IconButton(
+                  onClick = { uriHandler.openUri(FREAKQUERY_GUIDE_URL) },
+                  shapes = IconButtonDefaults.shapes(),
+              ) {
                 Icon(
                     Icons.AutoMirrored.Outlined.HelpOutline,
                     contentDescription = "FreakQuery Guide",
                 )
               }
-              IconButton(onClick = onClear) {
+              IconButton(onClick = onClear, shapes = IconButtonDefaults.shapes()) {
                 Icon(Icons.Outlined.ClearAll, contentDescription = "Clear")
               }
             },
@@ -189,12 +200,14 @@ fun FreakQueryShellScreenContent(
         IconButton(
             onClick = onHistoryUp,
             enabled = state.canNavigateHistoryUp && !state.isRunning,
+            shapes = IconButtonDefaults.shapes(),
         ) {
           Icon(Icons.Outlined.ArrowUpward, contentDescription = "Previous query")
         }
         IconButton(
             onClick = onHistoryDown,
             enabled = state.canNavigateHistoryDown && !state.isRunning,
+            shapes = IconButtonDefaults.shapes(),
         ) {
           Icon(Icons.Outlined.ArrowDownward, contentDescription = "Next query")
         }
@@ -222,6 +235,7 @@ fun FreakQueryShellScreenContent(
         IconButton(
             onClick = onRun,
             enabled = state.input.isNotBlank() && !state.isRunning,
+            shapes = IconButtonDefaults.shapes(),
         ) {
           Icon(Icons.Outlined.PlayArrow, contentDescription = "Run")
         }

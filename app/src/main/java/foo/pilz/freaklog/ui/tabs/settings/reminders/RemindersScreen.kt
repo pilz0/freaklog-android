@@ -29,17 +29,18 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,7 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -63,12 +63,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import foo.pilz.freaklog.data.room.reminders.entities.Reminder
 import foo.pilz.freaklog.data.substances.AdministrationRoute
 import foo.pilz.freaklog.scheduled.ReminderSchedule
+import foo.pilz.freaklog.ui.components.DeleteConfirmDialog
 import foo.pilz.freaklog.ui.components.EmptyScreenDisclaimer
 import foo.pilz.freaklog.ui.components.NavigateBackButton
 import foo.pilz.freaklog.ui.components.SectionHeader
 import foo.pilz.freaklog.ui.tabs.search.substance.roa.toPreservedString
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun RemindersScreen(
     navigateToEdit: (Int) -> Unit,
@@ -96,7 +97,7 @@ fun RemindersScreen(
   Scaffold(
       topBar = {
         TopAppBar(
-            title = { Text("Reminders") },
+            title = { Text("Reminders", style = MaterialTheme.typography.titleLargeEmphasized) },
             navigationIcon = { NavigateBackButton() },
         )
       },
@@ -202,6 +203,7 @@ private fun ReminderList(
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ReminderRow(
     reminder: Reminder,
@@ -210,9 +212,11 @@ private fun ReminderRow(
     onDelete: (Reminder) -> Unit,
     onDuplicate: (Reminder) -> Unit,
 ) {
-  ElevatedCard(
-      modifier = Modifier.fillMaxWidth(),
+  Surface(
       onClick = { onEdit(reminder) },
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+      modifier = Modifier.fillMaxWidth(),
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
@@ -228,8 +232,7 @@ private fun ReminderRow(
         Column(modifier = Modifier.weight(1f)) {
           Text(
               reminder.title.ifBlank { reminder.substanceName ?: "Reminder" },
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.SemiBold,
+              style = MaterialTheme.typography.titleMediumEmphasized,
           )
           Spacer(Modifier.height(2.dp))
           Text(
@@ -275,6 +278,7 @@ private fun ReminderRow(
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ReminderRowMenu(
     reminder: Reminder,
@@ -285,7 +289,7 @@ private fun ReminderRowMenu(
   var expanded by remember { mutableStateOf(false) }
   var showDeleteDialog by remember { mutableStateOf(false) }
   Box {
-    IconButton(onClick = { expanded = true }) {
+    IconButton(onClick = { expanded = true }, shapes = IconButtonDefaults.shapes()) {
       Icon(Icons.Default.MoreVert, contentDescription = "More")
     }
     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -318,21 +322,14 @@ private fun ReminderRowMenu(
   }
   // Same confirmation as deleting a webhook.
   if (showDeleteDialog) {
-    AlertDialog(
-        onDismissRequest = { showDeleteDialog = false },
-        title = { Text("Delete reminder?") },
-        text = { Text("This will permanently delete this reminder.") },
-        confirmButton = {
-          TextButton(
-              onClick = {
-                showDeleteDialog = false
-                onDelete(reminder)
-              }
-          ) {
-            Text("Delete")
-          }
+    DeleteConfirmDialog(
+        title = "Delete reminder?",
+        text = "This will permanently delete this reminder.",
+        onDelete = {
+          showDeleteDialog = false
+          onDelete(reminder)
         },
-        dismissButton = { TextButton(onClick = { showDeleteDialog = false }) { Text("Cancel") } },
+        onDismiss = { showDeleteDialog = false },
     )
   }
 }

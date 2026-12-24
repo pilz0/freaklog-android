@@ -1,6 +1,5 @@
 package foo.pilz.freaklog.ui.tabs.search.anodyne
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -15,12 +14,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material3.Button
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -33,7 +34,7 @@ import foo.pilz.freaklog.ui.theme.horizontalPadding
 import foo.pilz.freaklog.ui.utils.HapticType
 import foo.pilz.freaklog.ui.utils.rememberHaptic
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AnodyneLinksScreen(
     title: String,
@@ -47,13 +48,14 @@ fun AnodyneLinksScreen(
   Scaffold(
       topBar = {
         TopAppBar(
-            title = { Text(title) },
+            title = { Text(title, style = MaterialTheme.typography.titleLargeEmphasized) },
             navigationIcon = {
               IconButton(
                   onClick = {
                     performHaptic(HapticType.CLICK)
                     navigateBack()
-                  }
+                  },
+                  shapes = IconButtonDefaults.shapes(),
               ) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
               }
@@ -84,12 +86,14 @@ fun AnodyneLinksScreen(
           verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         items(links) { link ->
-          ElevatedCard(
-              modifier =
-                  Modifier.fillMaxWidth().clickable {
-                    performHaptic(HapticType.SELECTION)
-                    uriHandler.openHttpUriSafely(link.url)
-                  }
+          Surface(
+              onClick = {
+                performHaptic(HapticType.SELECTION)
+                uriHandler.openHttpUriSafely(link.url)
+              },
+              shape = MaterialTheme.shapes.large,
+              color = MaterialTheme.colorScheme.surfaceContainer,
+              modifier = Modifier.fillMaxWidth(),
           ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),

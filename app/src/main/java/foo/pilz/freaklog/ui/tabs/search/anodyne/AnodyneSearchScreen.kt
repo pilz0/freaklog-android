@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Clear
@@ -21,21 +22,26 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.SuggestionChipDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -44,7 +50,7 @@ import foo.pilz.freaklog.ui.theme.horizontalPadding
 import foo.pilz.freaklog.ui.utils.HapticType
 import foo.pilz.freaklog.ui.utils.rememberHaptic
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AnodyneSearchScreen(
     viewModel: AnodyneSearchViewModel = hiltViewModel(),
@@ -58,13 +64,16 @@ fun AnodyneSearchScreen(
   Scaffold(
       topBar = {
         TopAppBar(
-            title = { Text("AnodyneWiki Search") },
+            title = {
+              Text("AnodyneWiki Search", style = MaterialTheme.typography.titleLargeEmphasized)
+            },
             navigationIcon = {
               IconButton(
                   onClick = {
                     performHaptic(HapticType.CLICK)
                     navigateBack()
-                  }
+                  },
+                  shapes = IconButtonDefaults.shapes(),
               ) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
               }
@@ -74,7 +83,8 @@ fun AnodyneSearchScreen(
                   onClick = {
                     performHaptic(HapticType.CLICK)
                     viewModel.refresh()
-                  }
+                  },
+                  shapes = IconButtonDefaults.shapes(),
               ) {
                 Icon(Icons.Outlined.Refresh, contentDescription = "Refresh")
               }
@@ -85,24 +95,7 @@ fun AnodyneSearchScreen(
     Column(
         modifier = Modifier.padding(padding).fillMaxSize(),
     ) {
-      OutlinedTextField(
-          value = query,
-          onValueChange = viewModel::onQueryChange,
-          modifier =
-              Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 8.dp),
-          placeholder = { Text("Search substances, aliases, classes...") },
-          leadingIcon = {
-            Icon(Icons.Outlined.Search, contentDescription = null)
-          },
-          trailingIcon = {
-            if (query.isNotEmpty()) {
-              IconButton(onClick = { viewModel.onQueryChange("") }) {
-                Icon(Icons.Outlined.Clear, contentDescription = "Clear")
-              }
-            }
-          },
-          singleLine = true,
-      )
+      AnodyneSearchField(query = query, onQueryChange = viewModel::onQueryChange)
 
       AnodyneSearchContent(
           state = state,
@@ -114,6 +107,42 @@ fun AnodyneSearchScreen(
           },
       )
     }
+  }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AnodyneSearchField(query: String, onQueryChange: (String) -> Unit) {
+  Surface(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 8.dp),
+      shape = CircleShape,
+      color = MaterialTheme.colorScheme.surfaceContainerHigh,
+  ) {
+    TextField(
+        value = query,
+        onValueChange = onQueryChange,
+        modifier = Modifier.fillMaxWidth(),
+        placeholder = { Text("Search substances, aliases, classes...") },
+        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+        trailingIcon = {
+          if (query.isNotEmpty()) {
+            IconButton(
+                onClick = { onQueryChange("") },
+                shapes = IconButtonDefaults.shapes(),
+            ) {
+              Icon(Icons.Outlined.Clear, contentDescription = "Clear")
+            }
+          }
+        },
+        singleLine = true,
+        colors =
+            TextFieldDefaults.colors(
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+            ),
+    )
   }
 }
 

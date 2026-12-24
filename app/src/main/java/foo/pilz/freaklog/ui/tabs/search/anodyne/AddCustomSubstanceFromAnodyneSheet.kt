@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -28,7 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import foo.pilz.freaklog.data.anodyne.model.AnodyneSubstance
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AddCustomSubstanceFromAnodyneSheet(
     substance: AnodyneSubstance,
@@ -55,7 +56,7 @@ fun AddCustomSubstanceFromAnodyneSheet(
     ) {
       Text(
           text = "Add as custom substance",
-          style = MaterialTheme.typography.titleLarge,
+          style = MaterialTheme.typography.titleLargeEmphasized,
       )
       Spacer(Modifier.height(8.dp))
       Text(

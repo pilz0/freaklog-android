@@ -27,19 +27,19 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Webhook
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -53,9 +53,10 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import foo.pilz.freaklog.data.room.webhooks.entities.Webhook
+import foo.pilz.freaklog.ui.components.DeleteConfirmDialog
 import foo.pilz.freaklog.ui.components.EmptyScreenDisclaimer
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun WebhooksListScreen(
     navigateBack: () -> Unit,
@@ -66,9 +67,9 @@ fun WebhooksListScreen(
   Scaffold(
       topBar = {
         TopAppBar(
-            title = { Text("Webhooks") },
+            title = { Text("Webhooks", style = MaterialTheme.typography.titleLargeEmphasized) },
             navigationIcon = {
-              IconButton(onClick = navigateBack) {
+              IconButton(onClick = navigateBack, shapes = IconButtonDefaults.shapes()) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
               }
             },
@@ -110,6 +111,7 @@ fun WebhooksListScreen(
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun WebhookRow(
     webhook: Webhook,
@@ -119,7 +121,11 @@ private fun WebhookRow(
 ) {
   var showMenu by remember { mutableStateOf(false) }
   var showDeleteDialog by remember { mutableStateOf(false) }
-  ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+  Surface(
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+      modifier = Modifier.fillMaxWidth(),
+  ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -127,7 +133,7 @@ private fun WebhookRow(
       Column(modifier = Modifier.weight(1f)) {
         Text(
             text = webhook.name.ifBlank { "Webhook" },
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMediumEmphasized,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -150,7 +156,7 @@ private fun WebhookRow(
           onCheckedChange = { onToggle() },
       )
       Box {
-        IconButton(onClick = { showMenu = true }) {
+        IconButton(onClick = { showMenu = true }, shapes = IconButtonDefaults.shapes()) {
           Icon(Icons.Default.MoreVert, contentDescription = "Actions")
         }
         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
@@ -175,25 +181,14 @@ private fun WebhookRow(
     }
   }
   if (showDeleteDialog) {
-    DeleteWebhookDialog(
-        onDismiss = { showDeleteDialog = false },
-        onConfirm = {
+    DeleteConfirmDialog(
+        title = "Delete webhook?",
+        text = "This removes the webhook configuration. Past Discord messages won't be deleted.",
+        onDelete = {
           showDeleteDialog = false
           onDelete()
         },
+        onDismiss = { showDeleteDialog = false },
     )
   }
-}
-
-@Composable
-private fun DeleteWebhookDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
-  AlertDialog(
-      onDismissRequest = onDismiss,
-      title = { Text("Delete webhook?") },
-      text = {
-        Text("This removes the webhook configuration. Past Discord messages won't be deleted.")
-      },
-      confirmButton = { TextButton(onClick = onConfirm) { Text("Delete") } },
-      dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-  )
 }

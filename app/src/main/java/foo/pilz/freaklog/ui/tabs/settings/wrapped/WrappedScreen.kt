@@ -26,8 +26,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,7 +70,7 @@ internal fun WrappedScreen(onDisabled: () -> Unit, viewModel: WrappedViewModel =
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun WrappedArchive(years: List<WrappedYear>?) {
   var selectedYear by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -76,7 +78,14 @@ private fun WrappedArchive(years: List<WrappedYear>?) {
   Scaffold(
       topBar = {
         TopAppBar(
-            title = { Text("Freaklog Wrapped", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            title = {
+              Text(
+                  "Freaklog Wrapped",
+                  style = MaterialTheme.typography.titleLargeEmphasized,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+              )
+            },
             navigationIcon = { NavigateBackButton() },
             actions = {
               if (recap != null && !years.isNullOrEmpty()) {

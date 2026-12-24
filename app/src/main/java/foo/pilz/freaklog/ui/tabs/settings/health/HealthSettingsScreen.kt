@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -224,7 +225,7 @@ private fun rememberHealthSettingsActions(
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HealthSettingsContent(
     state: HealthSettingsUiState,
@@ -235,7 +236,9 @@ fun HealthSettingsContent(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("Health & vitals") },
+            title = {
+              Text("Health & vitals", style = MaterialTheme.typography.titleLargeEmphasized)
+            },
         )
       },
       snackbarHost = { SnackbarHost(snackbarHostState) },
