@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
 import assertk.assertions.isTrue
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.data.room.webhooks.WebhookRepository
@@ -22,6 +23,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -61,18 +63,7 @@ class FinishIngestionViewModelTest {
     every { userPreferences.clonedIngestionTimeFlow } returns flowOf(null)
     every { webhookRepository.getEnabledFlow() } returns flowOf(emptyList())
     every { substanceRepository.getSubstance(any()) } returns null
-    viewModel =
-        FinishIngestionScreenViewModel(
-            experienceRepo = experienceRepo,
-            userPreferences = userPreferences,
-            webhookRepository = webhookRepository,
-            ingestionWebhookSender = mockk(),
-            healthConnectIngestionSync = mockk(relaxed = true),
-            substanceRepository = substanceRepository,
-            externalScope = externalScope,
-            appContext = mockk(),
-            state = SavedStateHandle(mapOf("substanceName" to "Caffeine")),
-        )
+    viewModel = createViewModel()
     dispatcher.scheduler.runCurrent()
   }
 
@@ -82,6 +73,30 @@ class FinishIngestionViewModelTest {
     externalScope.cancel()
     Dispatchers.resetMain()
     TimeZone.setDefault(originalTimeZone)
+  }
+
+  private fun createViewModel() =
+      FinishIngestionScreenViewModel(
+          experienceRepo = experienceRepo,
+          userPreferences = userPreferences,
+          webhookRepository = webhookRepository,
+          ingestionWebhookSender = mockk(),
+          healthConnectIngestionSync = mockk(relaxed = true),
+          substanceRepository = substanceRepository,
+          externalScope = externalScope,
+          appContext = mockk(),
+          state = SavedStateHandle(mapOf("substanceName" to "Caffeine")),
+      )
+
+  @Test
+  fun `loading that finishes during construction does not crash`() {
+    Dispatchers.setMain(UnconfinedTestDispatcher(dispatcher.scheduler))
+
+    val eager = createViewModel()
+
+    assertThat(eager.isShowingColorPicker).isTrue()
+    assertThat(eager.isLoadingColor).isFalse()
+    eager.viewModelScope.cancel()
   }
 
   @Test

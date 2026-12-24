@@ -175,6 +175,11 @@ constructor(
               started = SharingStarted.WhileSubscribed(5000),
           )
 
+  // Declared before init: its coroutines can finish while the constructor is still running.
+  var isLoadingColor by mutableStateOf(true)
+  var isShowingColorPicker by mutableStateOf(false)
+  var selectedColor: AdaptiveColor by mutableStateOf(AdaptiveColor.BLUE)
+
   init {
     viewModelScope.launch {
       val companion = experienceRepo.getSubstanceCompanionFlow(substanceName).first()
@@ -258,9 +263,6 @@ constructor(
           ?.map { it.name }
           .orEmpty()
 
-  var isLoadingColor by mutableStateOf(true)
-  var isShowingColorPicker by mutableStateOf(false)
-  var selectedColor: AdaptiveColor by mutableStateOf(AdaptiveColor.BLUE)
   var note by mutableStateOf("")
   var administrationSite by mutableStateOf("")
   var saltForm by mutableStateOf("")
