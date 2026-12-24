@@ -37,8 +37,8 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -46,9 +46,11 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -109,7 +111,7 @@ fun SprayCalculatorScreen(
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SprayCalculatorScreenContent(
     sprays: List<Spray>,
@@ -137,9 +139,14 @@ fun SprayCalculatorScreenContent(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("Spray calculator") },
+            title = {
+              Text("Spray calculator", style = MaterialTheme.typography.titleLargeEmphasized)
+            },
             actions = {
-              IconButton(onClick = { showInfoDialog = true }) {
+              IconButton(
+                  onClick = { showInfoDialog = true },
+                  shapes = IconButtonDefaults.shapes(),
+              ) {
                 Icon(Icons.Default.Info, contentDescription = "Info")
               }
             },
@@ -255,17 +262,21 @@ fun SprayCalculatorScreenContent(
           }
 
           if (doseAdjustedToPurity != null) {
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+            ) {
               Column(modifier = Modifier.padding(16.dp)) {
                 Text(
                     text = "Substance to weigh (adjusted for purity):",
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
                 Text(
                     text = "${doseAdjustedToPurity.toReadableString()} ${weightUnit.displayName}",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
               }
             }
@@ -274,14 +285,18 @@ fun SprayCalculatorScreenContent(
           // Results Summary
           if (concentrationPerMl != null || numberOfSprays != null) {
             HorizontalDivider()
-            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
               Column(
                   modifier = Modifier.padding(16.dp),
                   verticalArrangement = Arrangement.spacedBy(8.dp),
               ) {
                 Text(
                     text = "Results",
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleSmallEmphasized,
                     color = MaterialTheme.colorScheme.primary,
                 )
                 if (concentrationPerMl != null) {

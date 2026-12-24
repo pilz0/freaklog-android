@@ -23,31 +23,39 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import foo.pilz.freaklog.data.substances.classes.roa.DoseClass
 import foo.pilz.freaklog.ui.components.NavigateBackButton
 import foo.pilz.freaklog.ui.tabs.search.substance.SectionWithTitle
 import foo.pilz.freaklog.ui.tabs.search.substance.VerticalSpace
+import foo.pilz.freaklog.ui.theme.LocalSpacing
 import foo.pilz.freaklog.ui.theme.horizontalPadding
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Preview
 @Composable
 fun DoseExplanationScreen() {
+  val spacing = LocalSpacing.current
   Scaffold(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("Dosage classification") },
+            title = {
+              Text(
+                  "Dosage classification",
+                  style = MaterialTheme.typography.titleLargeEmphasized,
+              )
+            },
         )
       }
   ) { padding ->
@@ -55,7 +63,11 @@ fun DoseExplanationScreen() {
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding)
     ) {
       VerticalSpace()
-      ElevatedCard(modifier = Modifier.padding(vertical = 5.dp, horizontal = horizontalPadding)) {
+      Surface(
+          modifier = Modifier.padding(vertical = spacing.xs, horizontal = spacing.screenHorizontal),
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
+      ) {
         Text(
             text =
                 "The range and intensity of the effects of a substance depends upon a number of" +
@@ -63,7 +75,8 @@ fun DoseExplanationScreen() {
                     "personal and environmental factors.\n" +
                     "Effective doses can be divided into five categories: threshold, light, common, strong, and heavy.",
             textAlign = TextAlign.Left,
-            modifier = Modifier.padding(vertical = 10.dp, horizontal = horizontalPadding),
+            modifier =
+                Modifier.padding(vertical = spacing.md, horizontal = spacing.screenHorizontal),
         )
       }
       DoseClass.entries.forEach {
@@ -71,7 +84,8 @@ fun DoseExplanationScreen() {
           Text(
               text = it.description,
               textAlign = TextAlign.Left,
-              modifier = Modifier.padding(bottom = 10.dp).padding(horizontal = horizontalPadding),
+              modifier =
+                  Modifier.padding(bottom = spacing.md).padding(horizontal = horizontalPadding),
           )
         }
       }

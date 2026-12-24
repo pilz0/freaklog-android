@@ -62,12 +62,10 @@ import androidx.compose.material.icons.outlined.Workspaces
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
@@ -76,6 +74,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -92,7 +91,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.tooling.preview.Preview
@@ -102,12 +100,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import foo.pilz.freaklog.ui.VERSION_NAME
 import foo.pilz.freaklog.ui.components.EmptyScreenDisclaimer
 import foo.pilz.freaklog.ui.components.NavigateBackButton
+import foo.pilz.freaklog.ui.components.SegmentedListGroup
+import foo.pilz.freaklog.ui.components.SegmentedNavigationItem
 import foo.pilz.freaklog.ui.tabs.journal.experience.components.CardWithTitle
 import foo.pilz.freaklog.ui.tabs.settings.appicon.AppIcon
 import foo.pilz.freaklog.ui.tabs.settings.appicon.AppIconDialog
 import foo.pilz.freaklog.ui.tabs.settings.funny.FunnyConfig
 import foo.pilz.freaklog.ui.tabs.settings.lock.BiometricAvailability
 import foo.pilz.freaklog.ui.tabs.settings.lock.LockTimeOption
+import foo.pilz.freaklog.ui.theme.LocalSpacing
 import foo.pilz.freaklog.ui.theme.SearchBar
 import foo.pilz.freaklog.ui.theme.horizontalPadding
 import foo.pilz.freaklog.ui.utils.HapticType
@@ -180,7 +181,7 @@ fun SettingsScreen(
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsMenu(
     openCategory: (SettingsCategory) -> Unit,
@@ -190,11 +191,18 @@ fun SettingsMenu(
     isUltraFunModeEnabled: Boolean,
 ) {
   val performHaptic = rememberHaptic()
+  val spacing = LocalSpacing.current
   var query by rememberSaveable { mutableStateOf("") }
   // Back clears a search before it leaves the tab.
   BackHandler(enabled = query.isNotEmpty()) { query = "" }
 
-  Scaffold(topBar = { TopAppBar(title = { Text("Settings") }) }) { padding ->
+  Scaffold(
+      topBar = {
+        TopAppBar(
+            title = { Text("Settings", style = MaterialTheme.typography.titleLargeEmphasized) }
+        )
+      }
+  ) { padding ->
     Column(
         modifier = Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())
     ) {
@@ -203,53 +211,84 @@ fun SettingsMenu(
           onChangeSearchText = { query = it },
           placeholder = "Search settings",
       )
-      Column(modifier = Modifier.padding(horizontal = horizontalPadding)) {
-        if (query.isBlank()) {
-          SettingsCategory.entries
-              .groupBy { it.group }
-              .values
-              .forEach { categories ->
-                SettingsCard {
-                  categories.forEachIndexed { index, category ->
-                    if (index > 0) HorizontalDivider()
-                    SettingsMenuRow(
-                        icon = category.icon,
-                        title = category.title,
-                        summary =
-                            category.summary(
-                                aiAssistantEnabled,
-                                isLockEnabled,
-                                isUltraFunModeEnabled,
-                            ),
-                    ) {
-                      performHaptic(HapticType.CLICK)
-                      category.directLink?.let(open) ?: openCategory(category)
-                    }
-                  }
-                }
-              }
-        } else {
-          val results = searchSettings(query)
-          if (results.isEmpty()) {
-            EmptyScreenDisclaimer(
-                title = "No settings found",
-                description = "Try another word, like \"backup\", \"lock\" or \"discord\".",
-                icon = Icons.Outlined.SearchOff,
-            )
-          } else {
-            SettingsCard {
-              results.forEachIndexed { index, entry ->
-                if (index > 0) HorizontalDivider()
-                SettingsMenuRow(
-                    icon = entry.category.icon,
-                    title = entry.label,
-                    summary = entry.category.title,
-                ) {
-                  performHaptic(HapticType.CLICK)
-                  entry.link?.let(open) ?: openCategory(entry.category)
-                }
+      Column(
+          modifier = Modifier.padding(horizontal = spacing.screenHorizontal),
+          verticalArrangement = Arrangement.spacedBy(spacing.md),
+      ) {
+        SettingsMenuListContent(
+            query = query,
+            aiAssistantEnabled = aiAssistantEnabled,
+            isLockEnabled = isLockEnabled,
+            isUltraFunModeEnabled = isUltraFunModeEnabled,
+            openCategory = { category ->
+              performHaptic(HapticType.CLICK)
+              category.directLink?.let(open) ?: openCategory(category)
+            },
+            openEntry = { entry ->
+              performHaptic(HapticType.CLICK)
+              entry.link?.let(open) ?: openCategory(entry.category)
+            },
+        )
+        Spacer(modifier = Modifier.padding(bottom = spacing.md))
+      }
+    }
+  }
+}
+
+@Composable
+private fun SettingsMenuListContent(
+    query: String,
+    aiAssistantEnabled: Boolean,
+    isLockEnabled: Boolean,
+    isUltraFunModeEnabled: Boolean,
+    openCategory: (SettingsCategory) -> Unit,
+    openEntry: (SettingsSearchEntry) -> Unit,
+) {
+  if (query.isBlank()) {
+    SettingsCategory.entries
+        .groupBy { it.group }
+        .values
+        .forEach { categories ->
+          SegmentedListGroup {
+            categories.forEach { category ->
+              item { shapes ->
+                SegmentedNavigationItem(
+                    shapes = shapes,
+                    icon = category.icon,
+                    text = category.title,
+                    subtitle =
+                        category.summary(
+                            aiAssistantEnabled,
+                            isLockEnabled,
+                            isUltraFunModeEnabled,
+                        ),
+                    tint = MaterialTheme.colorScheme.primary,
+                    onClick = { openCategory(category) },
+                )
               }
             }
+          }
+        }
+  } else {
+    val results = searchSettings(query)
+    if (results.isEmpty()) {
+      EmptyScreenDisclaimer(
+          title = "No settings found",
+          description = "Try another word, like \"backup\", \"lock\" or \"discord\".",
+          icon = Icons.Outlined.SearchOff,
+      )
+    } else {
+      SegmentedListGroup {
+        results.forEach { entry ->
+          item { shapes ->
+            SegmentedNavigationItem(
+                shapes = shapes,
+                icon = entry.category.icon,
+                text = entry.label,
+                subtitle = entry.category.title,
+                tint = MaterialTheme.colorScheme.primary,
+                onClick = { openEntry(entry) },
+            )
           }
         }
       }
@@ -295,29 +334,16 @@ private fun SettingsCategory.summary(
       SettingsCategory.ABOUT -> "Version $VERSION_NAME · FAQ, source code"
     }
 
-@Composable
-private fun SettingsMenuRow(
-    icon: ImageVector,
-    title: String,
-    summary: String,
-    onClick: () -> Unit,
-) {
-  ListItem(
-      content = { Text(title) },
-      supportingContent = { Text(summary) },
-      leadingContent = {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-      },
-      colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-      modifier = Modifier.clickable(onClick = onClick),
-  )
-}
-
 /** An untitled card of full-width rows. */
 @Composable
 private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
-  ElevatedCard(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-    Column(modifier = Modifier.padding(vertical = 8.dp), content = content)
+  val spacing = LocalSpacing.current
+  Surface(
+      modifier = Modifier.fillMaxWidth().padding(vertical = spacing.xs),
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
+    Column(modifier = Modifier.padding(vertical = spacing.xs), content = content)
   }
 }
 
@@ -376,7 +402,7 @@ fun SettingsCategoryScreen(
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
 @Composable
 fun SettingsCategoryScreen(
@@ -427,7 +453,9 @@ fun SettingsCategoryScreen(
   Scaffold(
       topBar = {
         TopAppBar(
-            title = { Text(category.title) },
+            title = {
+              Text(category.title, style = MaterialTheme.typography.titleLargeEmphasized)
+            },
             navigationIcon = { NavigateBackButton() },
         )
       },

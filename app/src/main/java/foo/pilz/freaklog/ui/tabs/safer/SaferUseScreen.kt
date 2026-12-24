@@ -34,12 +34,12 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -47,10 +47,12 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import foo.pilz.freaklog.ui.components.SegmentedListGroup
+import foo.pilz.freaklog.ui.components.SegmentedNavigationItem
 import foo.pilz.freaklog.ui.tabs.search.substance.SectionWithTitle
 import foo.pilz.freaklog.ui.tabs.search.substance.VerticalSpace
+import foo.pilz.freaklog.ui.theme.LocalSpacing
 import foo.pilz.freaklog.ui.theme.horizontalPadding
-import foo.pilz.freaklog.ui.theme.verticalPaddingCards
 
 @Preview
 @Composable
@@ -67,7 +69,7 @@ fun SaferUsePreview() {
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SaferUseScreen(
     navigateToDrugTestingScreen: () -> Unit,
@@ -82,7 +84,7 @@ fun SaferUseScreen(
   Scaffold(
       topBar = {
         TopAppBar(
-            title = { Text("Safer use") },
+            title = { Text("Safer use", style = MaterialTheme.typography.titleLargeEmphasized) },
         )
       },
   ) { padding ->
@@ -263,51 +265,31 @@ fun SaferUseScreen(
         }
         VerticalSpace()
       }
-      ElevatedCard(
-          modifier =
-              Modifier.padding(
-                  horizontal = horizontalPadding,
-                  vertical = verticalPaddingCards,
-              )
-      ) {
-        TextButton(
-            onClick = navigateToSprayCalculatorScreen,
-            modifier = Modifier.padding(horizontal = horizontalPadding),
-        ) {
-          Icon(
-              Icons.Outlined.Science,
-              contentDescription = null,
-              modifier = Modifier.size(ButtonDefaults.IconSize),
+      val spacing = LocalSpacing.current
+      Spacer(modifier = Modifier.height(spacing.sm))
+      SegmentedListGroup(modifier = Modifier.padding(horizontal = spacing.screenHorizontal)) {
+        item { shapes ->
+          SegmentedNavigationItem(
+              shapes = shapes,
+              icon = Icons.Outlined.Science,
+              text = "Spray calculator",
+              tint = MaterialTheme.colorScheme.primary,
+              onClick = navigateToSprayCalculatorScreen,
           )
-          Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-          Text("Spray calculator")
-          Spacer(modifier = Modifier.weight(1f))
+        }
+        item { shapes ->
+          SegmentedNavigationItem(
+              shapes = shapes,
+              icon = Icons.Outlined.HealthAndSafety,
+              text = "Responsible drug use article",
+              tint = MaterialTheme.colorScheme.primary,
+              onClick = {
+                uriHandler.openUri("https://psychonautwiki.org/wiki/Responsible_drug_use")
+              },
+          )
         }
       }
-      ElevatedCard(
-          modifier =
-              Modifier.padding(
-                  horizontal = horizontalPadding,
-                  vertical = verticalPaddingCards,
-              )
-      ) {
-        TextButton(
-            onClick = {
-              uriHandler.openUri("https://psychonautwiki.org/wiki/Responsible_drug_use")
-            },
-            modifier = Modifier.padding(horizontal = horizontalPadding),
-        ) {
-          Icon(
-              Icons.Outlined.HealthAndSafety,
-              contentDescription = "Responsible drug use",
-              modifier = Modifier.size(ButtonDefaults.IconSize),
-          )
-          Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-          Text("Responsible drug use article")
-          Spacer(modifier = Modifier.weight(1f))
-        }
-      }
-      Spacer(modifier = Modifier.height(10.dp))
+      Spacer(modifier = Modifier.height(spacing.lg))
     }
   }
 }

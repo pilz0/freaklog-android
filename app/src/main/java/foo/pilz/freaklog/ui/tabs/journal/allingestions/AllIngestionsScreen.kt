@@ -21,8 +21,10 @@ package foo.pilz.freaklog.ui.tabs.journal.allingestions
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,22 +33,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.outlined.Timer
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,15 +58,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import foo.pilz.freaklog.data.room.experiences.entities.AdaptiveColor
 import foo.pilz.freaklog.data.room.experiences.relations.IngestionWithCompanionAndCustomUnit
+import foo.pilz.freaklog.ui.components.DeleteConfirmDialog
 import foo.pilz.freaklog.ui.components.EmptyScreenDisclaimer
 import foo.pilz.freaklog.ui.components.NavigateBackButton
+import foo.pilz.freaklog.ui.components.segmentedListItemColors
+import foo.pilz.freaklog.ui.theme.LocalSpacing
 import foo.pilz.freaklog.ui.theme.SearchBar
 import foo.pilz.freaklog.ui.theme.horizontalPadding
 import foo.pilz.freaklog.ui.utils.getMediumDateText
@@ -93,7 +98,7 @@ fun AllIngestionsScreen(
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AllIngestionsScreenContent(
     sections: List<IngestionSection>?,
@@ -110,11 +115,14 @@ fun AllIngestionsScreenContent(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("All ingestions") },
+            title = {
+              Text("All ingestions", style = MaterialTheme.typography.titleLargeEmphasized)
+            },
             actions = {
               IconToggleButton(
                   checked = isTimeRelative,
                   onCheckedChange = onTimeRelativeChange,
+                  shapes = IconButtonDefaults.toggleableShapes(),
               ) {
                 if (isTimeRelative) {
                   Icon(Icons.Filled.Timer, contentDescription = "Absolute time")
@@ -157,9 +165,11 @@ fun AllIngestionsScreenContent(
   }
 
   ingestionToDelete?.let { ingestionWithCompanion ->
-    DeleteIngestionDialog(
-        substanceName = ingestionWithCompanion.ingestion.substanceName,
-        onConfirm = {
+    DeleteConfirmDialog(
+        title = "Delete ingestion?",
+        text =
+            "This will permanently delete this ${ingestionWithCompanion.ingestion.substanceName} ingestion.",
+        onDelete = {
           onDeleteIngestion(ingestionWithCompanion)
           ingestionToDelete = null
         },
@@ -168,6 +178,7 @@ fun AllIngestionsScreenContent(
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun IngestionsSectionList(
     sections: List<IngestionSection>,
@@ -175,59 +186,52 @@ private fun IngestionsSectionList(
     onIngestionClick: (IngestionWithCompanionAndCustomUnit) -> Unit,
     onRequestDelete: (IngestionWithCompanionAndCustomUnit) -> Unit,
 ) {
-  LazyColumn(modifier = Modifier.fillMaxSize()) {
+  val spacing = LocalSpacing.current
+  LazyColumn(
+      modifier = Modifier.fillMaxSize(),
+      contentPadding = PaddingValues(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
+      verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+  ) {
     sections.forEach { section ->
       item(key = "header_${section.date}", contentType = "header") {
         SectionHeader(date = section.date)
       }
-      items(
+      val count = section.ingestions.size
+      itemsIndexed(
           section.ingestions,
-          key = { it.ingestion.id },
-          contentType = { "ingestion" },
-      ) { ingestionWithCompanion ->
-        IngestionItem(
-            ingestionWithCompanion = ingestionWithCompanion,
-            isTimeRelative = isTimeRelative,
+          key = { _, item -> item.ingestion.id },
+          contentType = { _, _ -> "ingestion" },
+      ) { index, ingestionWithCompanion ->
+        val shapes = ListItemDefaults.segmentedShapes(index = index, count = count)
+        SegmentedListItem(
             onClick = { onIngestionClick(ingestionWithCompanion) },
-            onDelete = { onRequestDelete(ingestionWithCompanion) },
-        )
-        HorizontalDivider(modifier = Modifier.padding(start = 0.dp))
+            shapes = shapes,
+            colors = segmentedListItemColors(),
+            contentPadding = PaddingValues(horizontal = spacing.md, vertical = spacing.sm),
+        ) {
+          IngestionItemContent(
+              ingestionWithCompanion = ingestionWithCompanion,
+              isTimeRelative = isTimeRelative,
+              onDelete = { onRequestDelete(ingestionWithCompanion) },
+          )
+        }
       }
     }
   }
 }
 
-@Composable
-private fun DeleteIngestionDialog(
-    substanceName: String,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-  AlertDialog(
-      onDismissRequest = onDismiss,
-      title = { Text("Delete ingestion?") },
-      text = { Text("This will permanently delete this $substanceName ingestion.") },
-      confirmButton = {
-        TextButton(onClick = onConfirm) {
-          Text("Delete", color = MaterialTheme.colorScheme.error)
-        }
-      },
-      dismissButton = {
-        TextButton(onClick = onDismiss) {
-          Text("Cancel")
-        }
-      },
-  )
-}
-
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SectionHeader(date: LocalDate) {
+  val spacing = LocalSpacing.current
   val dateText = remember(date) { date.getMediumDateText() }
   Text(
       text = dateText,
-      style = MaterialTheme.typography.titleMedium,
-      fontWeight = FontWeight.Bold,
-      modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 8.dp),
+      style = MaterialTheme.typography.labelLargeEmphasized,
+      color = MaterialTheme.colorScheme.primary,
+      modifier =
+          Modifier.fillMaxWidth()
+              .padding(start = spacing.xs, top = spacing.md, bottom = spacing.xs),
   )
 }
 
@@ -236,6 +240,27 @@ fun IngestionItem(
     ingestionWithCompanion: IngestionWithCompanionAndCustomUnit,
     isTimeRelative: Boolean,
     onClick: () -> Unit,
+    onDelete: () -> Unit,
+) {
+  Box(
+      modifier =
+          Modifier.fillMaxWidth()
+              .clickable(onClick = onClick)
+              .padding(horizontal = horizontalPadding, vertical = 5.dp),
+  ) {
+    IngestionItemContent(
+        ingestionWithCompanion = ingestionWithCompanion,
+        isTimeRelative = isTimeRelative,
+        onDelete = onDelete,
+    )
+  }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun IngestionItemContent(
+    ingestionWithCompanion: IngestionWithCompanionAndCustomUnit,
+    isTimeRelative: Boolean,
     onDelete: () -> Unit,
 ) {
   val isDarkTheme = isSystemInDarkTheme()
@@ -254,10 +279,7 @@ fun IngestionItem(
       }
 
   Row(
-      modifier =
-          Modifier.fillMaxWidth()
-              .clickable(onClick = onClick)
-              .padding(horizontal = horizontalPadding, vertical = 5.dp),
+      modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
   ) {
     Box(
@@ -270,7 +292,7 @@ fun IngestionItem(
     Column(modifier = Modifier.weight(1f)) {
       Text(
           text = ingestion.substanceName,
-          style = MaterialTheme.typography.titleMedium,
+          style = MaterialTheme.typography.titleMediumEmphasized,
       )
       Row {
         Text(
@@ -288,7 +310,7 @@ fun IngestionItem(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
-    IconButton(onClick = onDelete) {
+    IconButton(onClick = onDelete, shapes = IconButtonDefaults.shapes()) {
       Icon(
           Icons.Default.Delete,
           contentDescription = "Delete",

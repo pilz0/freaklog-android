@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -47,15 +48,19 @@ import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.ElevatedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,6 +73,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -81,6 +87,7 @@ import foo.pilz.freaklog.ui.components.EmptyScreenDisclaimer
 import foo.pilz.freaklog.ui.tabs.journal.components.ExperienceRow
 import foo.pilz.freaklog.ui.tabs.journal.experience.recommendations.AiChatBottomSheet
 import foo.pilz.freaklog.ui.theme.JournalTheme
+import foo.pilz.freaklog.ui.theme.LocalSpacing
 import foo.pilz.freaklog.ui.theme.horizontalPadding
 import foo.pilz.freaklog.ui.utils.HapticType
 import foo.pilz.freaklog.ui.utils.rememberHaptic
@@ -158,7 +165,7 @@ fun ExperiencesScreenPreview(
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Suppress("LongMethod", "LongParameterList")
 @Composable
 fun JournalScreen(
@@ -179,18 +186,20 @@ fun JournalScreen(
     isLoaded: Boolean = true,
 ) {
   val performHaptic = rememberHaptic()
+  val spacing = LocalSpacing.current
 
   Scaffold(
       topBar = {
         TopAppBar(
-            title = { Text("Journal") },
+            title = { Text("Journal", style = MaterialTheme.typography.titleLargeEmphasized) },
             actions = {
               if (onOpenAssistant != null) {
                 IconButton(
                     onClick = {
                       performHaptic(HapticType.CLICK)
                       onOpenAssistant()
-                    }
+                    },
+                    shapes = IconButtonDefaults.shapes(),
                 ) {
                   Icon(Icons.Outlined.SmartToy, contentDescription = "AI assistant")
                 }
@@ -201,6 +210,7 @@ fun JournalScreen(
                     performHaptic(HapticType.TOGGLE)
                     onChangeIsRelative(it)
                   },
+                  shapes = IconButtonDefaults.toggleableShapes(),
               ) {
                 if (isTimeRelativeToNow) {
                   Icon(Icons.Filled.Timer, contentDescription = "Regular time")
@@ -214,6 +224,7 @@ fun JournalScreen(
                     performHaptic(HapticType.TOGGLE)
                     onChangeIsFavorite(it)
                   },
+                  shapes = IconButtonDefaults.toggleableShapes(),
               ) {
                 if (isFavoriteEnabled) {
                   Icon(Icons.Filled.Star, contentDescription = "Is favorite")
@@ -227,6 +238,7 @@ fun JournalScreen(
                     performHaptic(HapticType.TOGGLE)
                     onChangeIsSearchEnabled(it)
                   },
+                  shapes = IconButtonDefaults.toggleableShapes(),
               ) {
                 if (isSearchEnabled) {
                   Icon(Icons.Outlined.SearchOff, contentDescription = "Search off")
@@ -238,7 +250,8 @@ fun JournalScreen(
                   onClick = {
                     performHaptic(HapticType.CLICK)
                     navigateToCalendar()
-                  }
+                  },
+                  shapes = IconButtonDefaults.shapes(),
               ) {
                 Icon(
                     Icons.Default.CalendarMonth,
@@ -249,7 +262,8 @@ fun JournalScreen(
                   onClick = {
                     performHaptic(HapticType.CLICK)
                     navigateToAllIngestions()
-                  }
+                  },
+                  shapes = IconButtonDefaults.shapes(),
               ) {
                 Icon(
                     Icons.AutoMirrored.Filled.List,
@@ -310,62 +324,60 @@ fun JournalScreen(
         AnimatedVisibility(visible = isSearchEnabled) {
           Column {
             val focusManager = LocalFocusManager.current
-            TextField(
-                value = searchText,
-                onValueChange = onChangeSearchText,
-                leadingIcon = {
-                  Icon(
-                      Icons.Default.Search,
-                      contentDescription = "Search",
-                  )
-                },
-                trailingIcon = {
-                  if (searchText != "") {
-                    IconButton(
-                        onClick = {
-                          onChangeSearchText("")
-                        }
-                    ) {
-                      Icon(
-                          Icons.Default.Close,
-                          contentDescription = "Close",
-                      )
+            Surface(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+              TextField(
+                  value = searchText,
+                  onValueChange = onChangeSearchText,
+                  leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
+                  trailingIcon = {
+                    if (searchText.isNotEmpty()) {
+                      IconButton(
+                          onClick = { onChangeSearchText("") },
+                          shapes = IconButtonDefaults.shapes(),
+                      ) {
+                        Icon(Icons.Default.Close, contentDescription = "Close")
+                      }
                     }
-                  }
-                },
-                label = { Text(text = "Search experiences") },
-                modifier = Modifier.fillMaxWidth(),
-                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-                keyboardOptions =
-                    KeyboardOptions(
-                        keyboardType = KeyboardType.Text,
-                        capitalization = KeyboardCapitalization.Sentences,
-                    ),
-                singleLine = true,
-            )
+                  },
+                  placeholder = { Text(text = "Search experiences") },
+                  modifier = Modifier.fillMaxWidth(),
+                  keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                  keyboardOptions =
+                      KeyboardOptions(
+                          keyboardType = KeyboardType.Text,
+                          capitalization = KeyboardCapitalization.Sentences,
+                      ),
+                  singleLine = true,
+                  colors =
+                      TextFieldDefaults.colors(
+                          focusedContainerColor = Color.Transparent,
+                          unfocusedContainerColor = Color.Transparent,
+                          focusedIndicatorColor = Color.Transparent,
+                          unfocusedIndicatorColor = Color.Transparent,
+                      ),
+              )
+            }
             if (experiences.isEmpty() && isSearchEnabled && searchText.isNotEmpty()) {
-              if (isFavoriteEnabled) {
-                Column(modifier = Modifier.padding(horizontalPadding)) {
-                  Text(
-                      text = "No results",
-                      style = MaterialTheme.typography.titleMedium,
-                  )
-                  Text(
-                      text = "No favorite experience titles match your search.",
-                      style = MaterialTheme.typography.bodySmall,
-                  )
-                }
-              } else {
-                Column(modifier = Modifier.padding(horizontalPadding)) {
-                  Text(
-                      text = "No results",
-                      style = MaterialTheme.typography.titleMedium,
-                  )
-                  Text(
-                      text = "No experience titles match your search.",
-                      style = MaterialTheme.typography.bodySmall,
-                  )
-                }
+              Column(modifier = Modifier.padding(horizontalPadding)) {
+                Text(
+                    text = "No results",
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                )
+                Text(
+                    text =
+                        if (isFavoriteEnabled) {
+                          "No favorite experience titles match your search."
+                        } else {
+                          "No experience titles match your search."
+                        },
+                    style = MaterialTheme.typography.bodySmall,
+                )
               }
             }
           }

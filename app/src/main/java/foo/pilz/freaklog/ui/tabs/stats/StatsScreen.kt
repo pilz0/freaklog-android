@@ -32,7 +32,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -44,19 +44,24 @@ import androidx.compose.material.icons.outlined.GridOn
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.DropdownMenuGroup
+import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -81,6 +86,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import foo.pilz.freaklog.ui.YOU
 import foo.pilz.freaklog.ui.components.EmptyScreenDisclaimer
+import foo.pilz.freaklog.ui.components.segmentedListItemColors
 import foo.pilz.freaklog.ui.tabs.search.substance.roa.toReadableString
 import foo.pilz.freaklog.ui.theme.JournalTheme
 import foo.pilz.freaklog.ui.theme.LocalSpacing
@@ -133,7 +139,7 @@ fun StatsPreview(@PreviewParameter(StatsPreviewProvider::class) statsModel: Stat
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun StatsScreen(
     statsModel: StatsModel,
@@ -141,6 +147,7 @@ fun StatsScreen(
     callbacks: StatsScreenCallbacks,
 ) {
   val performHaptic = rememberHaptic()
+  val spacing = LocalSpacing.current
 
   Scaffold(
       topBar = {
@@ -165,19 +172,31 @@ fun StatsScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-      PrimaryTabRow(
-          selectedTabIndex = statsModel.selectedOption.tabIndex,
-          contentColor = MaterialTheme.colorScheme.onSurface,
+      Row(
+          modifier =
+              Modifier.fillMaxWidth()
+                  .padding(horizontal = spacing.screenHorizontal, vertical = spacing.xs),
+          horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
       ) {
-        TimePickerOption.entries.forEachIndexed { index, option ->
-          Tab(
-              text = { Text(option.displayText) },
-              selected = statsModel.selectedOption.tabIndex == index,
-              onClick = {
+        val options = TimePickerOption.entries
+        options.forEachIndexed { index, option ->
+          val shapes =
+              when (index) {
+                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+              }
+          ToggleButton(
+              checked = statsModel.selectedOption == option,
+              onCheckedChange = {
                 performHaptic(HapticType.SELECTION)
                 callbacks.onTapOption(option)
               },
-          )
+              shapes = shapes,
+              modifier = Modifier.weight(1f),
+          ) {
+            Text(option.displayText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          }
         }
       }
 
@@ -193,6 +212,7 @@ fun StatsScreen(
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun StatsLoadedContent(
     statsModel: StatsModel,
@@ -201,40 +221,45 @@ private fun StatsLoadedContent(
   val spacing = LocalSpacing.current
   val performHaptic = rememberHaptic()
   val isDarkTheme = isSystemInDarkTheme()
+  val itemCount = statsModel.statItems.size
   LazyColumn(
       modifier = Modifier.fillMaxSize(),
       contentPadding =
           PaddingValues(
               start = spacing.lg,
               end = spacing.lg,
-              top = spacing.md,
+              top = spacing.sm,
               bottom = spacing.xxl,
           ),
-      verticalArrangement = Arrangement.spacedBy(spacing.md),
+      verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
   ) {
     item(key = "overview_row", contentType = "overview") {
-      StatsOverviewRow(statsModel = statsModel)
+      Box(modifier = Modifier.padding(bottom = spacing.sm)) {
+        StatsOverviewRow(statsModel = statsModel)
+      }
     }
     item(key = "activity_chart", contentType = "activity_chart") {
-      StatsActivityChartCard(
-          statsModel = statsModel,
-          isDarkTheme = isDarkTheme,
-      )
+      Box(modifier = Modifier.padding(bottom = spacing.sm)) {
+        StatsActivityChartCard(
+            statsModel = statsModel,
+            isDarkTheme = isDarkTheme,
+        )
+      }
     }
     item(key = "substances_header", contentType = "section_header") {
-      SubstancesSectionHeader(
-          sortOption = statsModel.sortOption,
-          onChangeSortOption = callbacks.onChangeSortOption,
-      )
+      Box(modifier = Modifier.padding(top = spacing.xs, bottom = spacing.xs)) {
+        SubstancesSectionHeader(
+            sortOption = statsModel.sortOption,
+            onChangeSortOption = callbacks.onChangeSortOption,
+        )
+      }
     }
-    items(
+    itemsIndexed(
         statsModel.statItems,
-        key = { it.substanceName },
-        contentType = { "substance_stat" },
-    ) { subStat ->
-      SubstanceStatCard(
-          stat = subStat,
-          isDarkTheme = isDarkTheme,
+        key = { _, item -> item.substanceName },
+        contentType = { _, _ -> "substance_stat" },
+    ) { index, subStat ->
+      SegmentedListItem(
           onClick = {
             performHaptic(HapticType.SELECTION)
             callbacks.navigateToSubstanceCompanion(
@@ -242,12 +267,17 @@ private fun StatsLoadedContent(
                 statsModel.consumerName,
             )
           },
-      )
+          shapes = ListItemDefaults.segmentedShapes(index = index, count = itemCount),
+          colors = segmentedListItemColors(),
+          contentPadding = PaddingValues(horizontal = spacing.md, vertical = spacing.sm),
+      ) {
+        SubstanceStatCardContent(stat = subStat, isDarkTheme = isDarkTheme)
+      }
     }
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun StatsTopBar(
     consumerName: String?,
@@ -261,47 +291,58 @@ private fun StatsTopBar(
       title = {
         Text(
             text = if (consumerName == null) "Statistics" else "Statistics for $consumerName",
+            style = MaterialTheme.typography.titleLargeEmphasized,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
       },
       actions = {
-        IconButton(onClick = onOpenSpreadsheet) {
+        IconButton(onClick = onOpenSpreadsheet, shapes = IconButtonDefaults.shapes()) {
           Icon(Icons.Outlined.GridOn, contentDescription = "Show as spreadsheet")
         }
         if (consumerNamesSorted.isNotEmpty()) {
           var isConsumerSelectionExpanded by remember { mutableStateOf(false) }
-          IconButton(
-              onClick = {
-                performHaptic(HapticType.CLICK)
-                isConsumerSelectionExpanded = true
-              }
-          ) {
-            Icon(Icons.Outlined.Person, contentDescription = "Consumer")
-          }
-          DropdownMenu(
-              expanded = isConsumerSelectionExpanded,
-              onDismissRequest = { isConsumerSelectionExpanded = false },
-          ) {
-            ConsumerMenuItem(
-                label = YOU,
-                selected = consumerName == null,
+          Box {
+            IconButton(
                 onClick = {
-                  performHaptic(HapticType.SELECTION)
-                  onChangeConsumerName(null)
-                  isConsumerSelectionExpanded = false
+                  performHaptic(HapticType.CLICK)
+                  isConsumerSelectionExpanded = true
                 },
-            )
-            consumerNamesSorted.forEach { name ->
-              ConsumerMenuItem(
-                  label = name,
-                  selected = consumerName == name,
-                  onClick = {
-                    performHaptic(HapticType.SELECTION)
-                    onChangeConsumerName(name)
-                    isConsumerSelectionExpanded = false
-                  },
-              )
+                shapes = IconButtonDefaults.shapes(),
+            ) {
+              Icon(Icons.Outlined.Person, contentDescription = "Consumer")
+            }
+            DropdownMenuPopup(
+                expanded = isConsumerSelectionExpanded,
+                onDismissRequest = { isConsumerSelectionExpanded = false },
+            ) {
+              DropdownMenuGroup(shapes = MenuDefaults.groupShape(index = 0, count = 1)) {
+                val total = consumerNamesSorted.size + 1
+                ConsumerMenuItem(
+                    label = YOU,
+                    selected = consumerName == null,
+                    index = 0,
+                    count = total,
+                    onClick = {
+                      performHaptic(HapticType.SELECTION)
+                      onChangeConsumerName(null)
+                      isConsumerSelectionExpanded = false
+                    },
+                )
+                consumerNamesSorted.forEachIndexed { idx, name ->
+                  ConsumerMenuItem(
+                      label = name,
+                      selected = consumerName == name,
+                      index = idx + 1,
+                      count = total,
+                      onClick = {
+                        performHaptic(HapticType.SELECTION)
+                        onChangeConsumerName(name)
+                        isConsumerSelectionExpanded = false
+                      },
+                  )
+                }
+              }
             }
           }
         }
@@ -309,7 +350,8 @@ private fun StatsTopBar(
             onClick = {
               performHaptic(HapticType.CLICK)
               onOpenToleranceChart()
-            }
+            },
+            shapes = IconButtonDefaults.shapes(),
         ) {
           Icon(Icons.Outlined.Schedule, contentDescription = "Tolerance")
         }
@@ -317,34 +359,41 @@ private fun StatsTopBar(
   )
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ConsumerMenuItem(
     label: String,
     selected: Boolean,
+    index: Int,
+    count: Int,
     onClick: () -> Unit,
 ) {
-  DropdownMenuItem(
-      text = { Text(label) },
+  SelectableDropdownMenuItem(
+      selected = selected,
       onClick = onClick,
-      leadingIcon = {
-        if (selected) {
-          Icon(
-              Icons.Filled.Check,
-              contentDescription = null,
-              modifier = Modifier.size(ButtonDefaults.IconSize),
-          )
-        }
+      text = { Text(label) },
+      shapes = MenuDefaults.itemShape(index = index, count = count),
+      selectedLeadingIcon = {
+        Icon(
+            Icons.Filled.Check,
+            contentDescription = null,
+            modifier = Modifier.size(ButtonDefaults.IconSize),
+        )
       },
   )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun StatsOverviewRow(statsModel: StatsModel) {
   val spacing = LocalSpacing.current
-  ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+  Surface(
+      modifier = Modifier.fillMaxWidth(),
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
     FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.md, vertical = spacing.sm),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = spacing.md, vertical = spacing.md),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalArrangement = Arrangement.spacedBy(spacing.xs),
     ) {
@@ -355,6 +404,7 @@ private fun StatsOverviewRow(statsModel: StatsModel) {
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun OverviewMetricItem(
     label: String,
@@ -363,8 +413,7 @@ private fun OverviewMetricItem(
   Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
     Text(
         text = value,
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.SemiBold,
+        style = MaterialTheme.typography.titleSmallEmphasized,
         maxLines = 1,
         modifier = Modifier.alignByBaseline(),
     )
@@ -378,6 +427,7 @@ private fun OverviewMetricItem(
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun StatsActivityChartCard(
     statsModel: StatsModel,
@@ -394,14 +444,18 @@ private fun StatsActivityChartCard(
         mutableStateOf<Int?>(null)
       }
 
-  ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+  Surface(
+      modifier = Modifier.fillMaxWidth(),
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
     Column(
         modifier = Modifier.padding(spacing.md),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {
       Text(
           text = "Ingestions since ${statsModel.startDateText}",
-          style = MaterialTheme.typography.titleMedium,
+          style = MaterialTheme.typography.titleMediumEmphasized,
       )
       val selectedBucket = selectedBucketIndex?.let { statsModel.chartBuckets.getOrNull(it) }
       if (selectedBucket != null) {
@@ -497,6 +551,7 @@ private fun SelectedStatsBucketStrip(
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SubstancesSectionHeader(
     sortOption: StatsSortOption,
@@ -510,7 +565,11 @@ private fun SubstancesSectionHeader(
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
   ) {
-    Text("Substances", style = MaterialTheme.typography.titleMedium)
+    Text(
+        "Substances",
+        style = MaterialTheme.typography.labelLargeEmphasized,
+        color = MaterialTheme.colorScheme.primary,
+    )
     Box {
       FilterChip(
           selected = false,
@@ -524,28 +583,31 @@ private fun SubstancesSectionHeader(
             )
           },
       )
-      DropdownMenu(
+      DropdownMenuPopup(
           expanded = isSortMenuExpanded,
           onDismissRequest = { isSortMenuExpanded = false },
       ) {
-        StatsSortOption.entries.forEach { option ->
-          DropdownMenuItem(
-              text = { Text(option.displayText) },
-              onClick = {
-                performHaptic(HapticType.SELECTION)
-                onChangeSortOption(option)
-                isSortMenuExpanded = false
-              },
-              leadingIcon = {
-                if (sortOption == option) {
+        DropdownMenuGroup(shapes = MenuDefaults.groupShape(index = 0, count = 1)) {
+          val options = StatsSortOption.entries
+          options.forEachIndexed { index, option ->
+            SelectableDropdownMenuItem(
+                selected = sortOption == option,
+                onClick = {
+                  performHaptic(HapticType.SELECTION)
+                  onChangeSortOption(option)
+                  isSortMenuExpanded = false
+                },
+                text = { Text(option.displayText) },
+                shapes = MenuDefaults.itemShape(index = index, count = options.size),
+                selectedLeadingIcon = {
                   Icon(
                       Icons.Filled.Check,
                       contentDescription = null,
                       modifier = Modifier.size(ButtonDefaults.IconSize),
                   )
-                }
-              },
-          )
+                },
+            )
+          }
         }
       }
     }
@@ -553,10 +615,9 @@ private fun SubstancesSectionHeader(
 }
 
 @Composable
-private fun SubstanceStatCard(
+private fun SubstanceStatCardContent(
     stat: StatItem,
     isDarkTheme: Boolean,
-    onClick: () -> Unit,
 ) {
   val spacing = LocalSpacing.current
   val substanceColor = stat.color.getComposeColor(isDarkTheme)
@@ -568,41 +629,38 @@ private fun SubstanceStatCard(
         else -> "Unknown dose"
       }
 
-  ElevatedCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-    Column(
-        modifier =
-            Modifier.fillMaxWidth()
-                .padding(spacing.md)
-                .drawBehind {
-                  val radius = 3.dp.toPx()
-                  drawRoundRect(
-                      color = substanceColor,
-                      topLeft = Offset.Zero,
-                      size = Size(6.dp.toPx(), size.height),
-                      cornerRadius = CornerRadius(radius, radius),
-                  )
-                }
-                .padding(start = 6.dp + spacing.md),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-      SubstanceStatCardHeader(stat = stat, primaryDoseText = primaryDoseText)
+  Column(
+      modifier =
+          Modifier.fillMaxWidth()
+              .drawBehind {
+                val radius = 3.dp.toPx()
+                drawRoundRect(
+                    color = substanceColor,
+                    topLeft = Offset.Zero,
+                    size = Size(6.dp.toPx(), size.height),
+                    cornerRadius = CornerRadius(radius, radius),
+                )
+              }
+              .padding(start = 6.dp + spacing.md),
+      verticalArrangement = Arrangement.spacedBy(3.dp),
+  ) {
+    SubstanceStatCardHeader(stat = stat, primaryDoseText = primaryDoseText)
+    Text(
+        text =
+            "${stat.ingestionCount} ${if (stat.ingestionCount == 1) "ingestion" else "ingestions"} · " +
+                "${stat.experienceCount} ${if (stat.experienceCount == 1) "experience" else "experiences"}",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    val metaLine = rememberMetaLine(stat)
+    if (metaLine.isNotEmpty()) {
       Text(
-          text =
-              "${stat.ingestionCount} ${if (stat.ingestionCount == 1) "ingestion" else "ingestions"} · " +
-                  "${stat.experienceCount} ${if (stat.experienceCount == 1) "experience" else "experiences"}",
-          style = MaterialTheme.typography.bodySmall,
+          text = metaLine,
+          style = MaterialTheme.typography.labelSmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
       )
-      val metaLine = rememberMetaLine(stat)
-      if (metaLine.isNotEmpty()) {
-        Text(
-            text = metaLine,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-      }
     }
   }
 }

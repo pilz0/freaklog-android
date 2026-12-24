@@ -18,33 +18,39 @@
 
 package foo.pilz.freaklog.ui.tabs.search.substance
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import foo.pilz.freaklog.ui.theme.horizontalPadding
-import foo.pilz.freaklog.ui.theme.verticalPaddingCards
+import foo.pilz.freaklog.ui.theme.LocalSpacing
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SectionWithTitle(title: String, content: @Composable () -> Unit) {
-  ElevatedCard(
+  val spacing = LocalSpacing.current
+  Surface(
       modifier =
           Modifier.padding(
-                  horizontal = horizontalPadding,
-                  vertical = verticalPaddingCards,
+                  horizontal = spacing.screenHorizontal,
+                  vertical = spacing.xs,
               )
-              .fillMaxWidth()
+              .fillMaxWidth(),
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
   ) {
-    Text(
-        color = MaterialTheme.colorScheme.onSurface,
-        text = title,
-        style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 8.dp),
-    )
-    content()
+    Column(modifier = Modifier.padding(top = spacing.xs, bottom = spacing.sm)) {
+      Text(
+          color = MaterialTheme.colorScheme.onSurface,
+          text = title,
+          style = MaterialTheme.typography.titleMediumEmphasized,
+          modifier = Modifier.padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
+      )
+      content()
+    }
   }
 }

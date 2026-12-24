@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -87,7 +88,7 @@ fun CalendarJournalScreenPreview() {
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CalendarJournalScreen(
     navigateToExperiencePopNothing: (experienceId: Int) -> Unit,
@@ -209,7 +210,8 @@ fun CalendarJournalScreen(
         monthHeader = {
           Text(
               text = "${it.yearMonth.month} ${it.yearMonth.year}",
-              style = MaterialTheme.typography.titleLarge,
+              style = MaterialTheme.typography.titleLargeEmphasized,
+              modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
           )
         },
     )

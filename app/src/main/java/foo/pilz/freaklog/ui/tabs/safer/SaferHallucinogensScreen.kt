@@ -25,9 +25,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -39,30 +41,41 @@ import foo.pilz.freaklog.ui.tabs.search.substance.BulletPoints
 import foo.pilz.freaklog.ui.tabs.search.substance.SectionText
 import foo.pilz.freaklog.ui.tabs.search.substance.SectionWithTitle
 import foo.pilz.freaklog.ui.tabs.search.substance.VerticalSpace
+import foo.pilz.freaklog.ui.theme.LocalSpacing
 import foo.pilz.freaklog.ui.theme.horizontalPadding
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Preview
 @Composable
 fun SaferHallucinogensScreen() {
+  val spacing = LocalSpacing.current
   Scaffold(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("Safer hallucinogens") },
+            title = {
+              Text(
+                  "Safer hallucinogens",
+                  style = MaterialTheme.typography.titleLargeEmphasized,
+              )
+            },
         )
       },
   ) { padding ->
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding)
     ) {
-      ElevatedCard(modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 3.dp)) {
+      Surface(
+          modifier = Modifier.padding(horizontal = spacing.screenHorizontal, vertical = spacing.xs),
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
+      ) {
         Text(
             text =
                 "The information below is exclusively tailored for the use and experimentation with hallucinogens such as psychedelics, dissociatives, and deliriants.",
-            modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 5.dp),
+            modifier =
+                Modifier.padding(horizontal = spacing.screenHorizontal, vertical = spacing.md),
         )
-        VerticalSpace()
       }
       SectionWithTitle(title = "Setting") {
         Column(modifier = Modifier.padding(horizontal = horizontalPadding)) {

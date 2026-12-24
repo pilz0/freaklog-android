@@ -25,11 +25,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -37,22 +37,27 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import foo.pilz.freaklog.ui.components.NavigateBackButton
+import foo.pilz.freaklog.ui.components.SectionHeader
+import foo.pilz.freaklog.ui.components.SegmentedListGroup
+import foo.pilz.freaklog.ui.components.SegmentedNavigationItem
 import foo.pilz.freaklog.ui.tabs.search.substance.SectionText
 import foo.pilz.freaklog.ui.tabs.search.substance.VerticalSpace
-import foo.pilz.freaklog.ui.theme.horizontalPadding
+import foo.pilz.freaklog.ui.theme.LocalSpacing
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Preview
 @Composable
 fun ReagentTestingScreen() {
   val uriHandler = LocalUriHandler.current
+  val spacing = LocalSpacing.current
   Scaffold(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("Reagent testing") },
+            title = {
+              Text("Reagent testing", style = MaterialTheme.typography.titleLargeEmphasized)
+            },
             actions = {
               TextButton(
                   onClick = {
@@ -70,10 +75,14 @@ fun ReagentTestingScreen() {
             Modifier.fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(padding)
-                .padding(horizontal = horizontalPadding)
+                .padding(horizontal = spacing.screenHorizontal)
     ) {
-      ElevatedCard(modifier = Modifier.padding(vertical = 3.dp)) {
-        Column(modifier = Modifier.padding(horizontal = horizontalPadding)) {
+      Surface(
+          modifier = Modifier.padding(vertical = spacing.xs),
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
+      ) {
+        Column(modifier = Modifier.padding(horizontal = spacing.screenHorizontal)) {
           SectionText(
               text =
                   """Reagent testing kits is a drug testing method that uses chemical solutions that change in color when applied to a chemical compound. They can help determine what chemical might be present in a given sample. In many cases they do not rule out the possibility of another similar compound being present in addition to or instead of the one suspected.
@@ -83,27 +92,24 @@ Reagents can only determine the presence, not the quantity or purity, of a parti
           VerticalSpace()
         }
       }
-      ElevatedCard(modifier = Modifier.padding(vertical = 5.dp)) {
-        Column(Modifier.padding(vertical = 5.dp)) {
-          Text(
-              text = "Kit sellers",
-              style = MaterialTheme.typography.titleMedium,
-              modifier = Modifier.padding(horizontal = 10.dp),
+      SectionHeader(text = "Kit sellers")
+      SegmentedListGroup {
+        item { shapes ->
+          SegmentedNavigationItem(
+              shapes = shapes,
+              text = "DanceSafe",
+              onClick = { uriHandler.openUri("https://dancesafe.org/testing-kit-instructions/") },
           )
-          Spacer(modifier = Modifier.height(5.dp))
-          HorizontalDivider()
-          TextButton(
-              onClick = { uriHandler.openUri("https://dancesafe.org/testing-kit-instructions/") }
-          ) {
-            Text(text = "DanceSafe")
-          }
-          HorizontalDivider()
-          TextButton(onClick = { uriHandler.openUri("https://bunkpolice.com") }) {
-            Text(text = "Bunk Police")
-          }
+        }
+        item { shapes ->
+          SegmentedNavigationItem(
+              shapes = shapes,
+              text = "Bunk Police",
+              onClick = { uriHandler.openUri("https://bunkpolice.com") },
+          )
         }
       }
-      Spacer(modifier = Modifier.height(5.dp))
+      Spacer(modifier = Modifier.height(spacing.md))
     }
   }
 }

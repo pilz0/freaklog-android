@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -63,7 +64,7 @@ fun AddSprayScreen(
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AddSprayScreenContent(onSave: (name: String, contentInMl: Double, numSprays: Double) -> Unit) {
   var name by remember { mutableStateOf("") }
@@ -83,7 +84,7 @@ fun AddSprayScreenContent(onSave: (name: String, contentInMl: Double, numSprays:
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("Add spray") },
+            title = { Text("Add spray", style = MaterialTheme.typography.titleLargeEmphasized) },
             actions = {
               if (canSave) {
                 Button(

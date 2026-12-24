@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,7 +51,7 @@ fun SubstanceRowPreview(
   SubstanceRow(substanceModel = substanceModel, onTap = {})
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SubstanceRow(
     substanceModel: SubstanceModel,
@@ -62,11 +63,11 @@ fun SubstanceRow(
               .clickable {
                 onTap(substanceModel.name)
               }
-              .padding(horizontal = horizontalPadding, vertical = 3.dp),
+              .padding(horizontal = horizontalPadding, vertical = 6.dp),
   ) {
     Text(
         text = substanceModel.name,
-        style = MaterialTheme.typography.titleMedium,
+        style = MaterialTheme.typography.titleMediumEmphasized,
     )
     if (substanceModel.commonNames.isNotEmpty()) {
       val commaSeparatedNames =

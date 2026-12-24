@@ -23,9 +23,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -33,12 +31,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Biotech
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -53,10 +52,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import foo.pilz.freaklog.ui.components.NavigateBackButton
+import foo.pilz.freaklog.ui.theme.LocalSpacing
 import foo.pilz.freaklog.ui.theme.horizontalPadding
 import foo.pilz.freaklog.ui.theme.minimumTouchTargetHeight
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Preview
 @Composable
 fun DrugTestingScreen() {
@@ -64,7 +64,12 @@ fun DrugTestingScreen() {
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("Drug testing services") },
+            title = {
+              Text(
+                  "Drug testing services",
+                  style = MaterialTheme.typography.titleLargeEmphasized,
+              )
+            },
         )
       }
   ) { padding ->
@@ -272,19 +277,24 @@ fun DrugTestingScreen() {
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CardWithTesting(
     title: String,
     content: @Composable () -> Unit,
 ) {
-  ElevatedCard(modifier = Modifier.padding(vertical = 5.dp)) {
-    Column(Modifier.padding(vertical = 5.dp)) {
+  val spacing = LocalSpacing.current
+  Surface(
+      modifier = Modifier.fillMaxWidth().padding(vertical = spacing.xs),
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
+    Column(Modifier.padding(vertical = spacing.xs)) {
       Text(
           text = title,
-          style = MaterialTheme.typography.titleMedium,
-          modifier = Modifier.padding(horizontal = 10.dp),
+          style = MaterialTheme.typography.titleMediumEmphasized,
+          modifier = Modifier.padding(horizontal = spacing.screenHorizontal, vertical = spacing.xs),
       )
-      Spacer(modifier = Modifier.height(5.dp))
       HorizontalDivider()
       content()
     }

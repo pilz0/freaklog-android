@@ -20,6 +20,7 @@ package foo.pilz.freaklog.ui.tabs.search
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -28,15 +29,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,7 +59,9 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import foo.pilz.freaklog.data.room.experiences.entities.CustomSubstance
+import foo.pilz.freaklog.ui.components.segmentedListItemColors
 import foo.pilz.freaklog.ui.tabs.search.substancerow.SubstanceRow
+import foo.pilz.freaklog.ui.theme.LocalSpacing
 import foo.pilz.freaklog.ui.theme.horizontalPadding
 import foo.pilz.freaklog.ui.utils.HapticType
 import foo.pilz.freaklog.ui.utils.rememberHaptic
@@ -249,6 +255,7 @@ private fun SearchEmptyResults(
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SearchResultsList(
     filteredSubstances: List<SubstanceModel>,
@@ -259,63 +266,98 @@ private fun SearchResultsList(
     onAddCustomSubstance: () -> Unit,
     onSearchAnodyne: (String) -> Unit,
 ) {
-  LazyColumn {
-    items(
+  val spacing = LocalSpacing.current
+  val totalItems = filteredCustomSubstances.size + filteredSubstances.size
+  LazyColumn(
+      contentPadding =
+          PaddingValues(
+              start = spacing.screenHorizontal,
+              end = spacing.screenHorizontal,
+              top = spacing.xs,
+              bottom = spacing.fabBottomPad,
+          ),
+      verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+  ) {
+    itemsIndexed(
         filteredCustomSubstances,
-        key = { "custom_${it.id}" },
-        contentType = { "substance" },
-    ) { customSubstance ->
-      val substanceModel =
-          remember(customSubstance.id, customSubstance.name) {
-            SubstanceModel(
-                name = customSubstance.name,
-                commonNames = emptyList(),
-                categories =
-                    listOf(
-                        CategoryModel(
-                            name = "custom",
-                            color = customColor,
-                        ),
-                    ),
-                hasSaferUse = false,
-                hasInteractions = false,
-            )
-          }
-      SubstanceRow(
-          substanceModel = substanceModel,
-          onTap = { onCustomSubstanceTap(customSubstance.id) },
-      )
-      HorizontalDivider()
+        key = { _, customSubstance -> "custom_${customSubstance.id}" },
+        contentType = { _, _ -> "substance" },
+    ) { index, customSubstance ->
+      val substanceModel = rememberCustomSubstanceModel(customSubstance)
+      SegmentedListItem(
+          onClick = { onCustomSubstanceTap(customSubstance.id) },
+          shapes = ListItemDefaults.segmentedShapes(index = index, count = totalItems),
+          colors = segmentedListItemColors(),
+          contentPadding = PaddingValues(horizontal = spacing.xs, vertical = 2.dp),
+      ) {
+        SubstanceRow(
+            substanceModel = substanceModel,
+            onTap = { onCustomSubstanceTap(customSubstance.id) },
+        )
+      }
     }
-    items(filteredSubstances, key = { it.name }, contentType = { "substance" }) { substance ->
-      SubstanceRow(
-          substanceModel = substance,
-          onTap = { onSubstanceTap(substance) },
-      )
-      HorizontalDivider()
+    itemsIndexed(
+        filteredSubstances,
+        key = { _, substance -> substance.name },
+        contentType = { _, _ -> "substance" },
+    ) { index, substance ->
+      val globalIndex = filteredCustomSubstances.size + index
+      SegmentedListItem(
+          onClick = { onSubstanceTap(substance) },
+          shapes = ListItemDefaults.segmentedShapes(index = globalIndex, count = totalItems),
+          colors = segmentedListItemColors(),
+          contentPadding = PaddingValues(horizontal = spacing.xs, vertical = 2.dp),
+      ) {
+        SubstanceRow(
+            substanceModel = substance,
+            onTap = { onSubstanceTap(substance) },
+        )
+      }
     }
 
     item(key = "add_custom_substance", contentType = "footer") {
-      val addCustomSubstanceText = "Add custom substance"
-      TextButton(
-          onClick = onAddCustomSubstance,
-          modifier =
-              Modifier.padding(horizontal = horizontalPadding).semantics {
-                contentDescription = addCustomSubstanceText
-              },
-      ) {
-        Icon(Icons.Outlined.Add, contentDescription = "Add")
-        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-        Text(text = addCustomSubstanceText)
-      }
-      TextButton(
-          onClick = { onSearchAnodyne(searchText) },
-          modifier = Modifier.padding(horizontal = horizontalPadding),
-      ) {
-        Icon(Icons.AutoMirrored.Outlined.MenuBook, contentDescription = "AnodyneWiki")
-        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-        Text(text = "Search AnodyneWiki")
-      }
+      SearchResultsFooter(
+          searchText = searchText,
+          onAddCustomSubstance = onAddCustomSubstance,
+          onSearchAnodyne = onSearchAnodyne,
+      )
+    }
+  }
+}
+
+@Composable
+private fun rememberCustomSubstanceModel(customSubstance: CustomSubstance): SubstanceModel =
+    remember(customSubstance.id, customSubstance.name) {
+      SubstanceModel(
+          name = customSubstance.name,
+          commonNames = emptyList(),
+          categories = listOf(CategoryModel(name = "custom", color = customColor)),
+          hasSaferUse = false,
+          hasInteractions = false,
+      )
+    }
+
+@Composable
+private fun SearchResultsFooter(
+    searchText: String,
+    onAddCustomSubstance: () -> Unit,
+    onSearchAnodyne: (String) -> Unit,
+) {
+  val spacing = LocalSpacing.current
+  Column(modifier = Modifier.padding(top = spacing.sm)) {
+    val addCustomSubstanceText = "Add custom substance"
+    TextButton(
+        onClick = onAddCustomSubstance,
+        modifier = Modifier.semantics { contentDescription = addCustomSubstanceText },
+    ) {
+      Icon(Icons.Outlined.Add, contentDescription = "Add")
+      Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+      Text(text = addCustomSubstanceText)
+    }
+    TextButton(onClick = { onSearchAnodyne(searchText) }) {
+      Icon(Icons.AutoMirrored.Outlined.MenuBook, contentDescription = "AnodyneWiki")
+      Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+      Text(text = "Search AnodyneWiki")
     }
   }
 }

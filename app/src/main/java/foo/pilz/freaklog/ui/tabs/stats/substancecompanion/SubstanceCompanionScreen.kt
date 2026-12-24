@@ -43,19 +43,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -348,22 +348,27 @@ private fun SubstanceSummarySection(state: SubstanceCompanionUiState) {
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ToleranceCard(
     tolerance: Tolerance?,
     crossTolerances: List<String>,
 ) {
   val spacing = LocalSpacing.current
-  ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+  Surface(
+      modifier = Modifier.fillMaxWidth(),
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
     Column(modifier = Modifier.padding(spacing.lg)) {
-      Text("Tolerance", style = MaterialTheme.typography.titleMedium)
+      Text("Tolerance", style = MaterialTheme.typography.titleMediumEmphasized)
       Spacer(modifier = Modifier.height(spacing.sm))
       ToleranceSection(tolerance = tolerance, crossTolerances = crossTolerances)
     }
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SubstanceCompanionTopBar(
     substanceName: String,
@@ -384,6 +389,7 @@ private fun SubstanceCompanionTopBar(
           Column {
             Text(
                 text = substanceName,
+                style = MaterialTheme.typography.titleLargeEmphasized,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -401,7 +407,10 @@ private fun SubstanceCompanionTopBar(
       },
       actions = {
         if (infoTarget != null) {
-          IconButton(onClick = { onOpenSubstanceInfo(infoTarget) }) {
+          IconButton(
+              onClick = { onOpenSubstanceInfo(infoTarget) },
+              shapes = IconButtonDefaults.shapes(),
+          ) {
             Icon(
                 imageVector = Icons.Outlined.Info,
                 contentDescription = "Substance info",
@@ -475,6 +484,7 @@ private fun SubstanceSummaryCards(
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SummaryCard(
     label: String,
@@ -483,7 +493,11 @@ private fun SummaryCard(
     modifier: Modifier = Modifier,
 ) {
   val spacing = LocalSpacing.current
-  ElevatedCard(modifier = modifier) {
+  Surface(
+      modifier = modifier,
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
     Column(
         modifier = Modifier.fillMaxSize().padding(spacing.md),
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -497,8 +511,7 @@ private fun SummaryCard(
       )
       Text(
           text = value,
-          style = MaterialTheme.typography.titleMedium,
-          fontWeight = FontWeight.SemiBold,
+          style = MaterialTheme.typography.titleMediumEmphasized,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
       )
@@ -578,7 +591,11 @@ private fun DosageChartCard(
         mutableStateOf<Int?>(null)
       }
 
-  ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+  Surface(
+      modifier = Modifier.fillMaxWidth(),
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
     Column(
         modifier = Modifier.padding(spacing.lg),
         verticalArrangement = Arrangement.spacedBy(spacing.md),
@@ -718,6 +735,7 @@ private fun DosageChartOverlayControls(
   }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun DosageRangeAndMetricSelectors(
     selectedTimeRange: DosageTimeRange,
@@ -728,35 +746,47 @@ private fun DosageRangeAndMetricSelectors(
 ) {
   val spacing = LocalSpacing.current
   Column(verticalArrangement = Arrangement.spacedBy(spacing.sm)) {
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-      DosageTimeRange.entries.forEachIndexed { index, range ->
-        SegmentedButton(
-            selected = selectedTimeRange == range,
-            onClick = { onTimeRangeSelected(range) },
-            shape =
-                SegmentedButtonDefaults.itemShape(
-                    index = index,
-                    count = DosageTimeRange.entries.size,
-                ),
-            icon = {},
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+    ) {
+      val ranges = DosageTimeRange.entries
+      ranges.forEachIndexed { index, range ->
+        val shapes =
+            when (index) {
+              0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+              ranges.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+              else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+            }
+        ToggleButton(
+            checked = selectedTimeRange == range,
+            onCheckedChange = { onTimeRangeSelected(range) },
+            shapes = shapes,
+            modifier = Modifier.weight(1f),
         ) {
           Text(range.displayText, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
       }
     }
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-      DosageMetric.entries.forEachIndexed { index, metric ->
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+    ) {
+      val metrics = DosageMetric.entries
+      metrics.forEachIndexed { index, metric ->
         val isLocked = hasMixedUnits && metric != DosageMetric.SESSION_COUNT
-        SegmentedButton(
-            selected = effectiveMetric == metric,
-            onClick = { onMetricSelected(metric) },
+        val shapes =
+            when (index) {
+              0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+              metrics.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+              else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+            }
+        ToggleButton(
+            checked = effectiveMetric == metric,
+            onCheckedChange = { onMetricSelected(metric) },
             enabled = !isLocked,
-            shape =
-                SegmentedButtonDefaults.itemShape(
-                    index = index,
-                    count = DosageMetric.entries.size,
-                ),
-            icon = {},
+            shapes = shapes,
+            modifier = Modifier.weight(1f),
         ) {
           Text(metric.displayText, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -996,7 +1026,12 @@ private fun ExperienceBurstCard(
   val spacing = LocalSpacing.current
   val formattedDate =
       remember(burst.experience.sortDate) { burst.experience.sortDate.getDateWithWeekdayText() }
-  ElevatedCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+  Surface(
+      onClick = onClick,
+      modifier = Modifier.fillMaxWidth(),
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
     Column(modifier = Modifier.padding(horizontal = spacing.lg, vertical = spacing.md)) {
       Row(
           verticalAlignment = Alignment.CenterVertically,

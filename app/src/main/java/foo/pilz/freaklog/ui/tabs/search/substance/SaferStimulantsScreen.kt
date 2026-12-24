@@ -26,25 +26,30 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import foo.pilz.freaklog.ui.components.NavigateBackButton
-import foo.pilz.freaklog.ui.theme.horizontalPadding
+import foo.pilz.freaklog.ui.theme.LocalSpacing
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Preview
 @Composable
 fun SaferStimulantsScreen() {
+  val spacing = LocalSpacing.current
   Scaffold(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("Safer stimulant use") },
+            title = {
+              Text("Safer stimulant use", style = MaterialTheme.typography.titleLargeEmphasized)
+            },
         )
       },
   ) { padding ->
@@ -52,28 +57,34 @@ fun SaferStimulantsScreen() {
         modifier =
             Modifier.fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = horizontalPadding)
+                .padding(horizontal = spacing.screenHorizontal)
                 .verticalScroll(rememberScrollState())
     ) {
-      Spacer(modifier = Modifier.height(10.dp))
-      Text(
-          text =
-              """
-              Consider how long you want to stay awake. Don't suppress your need for sleep.
+      Spacer(modifier = Modifier.height(spacing.xs))
+      Surface(
+          shape = MaterialTheme.shapes.large,
+          color = MaterialTheme.colorScheme.surfaceContainer,
+      ) {
+        Text(
+            text =
+                """
+                Consider how long you want to stay awake. Don't suppress your need for sleep.
 
-              Drink enough non-alcoholic drinks (3 - 5 dl per hour) and take breaks in the fresh air.
+                Drink enough non-alcoholic drinks (3 - 5 dl per hour) and take breaks in the fresh air.
 
-              Eat healthy before and after consumption and do not consume on an empty stomach.
+                Eat healthy before and after consumption and do not consume on an empty stomach.
 
-              People with psychological disorders, pre-existing cardiovascular conditions, asthma, liver and kidney disorders or diabetes, hyperthyroidism and pregnant women are particulary discouraged from taking stimulants.
+                People with psychological disorders, pre-existing cardiovascular conditions, asthma, liver and kidney disorders or diabetes, hyperthyroidism and pregnant women are particulary discouraged from taking stimulants.
 
-              Take vitamin C and D and minerals (iron, calcium and magnesium) with frequent use.
+                Take vitamin C and D and minerals (iron, calcium and magnesium) with frequent use.
 
-              It is better not to wear headgear (danger of overheating).
-              """
-                  .trimIndent()
-      )
-      Spacer(modifier = Modifier.height(10.dp))
+                It is better not to wear headgear (danger of overheating).
+                """
+                    .trimIndent(),
+            modifier = Modifier.padding(spacing.screenHorizontal),
+        )
+      }
+      Spacer(modifier = Modifier.height(spacing.md))
     }
   }
 }

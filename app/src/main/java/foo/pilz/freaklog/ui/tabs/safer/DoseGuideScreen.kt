@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -50,7 +51,7 @@ fun DoseGuideScreenPreview() {
   )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun DoseGuideScreen(
     navigateToDoseClassification: () -> Unit,
@@ -61,7 +62,9 @@ fun DoseGuideScreen(
       topBar = {
         TopAppBar(
             navigationIcon = { NavigateBackButton() },
-            title = { Text("Dosage guide") },
+            title = {
+              Text("Dosage guide", style = MaterialTheme.typography.titleLargeEmphasized)
+            },
             actions = {
               TextButton(
                   onClick = { uriHandler.openUri("https://psychonautwiki.org/wiki/Dosage") },
@@ -86,7 +89,7 @@ While scales can vary, it can generally be divided into six levels: threshold, l
 In the context of psychonautic or recreational substance use, it is important to understand how dosages work.
 Administering the wrong dosage of a substance can lead to negative experiences such as extreme anxiety, uncomfortable physical side effects, hospitalization, or (in extreme cases) death. Taking too low of a dose can often make people feel uncomfortable and frustrated, which can be dangerous when it leads them to re-dose at higher than the original intended amount, which can result in suddenly intense, overwhelming and potentially dangerous experiences."""
       )
-      val titleStyle = MaterialTheme.typography.titleMedium
+      val titleStyle = MaterialTheme.typography.titleMediumEmphasized
       Text("Choosing the dosage", style = titleStyle)
       SectionText(
           text =

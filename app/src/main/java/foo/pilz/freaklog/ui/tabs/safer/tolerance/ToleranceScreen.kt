@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -21,15 +22,16 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -59,7 +61,7 @@ import foo.pilz.freaklog.ui.theme.horizontalPadding
 import java.time.Duration
 import java.time.Instant
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ToleranceScreen(
     navigateBack: () -> Unit,
@@ -72,9 +74,12 @@ fun ToleranceScreen(
   Scaffold(
       topBar = {
         TopAppBar(
-            title = { Text("Tolerance") },
+            title = { Text("Tolerance", style = MaterialTheme.typography.titleLargeEmphasized) },
             navigationIcon = {
-              IconButton(onClick = navigateBack) {
+              IconButton(
+                  onClick = navigateBack,
+                  shapes = IconButtonDefaults.shapes(),
+              ) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
               }
             },
@@ -110,16 +115,15 @@ fun ToleranceScreen(
               contentAlignment = Alignment.Center,
               modifier = Modifier.fillMaxWidth().padding(32.dp),
           ) {
-            CircularProgressIndicator()
+            LoadingIndicator()
           }
         }
       } else if (recentTolerances.isNotEmpty() && searchedTolerance == null) {
         item(key = "recent_header") {
           Text(
               text = "Recent substances",
-              style = MaterialTheme.typography.labelLarge,
+              style = MaterialTheme.typography.labelLargeEmphasized,
               color = MaterialTheme.colorScheme.primary,
-              fontWeight = FontWeight.SemiBold,
               modifier =
                   Modifier.fillMaxWidth()
                       .padding(horizontal = horizontalPadding)
@@ -206,8 +210,8 @@ private fun SearchSection(
   Column {
     Surface(
         modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding, vertical = 8.dp),
-        shape = RoundedCornerShape(16.dp),
-        tonalElevation = 3.dp,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
       TextField(
           value = searchText,
@@ -215,9 +219,7 @@ private fun SearchSection(
             onSearchTextChange(it)
             expanded = true
           },
-          leadingIcon = {
-            Icon(Icons.Default.Search, contentDescription = "Search")
-          },
+          leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
           trailingIcon = {
             if (searchText.isNotEmpty()) {
               IconButton(onClick = { onSearchTextChange("") }) {
@@ -237,6 +239,8 @@ private fun SearchSection(
           singleLine = true,
           colors =
               TextFieldDefaults.colors(
+                  focusedContainerColor = Color.Transparent,
+                  unfocusedContainerColor = Color.Transparent,
                   focusedIndicatorColor = Color.Transparent,
                   unfocusedIndicatorColor = Color.Transparent,
               ),
@@ -271,7 +275,11 @@ private fun ToleranceSummaryCard(
   val daysLeft = estimate.daysUntilClear(now)
   val isCleared = estimate.toleranceLevel < 0.05f
 
-  ElevatedCard(modifier = modifier.fillMaxWidth()) {
+  Surface(
+      modifier = modifier.fillMaxWidth(),
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
     Column(
         modifier = Modifier.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -357,7 +365,11 @@ private fun ToleranceDetailCard(
   val daysLeft = estimate.daysUntilClear(now)
   val isCleared = estimate.toleranceLevel < 0.05f
 
-  ElevatedCard(modifier = modifier.fillMaxWidth()) {
+  Surface(
+      modifier = modifier.fillMaxWidth(),
+      shape = MaterialTheme.shapes.large,
+      color = MaterialTheme.colorScheme.surfaceContainer,
+  ) {
     Column(
         modifier = Modifier.padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
