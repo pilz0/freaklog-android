@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024-2025.
+ * Copyright (c) 2024-2026.
  * This file is part of FreakLog.
  *
  * FreakLog is free software: you can redistribute it and/or modify
@@ -15,30 +15,29 @@ import foo.pilz.freaklog.data.room.experiences.relations.CustomSubstanceWithEver
 import foo.pilz.freaklog.data.substances.AdministrationRoute
 import foo.pilz.freaklog.data.substances.classes.Substance
 import foo.pilz.freaklog.data.substances.classes.roa.RoaDuration
-import foo.pilz.freaklog.ui.graph.scene.builders.LinearPiece
-import foo.pilz.freaklog.ui.graph.scene.builders.sumLinearPiecesAt
+import foo.pilz.freaklog.ui.graph.scene.builders.CurveSegment
+import foo.pilz.freaklog.ui.graph.scene.builders.NormalizedTimeRange
+import foo.pilz.freaklog.ui.graph.scene.builders.RawIngestion
+import foo.pilz.freaklog.ui.graph.scene.builders.RawPoint
+import foo.pilz.freaklog.ui.graph.scene.builders.TimelineShape
+import foo.pilz.freaklog.ui.graph.scene.builders.buildRawCurve
+import foo.pilz.freaklog.ui.graph.scene.builders.buildRawTimeRanges
+import foo.pilz.freaklog.ui.graph.scene.builders.normalizeCurve
+import foo.pilz.freaklog.ui.graph.scene.builders.rangeWeightToUse
+import foo.pilz.freaklog.ui.graph.scene.builders.selectTimelineShape
 import java.time.Duration
 import java.time.Instant
+import java.util.Locale
+import kotlin.math.max
 
 /**
  * Pure-Kotlin model that turns a list of recent ingestions into the data needed to draw the
  * timeline graph in the home-screen widget.
  *
- * The widget runs in a [androidx.work.CoroutineWorker] without access to a Compose
- * [androidx.compose.ui.graphics.drawscope.DrawScope], so this model deliberately stays free of
- * Android / Compose dependencies and produces plain lists of sample points which the worker can
- * draw onto a [android.graphics.Canvas].
- *
- * Compared to the previous implementation, the model:
- * * picks an **adaptive time window** that contains all currently-active effects (including a small
- *   lookback before the earliest active ingestion and a small lookahead past the latest predicted
- *   offset end) instead of a fixed -2h..+3h window;
- * * **sums overlapping doses of the same substance** so two doses an hour apart produce one taller
- *   curve, mirroring the in-app
- *   [foo.pilz.freaklog.ui.tabs.journal.experience.timeline.drawables.timelines.FullTimelines];
- * * uses the substance's actual min/max [RoaDuration] ranges (with `horizontalWeight = 0.5`)
- *   instead of hard-coded fallback values, only falling back to a total-duration triangle when full
- *   RoA data is unavailable.
+ * Reuses the in-app [TimelineShape] / [buildRawCurve] engine so the widget renders all 8 RoA
+ * duration shapes, true quadratic Bezier curves, mixed solid+dotted segments, time-range bands,
+ * dose-relative heights, and dose superposition identically to the app. Substances without any
+ * duration data ([TimelineShape.None]) never produce a fabricated curve or stretch the window.
  */
 data class WidgetTimelineModel(
     /** Start of the visible window. */
@@ -47,7 +46,7 @@ data class WidgetTimelineModel(
     val windowEnd: Instant,
     /** Reference time used as the "now" marker. */
     val now: Instant,
-    /** One drawable per substance + route group. Heights are normalised to [0..1]. */
+    /** One drawable per substance + route group. Coordinates are normalized to `[0..1]`. */
     val groups: List<TimelineGroup>,
 ) {
   val widthInSeconds: Float
@@ -57,28 +56,25 @@ data class WidgetTimelineModel(
   val nowSecondsFromStart: Float
     get() = Duration.between(windowStart, now).seconds.toFloat()
 
-  /** True when there is at least one curve to draw. */
+  /** True when there is at least one real duration curve segment to draw. */
   val hasContent: Boolean
-    get() = groups.any { it.points.size >= 2 }
+    get() = groups.any { group -> group.segments.any { it.points.size >= 2 } }
 
   data class TimelineGroup(
       val color: AdaptiveColor,
-      /** True if drawn solidly (full RoA available); false for a dotted/uncertain shape. */
-      val isComplete: Boolean,
-      /**
-       * Sample points along the (already-summed) curve, sorted by `secondsFromStart`, in seconds
-       * relative to [windowStart]. Heights are in `[0..1]` after normalisation against the overall
-       * maximum across all groups.
-       */
-      val points: List<SamplePoint>,
-      /** Ingestion times in seconds relative to [windowStart] (for drawing dots). */
-      val ingestionDotsSecondsFromStart: List<Float>,
-  )
-
-  data class SamplePoint(
-      val secondsFromStart: Float,
-      val height: Float,
-  )
+      /** Normalized curve segments (`seconds` and `height` in `[0..1]`), preserving Beziers. */
+      val segments: List<CurveSegment>,
+      /** Normalized ingestion dot positions (`seconds` relative to window, `height` on curve). */
+      val ingestionDots: List<RawPoint>,
+      /** Normalized baseline bands for time-range ingestions. */
+      val timeRanges: List<NormalizedTimeRange>,
+      /** Normalized curve height at [now], or null if outside window or inactive at [now]. */
+      val nowHeightFraction: Float?,
+  ) {
+    /** True when all segments in this group are solid (no uncertain/dotted segments). */
+    val isComplete: Boolean
+      get() = segments.isNotEmpty() && segments.none { it.dotted }
+  }
 
   companion object {
     internal fun buildSubstanceDurations(
@@ -86,37 +82,37 @@ data class WidgetTimelineModel(
         customProfiles: Map<String, CustomSubstanceWithEverything>,
         useIntranasalForRectal: Boolean = false,
     ): Map<String, Map<AdministrationRoute, RoaDuration?>> =
-        substances.associate { substance ->
-          val base = substance.roas.associate { it.route to it.roaDuration }
-          val roas =
-              if (useIntranasalForRectal) {
-                val effectiveRectal =
-                    substance.getEffectiveRoa(AdministrationRoute.RECTAL, true)?.roaDuration
-                if (effectiveRectal != null) {
-                  base + (AdministrationRoute.RECTAL to effectiveRectal)
-                } else {
-                  base
-                }
-              } else {
-                base
-              }
-          substance.name to roas
+        customProfiles.mapValues { (_, profile) ->
+          val base = profile.durations.associate { it.route to it.toRoaDuration() }
+          if (useIntranasalForRectal) {
+            val candidate =
+                profile.durations.firstOrNull { it.route == AdministrationRoute.INSUFFLATED }
+                    ?: profile.durations.firstOrNull { it.route == AdministrationRoute.RECTAL }
+            val effectiveRectal = candidate?.toRoaDuration()
+            if (effectiveRectal != null) {
+              base + (AdministrationRoute.RECTAL to effectiveRectal)
+            } else {
+              base
+            }
+          } else {
+            base
+          }
         } +
-            customProfiles.mapValues { (_, profile) ->
-              val base = profile.durations.associate { it.route to it.toRoaDuration() }
-              if (useIntranasalForRectal) {
-                val candidate =
-                    profile.durations.firstOrNull { it.route == AdministrationRoute.INSUFFLATED }
-                        ?: profile.durations.firstOrNull { it.route == AdministrationRoute.RECTAL }
-                val effectiveRectal = candidate?.toRoaDuration()
-                if (effectiveRectal != null) {
-                  base + (AdministrationRoute.RECTAL to effectiveRectal)
-                } else {
-                  base
-                }
-              } else {
-                base
-              }
+            substances.associate { substance ->
+              val base = substance.roas.associate { it.route to it.roaDuration }
+              val roas =
+                  if (useIntranasalForRectal) {
+                    val effectiveRectal =
+                        substance.getEffectiveRoa(AdministrationRoute.RECTAL, true)?.roaDuration
+                    if (effectiveRectal != null) {
+                      base + (AdministrationRoute.RECTAL to effectiveRectal)
+                    } else {
+                      base
+                    }
+                  } else {
+                    base
+                  }
+              substance.name to roas
             }
 
     internal fun buildNormalizedDurationIndex(
@@ -125,7 +121,7 @@ data class WidgetTimelineModel(
       val normalized =
           LinkedHashMap<String, Map<AdministrationRoute, RoaDuration?>>(durationsBySubstance.size)
       for ((key, value) in durationsBySubstance) {
-        val cleanedKey = key.trim().lowercase()
+        val cleanedKey = key.trim().lowercase(Locale.ROOT)
         if (!normalized.containsKey(cleanedKey)) {
           normalized[cleanedKey] = value
         }
@@ -141,13 +137,11 @@ data class WidgetTimelineModel(
     ): RoaDuration? {
       val direct = durationsBySubstance[substanceName]?.get(route)
       if (direct != null) return direct
-      val cleaned = substanceName.trim().lowercase()
+      val cleaned = substanceName.trim().lowercase(Locale.ROOT)
       val matchedDurations =
           normalizedIndex?.get(cleaned)
               ?: durationsBySubstance.entries
-                  .firstOrNull {
-                    it.key.trim().equals(cleaned, ignoreCase = true)
-                  }
+                  .firstOrNull { it.key.trim().equals(cleaned, ignoreCase = true) }
                   ?.value
       return matchedDurations?.get(route)
     }
@@ -164,26 +158,54 @@ data class WidgetTimelineModel(
     private const val MAX_WINDOW_SECONDS = 24L * 60L * 60L // 24 hours
     /** Maximum lookback. */
     private const val MAX_LOOKBACK_SECONDS = 12L * 60L * 60L // 12 hours
-    /** Default total duration when nothing is known about a substance. */
+    /** Maximum future dot inclusion horizon. */
+    private const val MAX_FUTURE_SECONDS = 12L * 60L * 60L // 12 hours
+    /** Recency window for keeping durationless ingestions listed in the widget text. */
     internal const val DEFAULT_TOTAL_DURATION_SECONDS = 6L * 60L * 60L // 6 hours
     /** Drop ingestions whose effect ended this long before [now]. */
     internal const val INACTIVE_GRACE_SECONDS = 30L * 60L // 30 minutes
-    /** Number of curve sample points per substance group. */
-    private const val SAMPLES_PER_GROUP = 60
+    private const val MIN_NOW_MARKER_HEIGHT = 0.001f
 
     /**
      * @param now reference time used for "now" and active-ingestion filtering.
-     * @param ingestions all candidate ingestions (typically last 48h). The model filters out ones
-     *   whose effect already ended.
-     * @param durationsBySubstance per-substance route → [RoaDuration] map.
+     * @param ingestions all candidate ingestions (typically last 48h).
+     * @param durationsBySubstance per-substance route -> [RoaDuration] map.
+     * @param areSubstanceHeightsIndependent normalize each substance independently when true.
      */
     fun build(
         now: Instant,
         ingestions: List<IngestionInput>,
         durationsBySubstance: Map<String, Map<AdministrationRoute, RoaDuration?>>,
+        areSubstanceHeightsIndependent: Boolean = false,
     ): WidgetTimelineModel {
-      val resolved = resolveActiveIngestions(now, ingestions, durationsBySubstance)
-      if (resolved.isEmpty()) {
+      val normalizedIndex = buildNormalizedDurationIndex(durationsBySubstance)
+      val resolvedAll = ingestions.map { ing ->
+        val roa =
+            findRoaDuration(
+                durationsBySubstance,
+                ing.substanceName,
+                ing.route,
+                normalizedIndex,
+            )
+        val shape = selectTimelineShape(roa)
+        val rangeSeconds = rangeDurationSeconds(ing)
+        val endOffsetSeconds =
+            computeShapeEndOffsetSeconds(shape, ing.horizontalWeight, rangeSeconds)
+        ResolvedIngestion(
+            input = ing,
+            shape = shape,
+            rangeSeconds = rangeSeconds,
+            endOffsetSeconds = endOffsetSeconds,
+        )
+      }
+
+      val activeCurves = resolvedAll.filter { resolved ->
+        val endOffset = resolved.endOffsetSeconds ?: return@filter false
+        val endInstant = resolved.input.time.plusSeconds(endOffset.toLong())
+        endInstant.isAfter(now.minusSeconds(INACTIVE_GRACE_SECONDS))
+      }
+
+      if (activeCurves.isEmpty()) {
         return WidgetTimelineModel(
             windowStart = now.minusSeconds(DEFAULT_LOOKBACK_SECONDS),
             windowEnd = now.plusSeconds(DEFAULT_LOOKAHEAD_SECONDS),
@@ -192,38 +214,40 @@ data class WidgetTimelineModel(
         )
       }
 
-      val (windowStart, windowEnd) = computeAdaptiveWindow(now, resolved)
-      val groups = buildNormalizedGroups(windowStart, windowEnd, resolved)
+      val (windowStart, windowEnd) = computeAdaptiveWindow(now, activeCurves)
+      val widthInSeconds =
+          Duration.between(windowStart, windowEnd).seconds.toFloat().coerceAtLeast(1f)
+      val nowFraction = Duration.between(windowStart, now).seconds.toFloat() / widthInSeconds
+
+      val curveGroups =
+          buildNormalizedCurveGroups(
+              windowStart = windowStart,
+              widthInSeconds = widthInSeconds,
+              nowFraction = nowFraction,
+              activeCurves = activeCurves,
+              areSubstanceHeightsIndependent = areSubstanceHeightsIndependent,
+          )
+      val durationlessDotGroups =
+          buildDurationlessDotGroups(
+              now = now,
+              windowStart = windowStart,
+              windowEnd = windowEnd,
+              widthInSeconds = widthInSeconds,
+              resolvedAll = resolvedAll,
+          )
 
       return WidgetTimelineModel(
           windowStart = windowStart,
           windowEnd = windowEnd,
           now = now,
-          groups = groups,
+          groups = curveGroups + durationlessDotGroups,
       )
     }
 
-    private fun resolveActiveIngestions(
-        now: Instant,
-        ingestions: List<IngestionInput>,
-        durationsBySubstance: Map<String, Map<AdministrationRoute, RoaDuration?>>,
-    ): List<ResolvedIngestion> {
-      val normalizedIndex = buildNormalizedDurationIndex(durationsBySubstance)
-      return ingestions
-          .map { ing ->
-            val roa =
-                findRoaDuration(
-                    durationsBySubstance,
-                    ing.substanceName,
-                    ing.route,
-                    normalizedIndex,
-                )
-            ResolvedIngestion(input = ing, shape = resolveShape(roa))
-          }
-          .filter { resolved ->
-            val end = resolved.input.time.plusSeconds(resolved.shape.totalSeconds.toLong())
-            end.isAfter(now.minusSeconds(INACTIVE_GRACE_SECONDS))
-          }
+    private fun rangeDurationSeconds(input: IngestionInput): Float {
+      val end = input.endTime ?: return 0f
+      if (!end.isAfter(input.time)) return 0f
+      return Duration.between(input.time, end).seconds.toFloat().coerceAtLeast(0f)
     }
 
     private fun computeAdaptiveWindow(
@@ -231,7 +255,9 @@ data class WidgetTimelineModel(
         resolved: List<ResolvedIngestion>,
     ): Pair<Instant, Instant> {
       val earliestStart = resolved.minOf { it.input.time }
-      val latestEnd = resolved.maxOf { it.input.time.plusSeconds(it.shape.totalSeconds.toLong()) }
+      val latestEnd = resolved.maxOf { item ->
+        item.input.time.plusSeconds((item.endOffsetSeconds ?: 0f).toLong())
+      }
 
       val maxLookback = now.minusSeconds(MAX_LOOKBACK_SECONDS)
       val rawStart = earliestStart.minusSeconds(START_PADDING_SECONDS)
@@ -250,119 +276,386 @@ data class WidgetTimelineModel(
       return windowStart to windowEnd
     }
 
-    private fun buildNormalizedGroups(
+    private fun buildNormalizedCurveGroups(
         windowStart: Instant,
-        windowEnd: Instant,
-        resolved: List<ResolvedIngestion>,
+        widthInSeconds: Float,
+        nowFraction: Float,
+        activeCurves: List<ResolvedIngestion>,
+        areSubstanceHeightsIndependent: Boolean,
     ): List<TimelineGroup> {
       val rawGroups =
-          resolved
+          activeCurves
               .groupBy { GroupKey(it.input.substanceName, it.input.route) }
-              .map { (_, items) ->
+              .values
+              .map { items ->
+                val rawIngestions = items.map { item ->
+                  RawIngestion(
+                      startSeconds =
+                          Duration.between(windowStart, item.input.time).seconds.toFloat(),
+                      endSeconds =
+                          item.input.endTime
+                              ?.takeIf { it.isAfter(item.input.time) }
+                              ?.let {
+                                Duration.between(windowStart, it).seconds.toFloat()
+                              },
+                      horizontalWeight = item.input.horizontalWeight.coerceIn(0f, 1f),
+                      height = item.input.height.takeIf { it.isFinite() && it >= 0f } ?: 1f,
+                  )
+                }
+                val shape = items.first().shape
                 RawGroup(
                     color = items.first().input.color,
-                    isComplete = items.first().shape is Shape.Full,
-                    segments = items.flatMap { it.toLineSegments(windowStart) },
-                    ingestionXs =
-                        items.map {
-                          Duration.between(windowStart, it.input.time).seconds.toFloat()
-                        },
+                    rawCurve = buildRawCurve(shape, rawIngestions),
+                    rawTimeRanges = buildRawTimeRanges(rawIngestions),
                 )
               }
 
-      val widthInSeconds =
-          Duration.between(windowStart, windowEnd).seconds.toFloat().coerceAtLeast(1f)
-      val sampledGroups = rawGroups.map { group ->
-        group to
-            sampleSummedCurve(
-                segments = group.segments,
-                fromSeconds = 0f,
-                toSeconds = widthInSeconds,
-                samples = SAMPLES_PER_GROUP,
-            )
-      }
+      val overallMax = rawGroups.maxOfOrNull { it.rawCurve.nonNormalisedHeight } ?: 1f
+      val safeOverallMax = if (overallMax.isFinite() && overallMax > 0f) overallMax else 1f
 
-      val overallMax = sampledGroups.flatMap { it.second }.maxOfOrNull { it.height } ?: 1f
-      val divisor = if (overallMax > 0f) overallMax else 1f
-
-      return sampledGroups.map { (group, points) ->
+      return rawGroups.map { group ->
+        val refHeight =
+            if (areSubstanceHeightsIndependent) {
+              group.rawCurve.nonNormalisedHeight
+            } else {
+              safeOverallMax
+            }
+        val normalized = normalizeCurve(group.rawCurve, refHeight, widthInSeconds)
+        val normalizedRanges =
+            group.rawTimeRanges.map {
+              NormalizedTimeRange(
+                  startFraction = it.startSeconds / widthInSeconds,
+                  endFraction = it.endSeconds / widthInSeconds,
+                  intersectionCount = it.intersectionCount,
+              )
+            }
         TimelineGroup(
             color = group.color,
-            isComplete = group.isComplete,
-            points =
-                points.map {
-                  SamplePoint(
-                      secondsFromStart = it.secondsFromStart,
-                      height = (it.height / divisor).coerceIn(0f, 1f),
-                  )
-                },
-            ingestionDotsSecondsFromStart = group.ingestionXs,
+            segments = normalized.segments,
+            ingestionDots = normalized.ingestionDots,
+            timeRanges = normalizedRanges,
+            nowHeightFraction = evaluateCurveAtFraction(normalized.segments, nowFraction),
         )
       }
     }
 
-    private fun resolveShape(roa: RoaDuration?): Shape {
-      if (roa != null) {
-        val onset = roa.onset?.toRange()
-        val comeup = roa.comeup?.toRange()
-        val peak = roa.peak?.toRange()
-        val offset = roa.offset?.toRange()
-        if (onset != null && comeup != null && peak != null && offset != null) {
-          return Shape.Full(onset, comeup, peak, offset)
-        }
-        val total = roa.total?.toRange()
-        if (total != null) {
-          return Shape.TotalOnly(total)
-        }
+    private fun buildDurationlessDotGroups(
+        now: Instant,
+        windowStart: Instant,
+        windowEnd: Instant,
+        widthInSeconds: Float,
+        resolvedAll: List<ResolvedIngestion>,
+    ): List<TimelineGroup> {
+      val cutoff = now.minusSeconds(DEFAULT_TOTAL_DURATION_SECONDS + INACTIVE_GRACE_SECONDS)
+      val maxFuture = now.plusSeconds(MAX_FUTURE_SECONDS)
+      val dots = resolvedAll.filter { item ->
+        item.shape is TimelineShape.None &&
+            item.input.time.isAfter(cutoff) &&
+            !item.input.time.isAfter(maxFuture) &&
+            !item.input.time.isBefore(windowStart) &&
+            !item.input.time.isAfter(windowEnd)
       }
-      return Shape.TotalOnly(
-          Range(DEFAULT_TOTAL_DURATION_SECONDS.toFloat(), DEFAULT_TOTAL_DURATION_SECONDS.toFloat())
-      )
+      if (dots.isEmpty()) return emptyList()
+      return dots
+          .groupBy { GroupKey(it.input.substanceName, it.input.route) }
+          .values
+          .map { items ->
+            TimelineGroup(
+                color = items.first().input.color,
+                segments = emptyList(),
+                ingestionDots =
+                    items.map { item ->
+                      val sec = Duration.between(windowStart, item.input.time).seconds.toFloat()
+                      RawPoint(seconds = sec / widthInSeconds, height = 0f, isIngestionDot = true)
+                    },
+                timeRanges = emptyList(),
+                nowHeightFraction = null,
+            )
+          }
+    }
+
+    private fun computeShapeEndOffsetSeconds(
+        shape: TimelineShape,
+        horizontalWeight: Float,
+        rangeSeconds: Float = 0f,
+    ): Float? {
+      val w = horizontalWeight.coerceIn(0f, 1f)
+      val safeRange = rangeSeconds.coerceAtLeast(0f)
+      return when (shape) {
+        is TimelineShape.Full -> {
+          val weightToUse =
+              if (safeRange > 0f) rangeWeightToUse(safeRange, shape.peak.minInSeconds, w) else w
+          safeRange +
+              shape.onset.interpolateAtValueInSeconds(0.5f) +
+              shape.comeup.interpolateAtValueInSeconds(0.5f) +
+              shape.peak.interpolateAtValueInSeconds(weightToUse) +
+              shape.offset.interpolateAtValueInSeconds(weightToUse)
+        }
+        is TimelineShape.OnsetComeupPeakTotal ->
+            safeRange +
+                max(
+                    shape.onset.interpolateAtValueInSeconds(0.5f) +
+                        shape.comeup.interpolateAtValueInSeconds(0.5f) +
+                        shape.peak.interpolateAtValueInSeconds(w),
+                    shape.total.interpolateAtValueInSeconds(w),
+                )
+        is TimelineShape.OnsetComeupTotal ->
+            safeRange +
+                max(
+                    shape.onset.interpolateAtValueInSeconds(0.5f) +
+                        shape.comeup.interpolateAtValueInSeconds(0.5f),
+                    shape.total.interpolateAtValueInSeconds(w),
+                )
+        is TimelineShape.OnsetTotal ->
+            safeRange +
+                max(
+                    shape.onset.interpolateAtValueInSeconds(0.5f),
+                    shape.total.interpolateAtValueInSeconds(w),
+                )
+        is TimelineShape.Total -> safeRange + shape.total.interpolateAtValueInSeconds(w)
+        is TimelineShape.OnsetComeupPeak ->
+            safeRange +
+                shape.onset.interpolateAtValueInSeconds(0.5f) +
+                shape.comeup.interpolateAtValueInSeconds(0.5f) +
+                shape.peak.interpolateAtValueInSeconds(w)
+        is TimelineShape.OnsetComeup ->
+            safeRange +
+                shape.onset.interpolateAtValueInSeconds(0.5f) +
+                shape.comeup.interpolateAtValueInSeconds(0.5f)
+        // stretchedRangeSegments leaves Onset unshifted because it never rises above zero.
+        is TimelineShape.Onset -> shape.onset.interpolateAtValueInSeconds(0.5f)
+        TimelineShape.None -> null
+      }
     }
 
     /**
      * Determines the current [IngestionPhase] for a single ingestion and its [RoaDuration]. This is
-     * the single source of truth used by both the graph model (for filtering) and the widget text
-     * lines (for phase labels), so the two never diverge.
-     *
-     * @param elapsedSeconds seconds that have elapsed since the ingestion time (negative means the
-     *   ingestion is in the future).
-     * @param roa the substance RoA duration data, or null if unknown.
+     * the single source of truth shared between the graph model and the widget text lines.
      */
     fun resolveIngestionPhase(
         elapsedSeconds: Float,
         roa: RoaDuration?,
+        horizontalWeight: Float = 0.5f,
+        endTimeOffsetSeconds: Float = 0f,
     ): IngestionPhase {
-      val shape = resolveShape(roa)
-      return when (shape) {
-        is Shape.Full -> {
-          val onsetEnd = shape.onset.interpolate(0.5f)
-          val comeupEnd = onsetEnd + shape.comeup.interpolate(0.5f)
-          val peakEnd = comeupEnd + shape.peak.interpolate(0.5f)
-          val offsetEnd = peakEnd + shape.offset.interpolate(0.5f)
-          when {
-            elapsedSeconds < 0f -> IngestionPhase.NotStarted
-            elapsedSeconds < onsetEnd ->
-                IngestionPhase.Onset(peakInSeconds = comeupEnd - elapsedSeconds)
-            elapsedSeconds < comeupEnd ->
-                IngestionPhase.Comeup(peakInSeconds = comeupEnd - elapsedSeconds)
-            elapsedSeconds < peakEnd ->
-                IngestionPhase.Peak(remainingSeconds = peakEnd - elapsedSeconds)
-            elapsedSeconds < offsetEnd + INACTIVE_GRACE_SECONDS ->
-                IngestionPhase.Offset(remainingSeconds = offsetEnd - elapsedSeconds)
-            else -> IngestionPhase.Finished
-          }
+      if (elapsedSeconds < 0f) return IngestionPhase.NotStarted
+      val shape = selectTimelineShape(roa)
+      if (shape is TimelineShape.None) {
+        return if (elapsedSeconds < DEFAULT_TOTAL_DURATION_SECONDS + INACTIVE_GRACE_SECONDS) {
+          IngestionPhase.UnknownDuration
+        } else {
+          IngestionPhase.Finished
         }
-        is Shape.TotalOnly -> {
-          val totalEnd = shape.totalSeconds
-          when {
-            elapsedSeconds < 0f -> IngestionPhase.NotStarted
-            elapsedSeconds < totalEnd + INACTIVE_GRACE_SECONDS ->
-                IngestionPhase.Active(remainingSeconds = totalEnd - elapsedSeconds)
-            else -> IngestionPhase.Finished
+      }
+      val rangeSeconds = endTimeOffsetSeconds.coerceAtLeast(0f)
+      val w = horizontalWeight.coerceIn(0f, 1f)
+      return phaseForShape(shape, elapsedSeconds, rangeSeconds, w)
+    }
+
+    private fun phaseForShape(
+        shape: TimelineShape,
+        elapsedSeconds: Float,
+        rangeSeconds: Float,
+        w: Float,
+    ): IngestionPhase =
+        when (shape) {
+          is TimelineShape.Full -> phaseForFullRange(shape, elapsedSeconds, rangeSeconds, w)
+          is TimelineShape.OnsetComeupPeakTotal,
+          is TimelineShape.OnsetComeupTotal,
+          is TimelineShape.OnsetTotal,
+          is TimelineShape.Total ->
+              phaseForPartialWithTotal(shape, elapsedSeconds - rangeSeconds, w)
+          is TimelineShape.OnsetComeupPeak,
+          is TimelineShape.OnsetComeup,
+          is TimelineShape.Onset -> phaseForOpenEnded(shape, elapsedSeconds, rangeSeconds, w)
+          TimelineShape.None -> IngestionPhase.UnknownDuration
+        }
+
+    private fun phaseForFullRange(
+        shape: TimelineShape.Full,
+        elapsedSeconds: Float,
+        rangeSeconds: Float,
+        w: Float,
+    ): IngestionPhase {
+      val onset = shape.onset.interpolateAtValueInSeconds(0.5f)
+      val comeup = shape.comeup.interpolateAtValueInSeconds(0.5f)
+      val weightToUse =
+          if (rangeSeconds > 0f) rangeWeightToUse(rangeSeconds, shape.peak.minInSeconds, w) else w
+      val peak = shape.peak.interpolateAtValueInSeconds(weightToUse)
+      val offset = shape.offset.interpolateAtValueInSeconds(weightToUse)
+      // Onset stays anchored to ingestion start; intake range stretches comeup completion.
+      val onsetEnd = onset
+      val comeupEnd = rangeSeconds + onset + comeup
+      val peakEnd = comeupEnd + peak
+      val offsetEnd = peakEnd + offset
+      return phaseForBoundaries(elapsedSeconds, onsetEnd, comeupEnd, peakEnd, offsetEnd)
+    }
+
+    private fun phaseForPartialWithTotal(
+        shape: TimelineShape,
+        effElapsed: Float,
+        w: Float,
+    ): IngestionPhase =
+        when (shape) {
+          is TimelineShape.OnsetComeupPeakTotal -> {
+            val onsetEnd = shape.onset.interpolateAtValueInSeconds(0.5f)
+            val comeupEnd = onsetEnd + shape.comeup.interpolateAtValueInSeconds(0.5f)
+            val peakEnd = comeupEnd + shape.peak.interpolateAtValueInSeconds(w)
+            val offsetEnd = max(peakEnd, shape.total.interpolateAtValueInSeconds(w))
+            phaseForBoundaries(effElapsed, onsetEnd, comeupEnd, peakEnd, offsetEnd)
+          }
+          is TimelineShape.OnsetComeupTotal -> {
+            val onsetEnd = shape.onset.interpolateAtValueInSeconds(0.5f)
+            val comeupEnd = onsetEnd + shape.comeup.interpolateAtValueInSeconds(0.5f)
+            val totalEnd = max(comeupEnd, shape.total.interpolateAtValueInSeconds(w))
+            when {
+              effElapsed < onsetEnd -> IngestionPhase.Onset(peakInSeconds = comeupEnd - effElapsed)
+              effElapsed < comeupEnd ->
+                  IngestionPhase.Comeup(peakInSeconds = comeupEnd - effElapsed)
+              effElapsed < totalEnd + INACTIVE_GRACE_SECONDS ->
+                  IngestionPhase.Active(remainingSeconds = totalEnd - effElapsed)
+              else -> IngestionPhase.Finished
+            }
+          }
+          is TimelineShape.OnsetTotal -> {
+            val onsetEnd = shape.onset.interpolateAtValueInSeconds(0.5f)
+            val totalEnd = max(onsetEnd, shape.total.interpolateAtValueInSeconds(w))
+            when {
+              effElapsed < onsetEnd ->
+                  IngestionPhase.Onset(
+                      peakInSeconds = (totalEnd * 0.5f - effElapsed).coerceAtLeast(0f)
+                  )
+              effElapsed < totalEnd + INACTIVE_GRACE_SECONDS ->
+                  IngestionPhase.Active(remainingSeconds = totalEnd - effElapsed)
+              else -> IngestionPhase.Finished
+            }
+          }
+          is TimelineShape.Total -> {
+            val totalEnd = shape.total.interpolateAtValueInSeconds(w)
+            if (effElapsed < totalEnd + INACTIVE_GRACE_SECONDS) {
+              IngestionPhase.Active(remainingSeconds = totalEnd - effElapsed)
+            } else {
+              IngestionPhase.Finished
+            }
+          }
+          else -> IngestionPhase.UnknownDuration
+        }
+
+    private fun phaseForOpenEnded(
+        shape: TimelineShape,
+        elapsedSeconds: Float,
+        rangeSeconds: Float,
+        w: Float,
+    ): IngestionPhase =
+        when (shape) {
+          is TimelineShape.OnsetComeupPeak -> {
+            val effElapsed = elapsedSeconds - rangeSeconds
+            val onsetEnd = shape.onset.interpolateAtValueInSeconds(0.5f)
+            val comeupEnd = onsetEnd + shape.comeup.interpolateAtValueInSeconds(0.5f)
+            val peakEnd = comeupEnd + shape.peak.interpolateAtValueInSeconds(w)
+            when {
+              effElapsed < onsetEnd -> IngestionPhase.Onset(peakInSeconds = comeupEnd - effElapsed)
+              effElapsed < comeupEnd ->
+                  IngestionPhase.Comeup(peakInSeconds = comeupEnd - effElapsed)
+              effElapsed < peakEnd + INACTIVE_GRACE_SECONDS ->
+                  IngestionPhase.Peak(remainingSeconds = (peakEnd - effElapsed).coerceAtLeast(0f))
+              else -> IngestionPhase.Finished
+            }
+          }
+          is TimelineShape.OnsetComeup -> {
+            val effElapsed = elapsedSeconds - rangeSeconds
+            val onsetEnd = shape.onset.interpolateAtValueInSeconds(0.5f)
+            val comeupEnd = onsetEnd + shape.comeup.interpolateAtValueInSeconds(0.5f)
+            when {
+              effElapsed < onsetEnd -> IngestionPhase.Onset(peakInSeconds = comeupEnd - effElapsed)
+              effElapsed < comeupEnd + INACTIVE_GRACE_SECONDS ->
+                  IngestionPhase.Comeup(peakInSeconds = (comeupEnd - effElapsed).coerceAtLeast(0f))
+              else -> IngestionPhase.Finished
+            }
+          }
+          is TimelineShape.Onset -> {
+            val onsetEnd = shape.onset.interpolateAtValueInSeconds(0.5f)
+            if (elapsedSeconds < onsetEnd + INACTIVE_GRACE_SECONDS) {
+              IngestionPhase.Onset(peakInSeconds = (onsetEnd - elapsedSeconds).coerceAtLeast(0f))
+            } else {
+              IngestionPhase.Finished
+            }
+          }
+          else -> IngestionPhase.UnknownDuration
+        }
+
+    private fun phaseForBoundaries(
+        effElapsed: Float,
+        onsetEnd: Float,
+        comeupEnd: Float,
+        peakEnd: Float,
+        offsetEnd: Float,
+    ): IngestionPhase =
+        when {
+          effElapsed < onsetEnd -> IngestionPhase.Onset(peakInSeconds = comeupEnd - effElapsed)
+          effElapsed < comeupEnd -> IngestionPhase.Comeup(peakInSeconds = comeupEnd - effElapsed)
+          effElapsed < peakEnd -> IngestionPhase.Peak(remainingSeconds = peakEnd - effElapsed)
+          effElapsed < offsetEnd + INACTIVE_GRACE_SECONDS ->
+              IngestionPhase.Offset(remainingSeconds = offsetEnd - effElapsed)
+          else -> IngestionPhase.Finished
+        }
+
+    internal fun evaluateCurveAtFraction(
+        segments: List<CurveSegment>,
+        xFraction: Float,
+    ): Float? {
+      if (segments.isEmpty() || !xFraction.isFinite() || xFraction < 0f || xFraction > 1f) {
+        return null
+      }
+      var bestHeight: Float? = null
+      for (segment in segments) {
+        val points = segment.points
+        for (i in 1 until points.size) {
+          val y = evaluateSegmentSpan(points[i - 1], points[i], xFraction) ?: continue
+          if (bestHeight == null || y > bestHeight) {
+            bestHeight = y
           }
         }
       }
+      return bestHeight?.coerceIn(0f, 1f)?.takeIf { it > MIN_NOW_MARKER_HEIGHT }
+    }
+
+    private fun evaluateSegmentSpan(p0: RawPoint, p1: RawPoint, x: Float): Float? {
+      val x0 = p0.seconds
+      val y0 = p0.height
+      val x1 = p1.seconds
+      val y1 = p1.height
+      val cx = p1.controlSeconds
+      val cy = p1.controlHeight
+      if (cx != null && cy != null) {
+        val minX = minOf(x0, cx, x1)
+        val maxX = maxOf(x0, cx, x1)
+        if (x < minX || x > maxX) return null
+        if (maxX <= minX) return maxOf(y0, y1)
+        val t = solveQuadBezierT(x0, cx, x1, x)
+        val mt = 1f - t
+        return mt * mt * y0 + 2f * mt * t * cy + t * t * y1
+      }
+      if (x1 <= x0 || x < x0 || x > x1) return null
+      val t = (x - x0) / (x1 - x0)
+      return y0 + (y1 - y0) * t
+    }
+
+    private fun solveQuadBezierT(x0: Float, cx: Float, x1: Float, targetX: Float): Float {
+      var low = 0f
+      var high = 1f
+      val increasing = x1 >= x0
+      repeat(20) {
+        val mid = (low + high) * 0.5f
+        val mt = 1f - mid
+        val valX = mt * mt * x0 + 2f * mt * mid * cx + mid * mid * x1
+        if ((increasing && valX < targetX) || (!increasing && valX > targetX)) {
+          low = mid
+        } else {
+          high = mid
+        }
+      }
+      return (low + high) * 0.5f
     }
   }
 
@@ -372,154 +665,25 @@ data class WidgetTimelineModel(
       val route: AdministrationRoute,
       val time: Instant,
       val color: AdaptiveColor,
+      val endTime: Instant? = null,
+      val height: Float = 1f,
+      val horizontalWeight: Float = 0.5f,
   )
 
   private data class GroupKey(val substanceName: String, val route: AdministrationRoute)
 
   private data class RawGroup(
       val color: AdaptiveColor,
-      val isComplete: Boolean,
-      val segments: List<LineSegment>,
-      val ingestionXs: List<Float>,
+      val rawCurve: foo.pilz.freaklog.ui.graph.scene.builders.RawTimelineCurve,
+      val rawTimeRanges: List<foo.pilz.freaklog.ui.graph.scene.builders.RawTimeRange>,
   )
 
   private data class ResolvedIngestion(
       val input: IngestionInput,
-      val shape: Shape,
-  ) {
-    fun toLineSegments(windowStart: Instant): List<LineSegment> {
-      val startX = Duration.between(windowStart, input.time).seconds.toFloat()
-      return shape.toLineSegments(startX, height = 1f)
-    }
-  }
-
-  /** Inclusive range of seconds. Always min <= max. */
-  internal data class Range(val minSeconds: Float, val maxSeconds: Float) {
-    fun interpolate(t: Float): Float = minSeconds + (maxSeconds - minSeconds) * t
-  }
-
-  /** A line segment in (x = seconds from window start, y = height) space. */
-  internal data class LineSegment(val x0: Float, val y0: Float, val x1: Float, val y1: Float) {
-    /**
-     * Half-open on the right so adjacent segments sharing an endpoint (e.g. comeup→peak) don't
-     * double-count at that x and create a 2x spike.
-     */
-    fun contains(x: Float): Boolean = x1 > x0 && x >= x0 && x < x1
-  }
-
-  internal sealed class Shape {
-    abstract val totalSeconds: Float
-
-    abstract fun toLineSegments(startX: Float, height: Float): List<LineSegment>
-
-    data class Full(
-        val onset: Range,
-        val comeup: Range,
-        val peak: Range,
-        val offset: Range,
-    ) : Shape() {
-      override val totalSeconds: Float
-        // Use median for the typical end-of-effect; horizontalWeight=0.5
-        get() =
-            onset.interpolate(0.5f) +
-                comeup.interpolate(0.5f) +
-                peak.interpolate(0.5f) +
-                offset.interpolate(0.5f)
-
-      override fun toLineSegments(startX: Float, height: Float): List<LineSegment> {
-        val onsetEnd = startX + onset.interpolate(0.5f)
-        val comeupEnd = onsetEnd + comeup.interpolate(0.5f)
-        val peakEnd = comeupEnd + peak.interpolate(0.5f)
-        val offsetEnd = peakEnd + offset.interpolate(0.5f)
-        return listOf(
-            // Flat zero through onset.
-            LineSegment(startX, 0f, onsetEnd, 0f),
-            // Comeup ramp.
-            LineSegment(onsetEnd, 0f, comeupEnd, height),
-            // Plateau peak.
-            LineSegment(comeupEnd, height, peakEnd, height),
-            // Offset ramp down.
-            LineSegment(peakEnd, height, offsetEnd, 0f),
-        )
-      }
-    }
-
-    data class TotalOnly(val total: Range) : Shape() {
-      override val totalSeconds: Float
-        get() = total.interpolate(0.5f)
-
-      override fun toLineSegments(startX: Float, height: Float): List<LineSegment> {
-        val totalSec = total.interpolate(0.5f)
-        if (totalSec <= 0f) return emptyList()
-        // Approximate the curve as a triangle peaking at 1/3 of the total duration.
-        val peakX = startX + totalSec * 0.33f
-        val endX = startX + totalSec
-        return listOf(
-            LineSegment(startX, 0f, peakX, height),
-            LineSegment(peakX, height, endX, 0f),
-        )
-      }
-    }
-  }
-}
-
-private fun foo.pilz.freaklog.data.substances.classes.roa.DurationRange.toRange():
-    WidgetTimelineModel.Range? {
-  val mn = minInSec
-  val mx = maxInSec
-  return if (mn != null && mx != null) WidgetTimelineModel.Range(mn, mx) else null
-}
-
-/**
- * Sample the *sum* of all line segments at evenly spaced x positions plus all segment endpoints
- * inside the window, so corners don't get smoothed out.
- */
-internal fun sampleSummedCurve(
-    segments: List<WidgetTimelineModel.LineSegment>,
-    fromSeconds: Float,
-    toSeconds: Float,
-    samples: Int,
-): List<WidgetTimelineModel.SamplePoint> {
-  if (segments.isEmpty() || toSeconds <= fromSeconds) return emptyList()
-  val sampleCount = (samples - 1).coerceAtLeast(0)
-  val raw = FloatArray(2 + sampleCount + segments.size * 2)
-  var len = 0
-  raw[len++] = fromSeconds
-  raw[len++] = toSeconds
-  if (samples > 1) {
-    val step = (toSeconds - fromSeconds) / samples
-    var i = 1
-    while (i < samples) {
-      raw[len++] = fromSeconds + step * i
-      i++
-    }
-  }
-  // Include corner x-coordinates so peaks/plateaus stay sharp.
-  for (s in segments) {
-    if (s.x0 in fromSeconds..toSeconds) raw[len++] = s.x0
-    if (s.x1 in fromSeconds..toSeconds) raw[len++] = s.x1
-  }
-  raw.sort(0, len)
-  val positions = ArrayList<Float>(len)
-  var prev = Float.NaN
-  for (i in 0 until len) {
-    val value = raw[i]
-    if (i == 0 || value != prev) {
-      positions.add(value)
-      prev = value
-    }
-  }
-  val pieces = segments.map { seg ->
-    val slope = (seg.y1.toDouble() - seg.y0) / (seg.x1.toDouble() - seg.x0)
-    LinearPiece(seg.x0, seg.x1, slope, seg.y0 - slope * seg.x0)
-  }
-  val totals = sumLinearPiecesAt(pieces, positions)
-  return positions.mapIndexed { i, x ->
-    WidgetTimelineModel.SamplePoint(
-        secondsFromStart = x,
-        height = totals[i].toFloat().coerceAtLeast(0f),
-    )
-  }
+      val shape: TimelineShape,
+      val rangeSeconds: Float,
+      val endOffsetSeconds: Float?,
+  )
 }
 
 /**
@@ -529,7 +693,7 @@ internal fun sampleSummedCurve(
  */
 sealed class IngestionPhase {
   /** Ingestion is in the future. */
-  object NotStarted : IngestionPhase()
+  data object NotStarted : IngestionPhase()
 
   /** In onset phase; [peakInSeconds] until the peak starts. */
   data class Onset(val peakInSeconds: Float) : IngestionPhase()
@@ -544,11 +708,17 @@ sealed class IngestionPhase {
   data class Offset(val remainingSeconds: Float) : IngestionPhase()
 
   /**
-   * Total-only substance (no full RoA data): still nominally active according to the total
+   * Partial/total-only substance with real duration data: nominally active according to its total
    * duration + grace window. [remainingSeconds] may be negative once past predicted end.
    */
   data class Active(val remainingSeconds: Float) : IngestionPhase()
 
+  /**
+   * Substance has no duration data at all — listed while recent without any fake countdown or
+   * fabricated curve.
+   */
+  data object UnknownDuration : IngestionPhase()
+
   /** Effect ended and grace period elapsed — ingestion should be hidden. */
-  object Finished : IngestionPhase()
+  data object Finished : IngestionPhase()
 }

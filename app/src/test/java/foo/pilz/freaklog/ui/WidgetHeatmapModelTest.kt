@@ -245,4 +245,26 @@ class WidgetHeatmapModelTest {
       assertTrue("column ${label.column} is not the month's first Sunday", sunday.dayOfMonth <= 7)
     }
   }
+
+  @Test
+  fun `cells mark today and future days accurately for mid-week today`() {
+    val tuesday = LocalDate.of(2024, 6, 11)
+    val model = WidgetHeatmapModel.build(today = tuesday, ingestionDates = emptyList())
+    val todayCells = model.cells.filter { it.isToday }
+    assertEquals(1, todayCells.size)
+    assertEquals(tuesday, todayCells.single().date)
+    val futureCells = model.cells.filter { it.isFuture }
+    assertEquals(4, futureCells.size)
+    assertTrue(futureCells.all { it.date.isAfter(tuesday) })
+    assertTrue(model.cells.filter { !it.date.isAfter(tuesday) }.none { it.isFuture })
+  }
+
+  @Test
+  fun `month labels drop crowded partial leading month and keep minimum spacing`() {
+    val model = WidgetHeatmapModel.build(today = today, ingestionDates = emptyList())
+    for (i in 0 until model.monthLabels.size - 1) {
+      val gap = model.monthLabels[i + 1].column - model.monthLabels[i].column
+      assertTrue("month labels must be at least 3 columns apart, got $gap", gap >= 3)
+    }
+  }
 }

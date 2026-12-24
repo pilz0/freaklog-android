@@ -19,18 +19,25 @@
 package foo.pilz.freaklog.di
 
 import android.app.Application
+import android.database.ContentObserver
 import android.util.Log
 import dagger.hilt.android.HiltAndroidApp
 import foo.pilz.freaklog.data.anodyne.AnodyneInstance
 import foo.pilz.freaklog.data.room.experiences.CustomSubstanceProfiles
 import foo.pilz.freaklog.data.room.webhooks.WebhookSeeder
 import foo.pilz.freaklog.data.substances.repositories.SubstanceRepository
+import foo.pilz.freaklog.provider.JournalContract
+import foo.pilz.freaklog.ui.refreshJournalWidgets
 import foo.pilz.freaklog.ui.tabs.journal.experience.notification.TimelineNotificationChannel
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 @HiltAndroidApp
@@ -48,9 +55,16 @@ class JournalApplication : Application() {
 
   @Inject lateinit var userPreferences: UserPreferences
 
+  private val widgetRefreshTriggers =
+      MutableSharedFlow<Unit>(
+          extraBufferCapacity = 1,
+          onBufferOverflow = BufferOverflow.DROP_OLDEST,
+      )
+
   override fun onCreate() {
     super.onCreate()
     TimelineNotificationChannel.create(this)
+    registerWidgetRefreshObserver()
     applicationScope.launch(Dispatchers.IO) { substanceRepository.preload() }
     applicationScope.launch {
       userPreferences.anodyneBaseUrlFlow.collect { AnodyneInstance.baseUrl = it }
@@ -67,5 +81,29 @@ class JournalApplication : Application() {
         Log.e("JournalApplication", "Webhook seeding failed", e)
       }
     }
+  }
+
+  private fun registerWidgetRefreshObserver() {
+    applicationScope.launch(Dispatchers.IO) {
+      widgetRefreshTriggers.collectLatest {
+        delay(WIDGET_REFRESH_DEBOUNCE_MS)
+        refreshJournalWidgets(this@JournalApplication)
+      }
+    }
+    val observer =
+        object : ContentObserver(null) {
+          override fun onChange(selfChange: Boolean) {
+            widgetRefreshTriggers.tryEmit(Unit)
+          }
+        }
+    contentResolver.registerContentObserver(
+        JournalContract.ingestionChangesUri(this),
+        true,
+        observer,
+    )
+  }
+
+  companion object {
+    private const val WIDGET_REFRESH_DEBOUNCE_MS = 500L
   }
 }

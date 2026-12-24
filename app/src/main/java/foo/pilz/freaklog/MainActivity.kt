@@ -30,10 +30,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
-import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
-import foo.pilz.freaklog.ui.MyAppWidget
 import foo.pilz.freaklog.ui.main.MainScreen
 import foo.pilz.freaklog.ui.tabs.journal.experience.notification.TimelineNotificationService.Companion.GLOBAL_TIMELINE_ID
 import foo.pilz.freaklog.ui.tabs.settings.lock.BiometricAuthManager
@@ -72,14 +70,7 @@ class MainActivity : FragmentActivity() {
     if (savedInstanceState == null) {
       // Update all widgets on launch
       lifecycleScope.launch(Dispatchers.IO) {
-        val manager = GlanceAppWidgetManager(this@MainActivity)
-        val glanceIds = manager.getGlanceIds(MyAppWidget::class.java)
-        glanceIds.forEach { glanceId ->
-          foo.pilz.freaklog.ui.enqueueRefresh(
-              context = this@MainActivity,
-              appWidgetId = manager.getAppWidgetId(glanceId),
-          )
-        }
+        foo.pilz.freaklog.ui.refreshJournalWidgets(this@MainActivity)
       }
 
       // Re-arm all reminder alarms on each launch. AlarmManager forgets alarms across

@@ -44,6 +44,8 @@ data class WidgetHeatmapModel(
       val count: Int,
       /** 0 = empty, 1..[INTENSITY_BUCKETS] otherwise. */
       val intensity: Int,
+      val isFuture: Boolean = false,
+      val isToday: Boolean = false,
   )
 
   data class MonthLabel(
@@ -96,6 +98,8 @@ data class WidgetHeatmapModel(
                   row = row,
                   count = count,
                   intensity = bucketForWithSqrtMax(count, sqrtMax),
+                  isFuture = date.isAfter(today),
+                  isToday = date == today,
               )
           )
           date = date.plusDays(1)
@@ -103,17 +107,19 @@ data class WidgetHeatmapModel(
         column++
       }
 
-      // Month labels: first column whose Sunday falls in each month.
-      val monthLabels = mutableListOf<MonthLabel>()
+      // Month labels: first column whose Sunday falls in each month, filtered so adjacent labels
+      // never collide on screen.
+      val rawMonthLabels = mutableListOf<MonthLabel>()
       var lastMonth: YearMonth? = null
       for (col in 0 until weeks) {
         val sunday = startDate.plusDays(col * 7L)
         val ym = YearMonth.from(sunday)
         if (ym != lastMonth) {
-          monthLabels.add(MonthLabel(month = ym.month, column = col))
+          rawMonthLabels.add(MonthLabel(month = ym.month, column = col))
           lastMonth = ym
         }
       }
+      val monthLabels = filterOverlappingMonthLabels(rawMonthLabels, weeks)
 
       return WidgetHeatmapModel(
           startDate = startDate,
@@ -132,6 +138,26 @@ data class WidgetHeatmapModel(
     internal fun bucketFor(count: Int, maxCount: Int): Int {
       if (count <= 0 || maxCount <= 0) return 0
       return bucketForWithSqrtMax(count, sqrt(maxCount.toDouble()))
+    }
+
+    private const val MIN_MONTH_LABEL_GAP_COLUMNS = 3
+
+    private fun filterOverlappingMonthLabels(
+        rawLabels: List<MonthLabel>,
+        weeks: Int,
+    ): List<MonthLabel> {
+      if (rawLabels.size <= 1 || weeks < 4) return rawLabels
+      val startIndex =
+          if (rawLabels[1].column - rawLabels[0].column < MIN_MONTH_LABEL_GAP_COLUMNS) 1 else 0
+      val filtered = mutableListOf<MonthLabel>()
+      for (i in startIndex until rawLabels.size) {
+        val candidate = rawLabels[i]
+        val prev = filtered.lastOrNull()
+        if (prev == null || candidate.column - prev.column >= MIN_MONTH_LABEL_GAP_COLUMNS) {
+          filtered.add(candidate)
+        }
+      }
+      return filtered
     }
 
     private fun bucketForWithSqrtMax(count: Int, sqrtMax: Double): Int {

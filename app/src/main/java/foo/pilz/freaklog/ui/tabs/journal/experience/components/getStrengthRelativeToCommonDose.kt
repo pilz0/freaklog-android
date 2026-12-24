@@ -20,6 +20,7 @@ package foo.pilz.freaklog.ui.tabs.journal.experience.components
 
 import foo.pilz.freaklog.data.room.experiences.relations.IngestionWithCompanionAndCustomUnit
 import foo.pilz.freaklog.data.substances.classes.roa.RoaDose
+import java.util.Locale
 import kotlin.math.max
 
 fun precomputeAverageDoses(
@@ -27,7 +28,7 @@ fun precomputeAverageDoses(
 ): Map<IngestionDoseKey, Double> {
   val groups = allIngestions.groupBy {
     IngestionDoseKey(
-        it.ingestion.substanceName.trim().lowercase(),
+        it.ingestion.substanceName.trim().lowercase(Locale.ROOT),
         it.ingestion.administrationRoute,
         RoaDose.normalizeUnitString(it.originalUnit),
     )
@@ -68,7 +69,7 @@ fun getStrengthRelativeToCommonDose(
 ): Double {
   val key =
       IngestionDoseKey(
-          ingestion.ingestion.substanceName.trim().lowercase(),
+          ingestion.ingestion.substanceName.trim().lowercase(Locale.ROOT),
           ingestion.ingestion.administrationRoute,
           RoaDose.normalizeUnitString(ingestion.originalUnit),
       )

@@ -45,7 +45,6 @@
     <ID>LongMethod:ExperienceViewModelTest.kt$ExperienceViewModelTest$@Test fun `useIntranasalForRectal substitutes insufflated roaDuration for rectal ingestion`()</ID>
     <ID>LongMethod:ExplainTimelineScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Preview @Composable fun ExplainTimelineScreen()</ID>
     <ID>LongMethod:FinishAddCustomUnitScreen.kt$@Composable fun EditCustomUnitSections( padding: PaddingValues, substanceName: String, administrationRoute: AdministrationRoute, numberOfIngestionsWithThisCustomUnit: Int?, roaDose: RoaDose?, name: String, onChangeOfName: (String) -&gt; Unit, doseText: String, onChangeDoseText: (String) -&gt; Unit, estimatedDoseStandardDeviationText: String, onChangeEstimatedDoseStandardDeviationText: (String) -&gt; Unit, isEstimate: Boolean, onChangeIsEstimate: (Boolean) -&gt; Unit, currentDoseClass: DoseClass?, isShowingUnitsField: Boolean, unit: String, onChangeOfUnits: (units: String) -&gt; Unit, unitPlural: String, onChangeOfUnitPlural: (unitPlural: String) -&gt; Unit, originalUnit: String, onChangeOfOriginalUnit: (String) -&gt; Unit, note: String, onChangeOfNote: (String) -&gt; Unit, isArchived: Boolean, onChangeOfIsArchived: (Boolean) -&gt; Unit, )</ID>
-    <ID>LongMethod:HeatmapWidgetProvider.kt$HeatmapWidgetWorker$private fun generateHeatmapGraph( context: Context, ingestionTimes: List&lt;Instant&gt;, appWidgetId: Int, ): String</ID>
     <ID>LongMethod:MDMACalculator.kt$@Composable private fun MDMAOptimalDoseSection()</ID>
     <ID>LongMethod:SaferHallucinogensScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Preview @Composable fun SaferHallucinogensScreen()</ID>
     <ID>LongMethod:SaferUseScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun SaferUseScreen( navigateToDrugTestingScreen: () -&gt; Unit, navigateToSaferHallucinogensScreen: () -&gt; Unit, navigateToVolumetricDosingScreen: () -&gt; Unit, navigateToDosageGuideScreen: () -&gt; Unit, navigateToDosageClassificationScreen: () -&gt; Unit, navigateToRouteExplanationScreen: () -&gt; Unit, navigateToReagentTestingScreen: () -&gt; Unit, navigateToSprayCalculatorScreen: () -&gt; Unit, )</ID>
@@ -60,7 +59,6 @@
     <ID>LongMethod:ToleranceScreen.kt$@Composable private fun ToleranceDetailCard( estimate: ToleranceEstimate, modifier: Modifier = Modifier, )</ID>
     <ID>LongMethod:ToleranceScreen.kt$@Composable private fun ToleranceSummaryCard( estimate: ToleranceEstimate, modifier: Modifier = Modifier, )</ID>
     <ID>LongMethod:ToleranceScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun ToleranceScreen( navigateBack: () -&gt; Unit, viewModel: ToleranceViewModel = hiltViewModel(), )</ID>
-    <ID>LongMethod:WidgetProvider.kt$MyAppWidget$@SuppressLint("RestrictedApi") override suspend fun provideGlance(context: Context, id: GlanceId)</ID>
     <ID>LongMethod:addIngestionGraph.kt$fun NavGraphBuilder.addIngestionGraph(navController: NavController)</ID>
     <ID>LongMethod:journalGraph.kt$fun NavGraphBuilder.journalGraph(navController: NavHostController)</ID>
     <ID>LongMethod:searchGraph.kt$fun NavGraphBuilder.searchGraph(navController: NavHostController)</ID>

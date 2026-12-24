@@ -15,6 +15,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import assertk.assertThat
 import assertk.assertions.containsExactly
+import assertk.assertions.containsOnly
 import assertk.assertions.hasSize
 import assertk.assertions.isEqualTo
 import foo.pilz.freaklog.data.room.AppDatabase
@@ -161,5 +162,47 @@ class ExperienceDaoTest {
         .containsExactly(
             WrappedEntry("Caffeine", EntityBuilders.FIXED_INSTANT, id, AdministrationRoute.ORAL)
         )
+  }
+
+  @Test
+  fun `own widget queries exclude other consumers and honor half-open bounds`() = runTest {
+    val t0 = Instant.parse("2026-07-01T00:00:00Z")
+    val t1 = t0.plusSeconds(3600)
+    val t2 = t0.plusSeconds(7200)
+    val expId = dao.insert(EntityBuilders.experience(title = "Shared")).toInt()
+    dao.insertIngestions(
+        listOf(
+            EntityBuilders.ingestion(
+                experienceId = expId,
+                substanceName = "Mine1",
+                time = t0,
+                consumerName = null,
+            ),
+            EntityBuilders.ingestion(
+                experienceId = expId,
+                substanceName = "Guest",
+                time = t1,
+                consumerName = "Alex",
+            ),
+            EntityBuilders.ingestion(
+                experienceId = expId,
+                substanceName = "Mine2",
+                time = t1.plusSeconds(60),
+                consumerName = null,
+            ),
+            EntityBuilders.ingestion(
+                experienceId = expId,
+                substanceName = "AtEnd",
+                time = t2,
+                consumerName = null,
+            ),
+        )
+    )
+
+    val times = dao.getOwnIngestionTimesBetween(t0, t2)
+    assertThat(times).containsExactly(t0, t1.plusSeconds(60))
+
+    val rows = dao.getOwnIngestionsWithCompanionsAndCustomUnits(t0, t2)
+    assertThat(rows.map { it.ingestion.substanceName }).containsOnly("Mine1", "Mine2")
   }
 }

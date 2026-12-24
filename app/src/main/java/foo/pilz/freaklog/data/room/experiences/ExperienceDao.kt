@@ -294,12 +294,28 @@ interface ExperienceDao {
   @Query("SELECT time FROM ingestion WHERE time >= :fromInstant AND time < :toInstant")
   suspend fun getIngestionTimesBetween(fromInstant: Instant, toInstant: Instant): List<Instant>
 
+  @Query(
+      "SELECT time FROM ingestion WHERE time >= :fromInstant AND time < :toInstant " +
+          "AND consumerName IS NULL ORDER BY time ASC"
+  )
+  suspend fun getOwnIngestionTimesBetween(fromInstant: Instant, toInstant: Instant): List<Instant>
+
   @Transaction
   @Query("SELECT * FROM ingestion WHERE time >= :fromInstant AND time < :toInstant")
   suspend fun getIngestionsWithCompanions(
       fromInstant: Instant,
       toInstant: Instant,
   ): List<IngestionWithCompanion>
+
+  @Transaction
+  @Query(
+      "SELECT * FROM ingestion WHERE time >= :fromInstant AND time < :toInstant " +
+          "AND consumerName IS NULL"
+  )
+  suspend fun getOwnIngestionsWithCompanionsAndCustomUnits(
+      fromInstant: Instant,
+      toInstant: Instant,
+  ): List<IngestionWithCompanionAndCustomUnit>
 
   @Transaction
   @Query("SELECT * FROM ingestion WHERE id =:id")

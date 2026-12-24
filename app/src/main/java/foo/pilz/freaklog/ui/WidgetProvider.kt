@@ -3,18 +3,12 @@ package foo.pilz.freaklog.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
 import android.util.Log
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.graphics.createBitmap
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -33,6 +27,7 @@ import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.state.getAppWidgetState
@@ -68,15 +63,19 @@ import foo.pilz.freaklog.MainActivity
 import foo.pilz.freaklog.data.room.AppDatabase
 import foo.pilz.freaklog.data.room.experiences.CustomSubstanceProfiles
 import foo.pilz.freaklog.data.room.experiences.entities.AdaptiveColor
+import foo.pilz.freaklog.data.room.experiences.relations.IngestionWithCompanionAndCustomUnit
+import foo.pilz.freaklog.data.substances.AdministrationRoute
+import foo.pilz.freaklog.data.substances.classes.Substance
+import foo.pilz.freaklog.data.substances.classes.roa.RoaDose
+import foo.pilz.freaklog.data.substances.classes.roa.RoaDuration
 import foo.pilz.freaklog.data.substances.repositories.SubstanceRepository
-import foo.pilz.freaklog.ui.graph.style.DefaultGraphStyle
+import foo.pilz.freaklog.ui.tabs.journal.experience.components.IngestionDoseKey
+import foo.pilz.freaklog.ui.tabs.journal.experience.components.getStrengthRelativeToCommonDose
+import foo.pilz.freaklog.ui.tabs.journal.experience.components.precomputeAverageDoses
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
-import foo.pilz.freaklog.ui.theme.md_theme_dark_primary
-import foo.pilz.freaklog.ui.theme.md_theme_light_primary
-import java.io.File
-import java.io.FileOutputStream
 import java.time.Duration
 import java.time.Instant
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
@@ -101,6 +100,8 @@ object WidgetKeys {
   val IS_LOADING = booleanPreferencesKey("isLoading")
   val HAS_DATA = booleanPreferencesKey("hasData")
   val TIMELINE_IMAGE_PATH = stringPreferencesKey("timelineImagePath")
+  val TIMELINE_IMAGE_VERSION =
+      androidx.datastore.preferences.core.longPreferencesKey("timelineImageVersion")
   val SUBSTANCE_COLORS =
       stringPreferencesKey("substanceColors") // JSON map of substance name to color name
   val MOST_RECENT_EXPERIENCE_ID =
@@ -110,10 +111,6 @@ object WidgetKeys {
 private object WidgetConstants {
   const val REFRESH_BUTTON_ICON = "↻"
   const val ADD_BUTTON_ICON = "+"
-  const val PEAK_HEIGHT_FRACTION = 0.85f
-  const val STROKE_WIDTH = 3f
-  const val CORNER_PATH_EFFECT_RADIUS = 9f
-  const val INGESTION_DOT_RADIUS = 4.5f
 }
 
 private object WorkerInput {
@@ -123,10 +120,31 @@ private object WorkerInput {
 class MyWidgetProvider : GlanceAppWidgetReceiver() {
   override val glanceAppWidget: GlanceAppWidget = MyAppWidget()
 
+  override fun onUpdate(
+      context: Context,
+      appWidgetManager: android.appwidget.AppWidgetManager,
+      appWidgetIds: IntArray,
+  ) {
+    val registeredIds =
+        appWidgetIds
+            .filter { isRegisteredWidget(context, MyWidgetProvider::class.java, it) }
+            .toIntArray()
+    super.onUpdate(context, appWidgetManager, registeredIds)
+    registeredIds.forEach { appWidgetId -> enqueueRefresh(context, appWidgetId) }
+    if (registeredIds.isNotEmpty()) {
+      schedulePeriodicWidgetUpdates(context)
+    }
+  }
+
   override fun onEnabled(context: Context) {
     super.onEnabled(context)
     // Start periodic widget updates when widget is enabled
     schedulePeriodicWidgetUpdates(context)
+  }
+
+  override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+    super.onDeleted(context, appWidgetIds)
+    appWidgetIds.forEach { deleteWidgetCacheFiles(context, "widget_timeline", it) }
   }
 
   override fun onDisabled(context: Context) {
@@ -166,169 +184,226 @@ class MyAppWidget : GlanceAppWidget() {
             .isLockEnabledFlow
             .first()
     if (privateJournal) {
-      provideContent {
+      provideContent { LockedTimelineWidget(context) }
+    }
+    provideContent {
+      GlanceTheme {
+        val prefs = currentState<Preferences>()
+        TimelineWidgetBody(
+            context = context,
+            size = LocalSize.current,
+            prefs = prefs,
+        )
+      }
+    }
+  }
+
+  @androidx.compose.runtime.Composable
+  private fun LockedTimelineWidget(context: Context) {
+    GlanceTheme {
+      Column(
+          modifier =
+              GlanceModifier.appWidgetBackground()
+                  .background(GlanceTheme.colors.background)
+                  .fillMaxSize()
+                  .padding(horizontal = 12.dp, vertical = 8.dp)
+                  .clickable(actionStartActivity(Intent(context, MainActivity::class.java))),
+          verticalAlignment = Alignment.Vertical.CenterVertically,
+          horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
+      ) {
         Text(
-            "Journal locked",
-            modifier =
-                GlanceModifier.clickable(
-                    actionStartActivity(Intent(context, MainActivity::class.java))
+            text = "Journal locked",
+            style =
+                TextStyle(
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = GlanceTheme.colors.onBackground,
                 ),
         )
       }
     }
-    provideContent {
-      val size = LocalSize.current
-      val prefs = currentState<Preferences>()
-      val ingestionsText = prefs[WidgetKeys.INGESTIONS_TEXT] ?: ""
-      val isLoading = prefs[WidgetKeys.IS_LOADING] ?: false
-      val hasData = prefs[WidgetKeys.HAS_DATA] ?: false
-      val timelineImagePath = prefs[WidgetKeys.TIMELINE_IMAGE_PATH]
-      val substanceColorsJson = prefs[WidgetKeys.SUBSTANCE_COLORS] ?: "{}"
+  }
 
-      // Parse substance colors from JSON
-      val substanceColors =
-          remember(substanceColorsJson) { parseSubstanceColors(substanceColorsJson) }
+  @androidx.compose.runtime.Composable
+  private fun TimelineWidgetBody(
+      context: Context,
+      size: DpSize,
+      prefs: Preferences,
+  ) {
+    val ingestionsText = prefs[WidgetKeys.INGESTIONS_TEXT] ?: ""
+    val isLoading = prefs[WidgetKeys.IS_LOADING] ?: false
+    val hasData = prefs[WidgetKeys.HAS_DATA] ?: false
+    val timelineImagePath = prefs[WidgetKeys.TIMELINE_IMAGE_PATH]
+    val imageVersion = prefs[WidgetKeys.TIMELINE_IMAGE_VERSION] ?: 0L
+    val substanceColorsJson = prefs[WidgetKeys.SUBSTANCE_COLORS] ?: "{}"
+    val substanceColors =
+        remember(substanceColorsJson) { parseSubstanceColors(substanceColorsJson) }
+    val addIngestionIntent =
+        Intent(context, MainActivity::class.java).apply {
+          action = "${context.packageName}.ADD_INGESTION"
+          flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+    val openIntent = buildOpenIntent(context, prefs[WidgetKeys.MOST_RECENT_EXPERIENCE_ID])
 
-      // Create intent to open the app with add ingestion action
-      val addIngestionIntent =
-          Intent(context, MainActivity::class.java).apply {
-            action = "${context.packageName}.ADD_INGESTION"
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-          }
-
-      val mostRecentExperienceId = prefs[WidgetKeys.MOST_RECENT_EXPERIENCE_ID]
-      val addJournalScreenIntent =
-          if (mostRecentExperienceId != null) {
-            Intent(context, MainActivity::class.java).apply {
-              action = "${context.packageName}.OPEN_EXPERIENCE"
-              putExtra("experienceId", mostRecentExperienceId)
-              flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }
-          } else {
-            Intent(context, MainActivity::class.java).apply {
-              action = "${context.packageName}.JOURNAL_SCREEN"
-              flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }
-          }
-      Column(
-          modifier =
-              GlanceModifier.background(GlanceTheme.colors.background)
-                  .fillMaxSize()
-                  .padding(horizontal = 12.dp, vertical = 8.dp),
-          verticalAlignment = Alignment.Vertical.Top,
-      ) {
-        if (size.width >= SMALL_RECTANGLE.width && size.height >= SMALL_RECTANGLE.height) {
-          Row(
+    Column(
+        modifier =
+            GlanceModifier.appWidgetBackground()
+                .background(GlanceTheme.colors.background)
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.Vertical.Top,
+    ) {
+      if (size.width >= SMALL_RECTANGLE.width && size.height >= SMALL_RECTANGLE.height) {
+        WidgetHeader(addIngestionIntent)
+      }
+      when {
+        isLoading -> {
+          Spacer(modifier = GlanceModifier.height(16.dp))
+          Text(
+              text = "Loading…",
+              style = TextStyle(fontSize = 16.sp, color = GlanceTheme.colors.secondary),
+          )
+        }
+        !hasData -> {
+          Spacer(modifier = GlanceModifier.height(16.dp))
+          Column(
+              horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
               modifier = GlanceModifier.fillMaxWidth(),
-              verticalAlignment = Alignment.Vertical.CenterVertically,
           ) {
             Text(
-                text = WidgetConstants.ADD_BUTTON_ICON,
-                style =
-                    TextStyle(
-                        color = GlanceTheme.colors.primary,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                    ),
-                modifier =
-                    GlanceModifier.padding(horizontal = 8.dp, vertical = 0.dp)
-                        .clickable(onClick = actionStartActivity(addIngestionIntent)),
-            )
-            // Compact refresh button
-            Text(
-                text = WidgetConstants.REFRESH_BUTTON_ICON,
-                style =
-                    TextStyle(
-                        color = GlanceTheme.colors.secondary,
-                        fontSize = 20.sp,
-                    ),
-                modifier =
-                    GlanceModifier.padding(horizontal = 6.dp, vertical = 0.dp)
-                        .clickable(onClick = actionRunCallback<RefreshAction>()),
+                text = "No active ingestions",
+                style = TextStyle(fontSize = 13.sp, color = GlanceTheme.colors.secondary),
             )
           }
         }
-        when {
-          isLoading -> {
-            Spacer(modifier = GlanceModifier.height(16.dp))
-            Text(
-                text = "Loading…",
-                style = TextStyle(fontSize = 16.sp, color = GlanceTheme.colors.secondary),
+        else ->
+            ActiveTimelineContent(
+                size = size,
+                timelineImagePath = timelineImagePath,
+                imageVersion = imageVersion,
+                ingestionsText = ingestionsText,
+                substanceColors = substanceColors,
+                openIntent = openIntent,
             )
-          }
-          !hasData -> {
-            Spacer(modifier = GlanceModifier.height(16.dp))
-            Column(
-                horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
-                modifier = GlanceModifier.fillMaxWidth(),
-            ) {
-              Text(
-                  text = "No active ingestions",
-                  style = TextStyle(fontSize = 13.sp, color = GlanceTheme.colors.secondary),
-              )
-            }
-          }
-          else -> {
-            // Timeline graph
-            if (timelineImagePath != null) {
-              val file = File(timelineImagePath)
-              if (file.exists()) {
-                android.graphics.BitmapFactory.decodeFile(timelineImagePath)?.let { bitmap ->
-                  Image(
-                      provider = ImageProvider(bitmap),
-                      contentDescription = "Timeline graph",
-                      modifier =
-                          GlanceModifier.clickable(
-                                  onClick = actionStartActivity(addJournalScreenIntent)
-                              )
-                              .fillMaxWidth()
-                              .height(100.dp),
-                      contentScale = ContentScale.Fit,
-                  )
-                }
-              }
-            }
-
-            if (size.width >= MEDIUM_RECTANGLE.width && size.height >= MEDIUM_RECTANGLE.height) {
-              Spacer(modifier = GlanceModifier.height(4.dp))
-              val lines = remember(ingestionsText) { ingestionsText.split("\n").take(20) }
-              LazyColumn {
-                lines.forEach { line ->
-                  item {
-                    val substanceName = extractSubstanceName(line)
-                    val color = substanceColors[substanceName]
-                    if (color != null) {
-                      Text(
-                          text = line,
-                          style =
-                              TextStyle(
-                                  fontSize = 16.sp,
-                                  color =
-                                      androidx.glance.unit.ColorProvider(
-                                          androidx.compose.ui.graphics.Color(color)
-                                      ),
-                              ),
-                          maxLines = 1,
-                      )
-                    } else {
-                      Text(
-                          text = line,
-                          style =
-                              TextStyle(
-                                  fontSize = 16.sp,
-                                  color = GlanceTheme.colors.onBackground,
-                              ),
-                          maxLines = 1,
-                      )
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
       }
     }
+  }
+
+  private fun buildOpenIntent(context: Context, mostRecentExperienceId: Int?): Intent =
+      if (mostRecentExperienceId != null) {
+        Intent(context, MainActivity::class.java).apply {
+          action = "${context.packageName}.OPEN_EXPERIENCE"
+          putExtra("experienceId", mostRecentExperienceId)
+          flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+      } else {
+        Intent(context, MainActivity::class.java).apply {
+          action = "${context.packageName}.JOURNAL_SCREEN"
+          flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+      }
+
+  @androidx.compose.runtime.Composable
+  private fun WidgetHeader(addIngestionIntent: Intent) {
+    Row(
+        modifier = GlanceModifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Vertical.CenterVertically,
+    ) {
+      Text(
+          text = WidgetConstants.ADD_BUTTON_ICON,
+          style =
+              TextStyle(
+                  color = GlanceTheme.colors.primary,
+                  fontSize = 22.sp,
+                  fontWeight = FontWeight.Bold,
+              ),
+          modifier =
+              GlanceModifier.padding(horizontal = 8.dp, vertical = 0.dp)
+                  .clickable(onClick = actionStartActivity(addIngestionIntent)),
+      )
+      Text(
+          text = WidgetConstants.REFRESH_BUTTON_ICON,
+          style = TextStyle(color = GlanceTheme.colors.secondary, fontSize = 20.sp),
+          modifier =
+              GlanceModifier.padding(horizontal = 6.dp, vertical = 0.dp)
+                  .clickable(onClick = actionRunCallback<RefreshAction>()),
+      )
+    }
+  }
+
+  @androidx.compose.runtime.Composable
+  private fun androidx.glance.layout.ColumnScope.ActiveTimelineContent(
+      size: DpSize,
+      timelineImagePath: String?,
+      imageVersion: Long,
+      ingestionsText: String,
+      substanceColors: Map<String, Int>,
+      openIntent: Intent,
+  ) {
+    val graphBitmap =
+        if (timelineImagePath != null) {
+          WidgetBitmapCache.get(timelineImagePath, imageVersion)
+        } else {
+          null
+        }
+    if (graphBitmap != null) {
+      val graphHeightModifier =
+          when {
+            size.height >= BIG_RECTANGLE.height -> GlanceModifier.height(124.dp)
+            size.height >= MEDIUM_RECTANGLE.height -> GlanceModifier.height(100.dp)
+            else -> GlanceModifier.defaultWeight()
+          }
+      Image(
+          provider = ImageProvider(graphBitmap),
+          contentDescription = "Timeline graph",
+          modifier =
+              GlanceModifier.clickable(onClick = actionStartActivity(openIntent))
+                  .fillMaxWidth()
+                  .then(graphHeightModifier),
+          contentScale = ContentScale.Fit,
+      )
+    }
+
+    if (size.width >= MEDIUM_RECTANGLE.width && size.height >= MEDIUM_RECTANGLE.height) {
+      if (graphBitmap != null) {
+        Spacer(modifier = GlanceModifier.height(4.dp))
+      }
+      val lines =
+          remember(ingestionsText) {
+            ingestionsText.split("\n").filter { it.isNotBlank() }.take(20)
+          }
+      LazyColumn {
+        lines.forEach { line ->
+          item { TimelineIngestionRow(line, substanceColors, 16.sp, openIntent) }
+        }
+      }
+    } else if (graphBitmap == null && ingestionsText.isNotBlank()) {
+      val firstLine = remember(ingestionsText) { ingestionsText.lineSequence().first() }
+      TimelineIngestionRow(firstLine, substanceColors, 14.sp, openIntent)
+    }
+  }
+
+  @androidx.compose.runtime.Composable
+  private fun TimelineIngestionRow(
+      line: String,
+      substanceColors: Map<String, Int>,
+      fontSize: androidx.compose.ui.unit.TextUnit,
+      openIntent: Intent,
+  ) {
+    val color = substanceColors[extractSubstanceName(line)]
+    val textColor =
+        if (color != null) {
+          androidx.glance.unit.ColorProvider(androidx.compose.ui.graphics.Color(color))
+        } else {
+          GlanceTheme.colors.onBackground
+        }
+    Text(
+        text = line,
+        style = TextStyle(fontSize = fontSize, color = textColor),
+        maxLines = 1,
+        modifier =
+            GlanceModifier.fillMaxWidth().clickable(onClick = actionStartActivity(openIntent)),
+    )
   }
 }
 
@@ -410,6 +485,22 @@ class TimelineWidgetWorker(
 
   companion object {
     private const val TAG = "TimelineWidgetWorker"
+    private val EMPTY_COMMIT =
+        WidgetStateCommit(
+            ingestionsText = "",
+            hasData = false,
+            substanceColorsJson = "{}",
+            timelineModel = null,
+            isDarkMode = false,
+            mostRecentExperienceId = null,
+        )
+  }
+
+  private fun isDarkModeEnabled(): Boolean {
+    val nightModeFlags =
+        applicationContext.resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK
+    return nightModeFlags == android.content.res.Configuration.UI_MODE_NIGHT_YES
   }
 
   override suspend fun doWork(): Result {
@@ -432,7 +523,36 @@ class TimelineWidgetWorker(
       throw e
     } catch (t: Exception) {
       Log.e(TAG, "Error updating widget", t)
-      if (runAttemptCount < 2) Result.retry() else Result.failure()
+      if (runAttemptCount < 2) {
+        Result.retry()
+      } else {
+        clearLoadingStateSafely(entryPoint, appWidgetId)
+        Result.failure()
+      }
+    }
+  }
+
+  private suspend fun clearLoadingStateSafely(entryPoint: WidgetEntryPoint, appWidgetId: Int) {
+    try {
+      WidgetPrivacy.mutex.withLock {
+        if (entryPoint.userPreferences().isLockEnabledFlow.first()) {
+          MyAppWidget().updateAllPrivate(applicationContext)
+          return
+        }
+        val glanceId = GlanceAppWidgetManager(applicationContext).getGlanceIdBy(appWidgetId)
+        updateAppWidgetState(
+            context = applicationContext,
+            definition = PreferencesGlanceStateDefinition,
+            glanceId = glanceId,
+        ) { prefs ->
+          prefs.toMutablePreferences().apply { this[WidgetKeys.IS_LOADING] = false }
+        }
+        MyAppWidget().update(applicationContext, glanceId)
+      }
+    } catch (ce: CancellationException) {
+      throw ce
+    } catch (e: Exception) {
+      Log.w(TAG, "Failed to clear loading state for widget $appWidgetId", e)
     }
   }
 
@@ -444,48 +564,40 @@ class TimelineWidgetWorker(
     val now = Instant.now()
     // Fetch 48h back and 12h forward so long-acting substances are evaluated by the model.
     val allRecentIngestionsWithCompanions =
-        experienceDao.getIngestionsWithCompanions(
+        experienceDao.getOwnIngestionsWithCompanionsAndCustomUnits(
             fromInstant = now.minus(Duration.ofHours(48)),
             toInstant = now.plus(Duration.ofHours(12)),
         )
     if (allRecentIngestionsWithCompanions.isEmpty()) {
-      return commitWidgetState(
-          entryPoint = entryPoint,
-          appWidgetId = appWidgetId,
-          state =
-              WidgetStateCommit(
-                  ingestionsText = "",
-                  hasData = false,
-                  substanceColorsJson = "{}",
-                  timelineModel = null,
-                  isDarkMode = false,
-                  mostRecentExperienceId = null,
-              ),
-      )
+      return commitWidgetState(entryPoint, appWidgetId, EMPTY_COMMIT)
     }
 
     val distinctNames =
         allRecentIngestionsWithCompanions.mapTo(HashSet()) { it.ingestion.substanceName }
-    val substanceDurations = loadSubstanceDurationsForNames(entryPoint, distinctNames)
-    val normalizedIndex = WidgetTimelineModel.buildNormalizedDurationIndex(substanceDurations)
-    val nightModeFlags =
-        applicationContext.resources.configuration.uiMode and
-            android.content.res.Configuration.UI_MODE_NIGHT_MASK
-    val isDarkMode = nightModeFlags == android.content.res.Configuration.UI_MODE_NIGHT_YES
+    val userPreferences = entryPoint.userPreferences()
+    val useIntranasalForRectal = userPreferences.useIntranasalForRectalFlow.first()
+    val areSubstanceHeightsIndependent = userPreferences.areSubstanceHeightsIndependentFlow.first()
+    val roaData = loadSubstanceRoaData(entryPoint, distinctNames, useIntranasalForRectal)
+    val substanceDurations = roaData.durations
+    val normalizedDurationIndex =
+        WidgetTimelineModel.buildNormalizedDurationIndex(substanceDurations)
+    val isDarkMode = isDarkModeEnabled()
 
-    val modelInputs = allRecentIngestionsWithCompanions.map { iwc ->
-      WidgetTimelineModel.IngestionInput(
-          substanceName = iwc.ingestion.substanceName,
-          route = iwc.ingestion.administrationRoute,
-          time = iwc.ingestion.time,
-          color = iwc.substanceCompanion?.color ?: AdaptiveColor.BLUE,
-      )
-    }
+    val averageDoses = precomputeAverageDoses(allRecentIngestionsWithCompanions)
+    val horizontalWeights = HashMap<Int, Float>(allRecentIngestionsWithCompanions.size)
+    val modelInputs =
+        buildModelInputs(
+            ingestions = allRecentIngestionsWithCompanions,
+            roaData = roaData,
+            averageDoses = averageDoses,
+            horizontalWeightsOut = horizontalWeights,
+        )
     val timelineModel =
         WidgetTimelineModel.build(
             now = now,
             ingestions = modelInputs,
             durationsBySubstance = substanceDurations,
+            areSubstanceHeightsIndependent = areSubstanceHeightsIndependent,
         )
 
     val sortedRecent = allRecentIngestionsWithCompanions.sortedByDescending { it.ingestion.time }
@@ -493,7 +605,8 @@ class TimelineWidgetWorker(
         buildActiveIngestionDisplay(
             sortedRecent = sortedRecent,
             substanceDurations = substanceDurations,
-            normalizedIndex = normalizedIndex,
+            normalizedIndex = normalizedDurationIndex,
+            horizontalWeights = horizontalWeights,
             now = now,
             isDarkMode = isDarkMode,
         )
@@ -518,20 +631,63 @@ class TimelineWidgetWorker(
     )
   }
 
-  private suspend fun loadSubstanceDurationsForNames(
+  private fun buildModelInputs(
+      ingestions: List<IngestionWithCompanionAndCustomUnit>,
+      roaData: SubstanceRoaData,
+      averageDoses: Map<IngestionDoseKey, Double>,
+      horizontalWeightsOut: MutableMap<Int, Float>,
+  ): List<WidgetTimelineModel.IngestionInput> = ingestions.map { iwc ->
+    val ingestion = iwc.ingestion
+    val roaDose = roaData.findRoaDose(ingestion.substanceName, ingestion.administrationRoute)
+    val doseKey =
+        IngestionDoseKey(
+            ingestion.substanceName.trim().lowercase(Locale.ROOT),
+            ingestion.administrationRoute,
+            RoaDose.normalizeUnitString(iwc.originalUnit),
+        )
+    val avgDose = averageDoses[doseKey] ?: 0.0
+    val numDots = roaDose?.getNumDots(iwc.pureDose, iwc.originalUnit)
+    val horizontalWeight =
+        when {
+          numDots == null -> 0.5f
+          numDots > 4 -> 1f
+          else -> numDots.toFloat() / 4f
+        }
+    horizontalWeightsOut[ingestion.id] = horizontalWeight
+    val relativeHeight =
+        getStrengthRelativeToCommonDose(
+                ingestion = iwc,
+                averageDose = avgDose,
+                roaDose = roaDose,
+            )
+            .toFloat()
+    WidgetTimelineModel.IngestionInput(
+        substanceName = ingestion.substanceName,
+        route = ingestion.administrationRoute,
+        time = ingestion.time,
+        color = iwc.substanceCompanion?.color ?: AdaptiveColor.BLUE,
+        endTime = ingestion.endTime,
+        height = relativeHeight,
+        horizontalWeight = horizontalWeight,
+    )
+  }
+
+  private class SubstanceRoaData(
+      val durations: Map<String, Map<AdministrationRoute, RoaDuration?>>,
+      private val dosesByNormalizedName: Map<String, Map<AdministrationRoute, RoaDose?>>,
+  ) {
+    fun findRoaDose(substanceName: String, route: AdministrationRoute): RoaDose? =
+        dosesByNormalizedName[substanceName.trim().lowercase(Locale.ROOT)]?.get(route)
+  }
+
+  private suspend fun loadSubstanceRoaData(
       entryPoint: WidgetEntryPoint,
       distinctNames: Set<String>,
-  ): Map<
-      String,
-      Map<
-          foo.pilz.freaklog.data.substances.AdministrationRoute,
-          foo.pilz.freaklog.data.substances.classes.roa.RoaDuration?,
-      >,
-  > {
+      useIntranasalForRectal: Boolean,
+  ): SubstanceRoaData {
     val substanceRepo = entryPoint.substanceRepository()
-    val useIntranasalForRectal = entryPoint.userPreferences().useIntranasalForRectalFlow.first()
-    val matchedBuiltIn = mutableListOf<foo.pilz.freaklog.data.substances.classes.Substance>()
-    var builtInByLower: Map<String, foo.pilz.freaklog.data.substances.classes.Substance>? = null
+    val matchedBuiltIn = mutableListOf<Substance>()
+    var builtInByLower: Map<String, Substance>? = null
     for (name in distinctNames) {
       val direct = substanceRepo.getSubstance(name)
       if (direct != null) {
@@ -541,9 +697,9 @@ class TimelineWidgetWorker(
             builtInByLower
                 ?: substanceRepo
                     .getAllSubstances()
-                    .associateBy { it.name.trim().lowercase(java.util.Locale.ROOT) }
+                    .associateBy { it.name.trim().lowercase(Locale.ROOT) }
                     .also { builtInByLower = it }
-        val ciMatch = lookup[name.trim().lowercase(java.util.Locale.ROOT)]
+        val ciMatch = lookup[name.trim().lowercase(Locale.ROOT)]
         if (ciMatch != null) {
           matchedBuiltIn.add(ciMatch)
         }
@@ -562,15 +718,36 @@ class TimelineWidgetWorker(
                     .getAllCustomSubstancesWithEverything()
                     .associateBy { it.substance.name }
               }
-          val lowerKeys =
-              distinctNames.mapTo(HashSet()) { it.trim().lowercase(java.util.Locale.ROOT) }
-          allProfiles.filterKeys { it.trim().lowercase(java.util.Locale.ROOT) in lowerKeys }
+          val lowerKeys = distinctNames.mapTo(HashSet()) { it.trim().lowercase(Locale.ROOT) }
+          allProfiles.filterKeys { it.trim().lowercase(Locale.ROOT) in lowerKeys }
         }
-    return WidgetTimelineModel.buildSubstanceDurations(
-        substances = matchedBuiltIn,
-        customProfiles = customProfilesMap,
-        useIntranasalForRectal = useIntranasalForRectal,
-    )
+    val durations =
+        WidgetTimelineModel.buildSubstanceDurations(
+            substances = matchedBuiltIn,
+            customProfiles = customProfilesMap,
+            useIntranasalForRectal = useIntranasalForRectal,
+        )
+    val doses = LinkedHashMap<String, Map<AdministrationRoute, RoaDose?>>()
+    for (substance in matchedBuiltIn) {
+      val byRoute = substance.roas.associate { it.route to it.roaDose }.toMutableMap()
+      if (useIntranasalForRectal) {
+        substance.getEffectiveRoa(AdministrationRoute.RECTAL, true)?.roaDose?.let {
+          byRoute[AdministrationRoute.RECTAL] = it
+        }
+      }
+      doses[substance.name.trim().lowercase(Locale.ROOT)] = byRoute
+    }
+    for ((name, profile) in customProfilesMap) {
+      val byRoute = profile.roasByRoute.mapValues { (_, roa) -> roa.roaDose }.toMutableMap()
+      if (useIntranasalForRectal) {
+        val candidate =
+            profile.roasByRoute[AdministrationRoute.INSUFFLATED]
+                ?: profile.roasByRoute[AdministrationRoute.RECTAL]
+        candidate?.roaDose?.let { byRoute[AdministrationRoute.RECTAL] = it }
+      }
+      doses.putIfAbsent(name.trim().lowercase(Locale.ROOT), byRoute)
+    }
+    return SubstanceRoaData(durations = durations, dosesByNormalizedName = doses)
   }
 
   private class ActiveIngestionDisplay(
@@ -580,23 +757,10 @@ class TimelineWidgetWorker(
   )
 
   private fun buildActiveIngestionDisplay(
-      sortedRecent: List<foo.pilz.freaklog.data.room.experiences.relations.IngestionWithCompanion>,
-      substanceDurations:
-          Map<
-              String,
-              Map<
-                  foo.pilz.freaklog.data.substances.AdministrationRoute,
-                  foo.pilz.freaklog.data.substances.classes.roa.RoaDuration?,
-              >,
-          >,
-      normalizedIndex:
-          Map<
-              String,
-              Map<
-                  foo.pilz.freaklog.data.substances.AdministrationRoute,
-                  foo.pilz.freaklog.data.substances.classes.roa.RoaDuration?,
-              >,
-          >,
+      sortedRecent: List<IngestionWithCompanionAndCustomUnit>,
+      substanceDurations: Map<String, Map<AdministrationRoute, RoaDuration?>>,
+      normalizedIndex: Map<String, Map<AdministrationRoute, RoaDuration?>>,
+      horizontalWeights: Map<Int, Float>,
       now: Instant,
       isDarkMode: Boolean,
   ): ActiveIngestionDisplay {
@@ -610,6 +774,10 @@ class TimelineWidgetWorker(
         .map { iwc ->
           val ingestion = iwc.ingestion
           val elapsedSeconds = Duration.between(ingestion.time, now).seconds.toFloat()
+          val endTimeOffsetSeconds =
+              ingestion.endTime
+                  ?.takeIf { it.isAfter(ingestion.time) }
+                  ?.let { Duration.between(ingestion.time, it).seconds.toFloat() } ?: 0f
           val roa =
               WidgetTimelineModel.findRoaDuration(
                   substanceDurations,
@@ -617,7 +785,13 @@ class TimelineWidgetWorker(
                   ingestion.administrationRoute,
                   normalizedIndex,
               )
-          iwc to WidgetTimelineModel.resolveIngestionPhase(elapsedSeconds, roa)
+          iwc to
+              WidgetTimelineModel.resolveIngestionPhase(
+                  elapsedSeconds = elapsedSeconds,
+                  roa = roa,
+                  horizontalWeight = horizontalWeights[ingestion.id] ?: 0.5f,
+                  endTimeOffsetSeconds = endTimeOffsetSeconds,
+              )
         }
         .filter { (_, phase) -> phase !is IngestionPhase.Finished }
         .take(maxLines)
@@ -626,8 +800,13 @@ class TimelineWidgetWorker(
           if (mostRecentExperienceId == null) {
             mostRecentExperienceId = ingestion.experienceId
           }
-          val timeText = formatElapsedTime(ingestion.time, now)
-          lines += "${ingestion.substanceName} • $timeText • ${formatPhaseText(phase)}"
+          val timeText = formatWidgetElapsedTime(ingestion.time, now)
+          lines +=
+              if (phase is IngestionPhase.UnknownDuration) {
+                "${ingestion.substanceName} • $timeText"
+              } else {
+                "${ingestion.substanceName} • $timeText • ${formatPhaseText(phase)}"
+              }
           colorsMap.putIfAbsent(
               ingestion.substanceName,
               getAndroidColor(iwc.substanceCompanion?.color ?: AdaptiveColor.BLUE, isDarkMode),
@@ -657,6 +836,7 @@ class TimelineWidgetWorker(
             } else {
               "finishing"
             }
+        is IngestionPhase.UnknownDuration -> ""
         is IngestionPhase.Finished -> "finished"
       }
 
@@ -666,15 +846,14 @@ class TimelineWidgetWorker(
       isDarkMode: Boolean,
   ): String? {
     if (timelineModel.hasContent) {
-      return generateTimelineGraph(
+      return TimelineWidgetGraphRenderer.render(
           context = applicationContext,
           model = timelineModel,
           appWidgetId = appWidgetId,
           isDarkMode = isDarkMode,
       )
     }
-    val staleFile = File(applicationContext.cacheDir, "widget_timeline_$appWidgetId.png")
-    if (staleFile.exists()) staleFile.delete()
+    deleteWidgetCacheFiles(applicationContext, "widget_timeline", appWidgetId)
     return null
   }
 
@@ -712,8 +891,7 @@ class TimelineWidgetWorker(
                 currentPrefs[WidgetKeys.TIMELINE_IMAGE_PATH] == null &&
                 currentPrefs[WidgetKeys.MOST_RECENT_EXPERIENCE_ID] == null
         if (alreadyEmpty) {
-          val staleFile = File(applicationContext.cacheDir, "widget_timeline_$appWidgetId.png")
-          if (staleFile.exists()) staleFile.delete()
+          deleteWidgetCacheFiles(applicationContext, "widget_timeline", appWidgetId)
           return Result.success()
         }
       }
@@ -725,8 +903,7 @@ class TimelineWidgetWorker(
                 isDarkMode = state.isDarkMode,
             )
           } else {
-            val staleFile = File(applicationContext.cacheDir, "widget_timeline_$appWidgetId.png")
-            if (staleFile.exists()) staleFile.delete()
+            deleteWidgetCacheFiles(applicationContext, "widget_timeline", appWidgetId)
             null
           }
       updateAppWidgetState(
@@ -741,8 +918,10 @@ class TimelineWidgetWorker(
           this[WidgetKeys.SUBSTANCE_COLORS] = state.substanceColorsJson
           if (imagePath != null) {
             this[WidgetKeys.TIMELINE_IMAGE_PATH] = imagePath
+            this[WidgetKeys.TIMELINE_IMAGE_VERSION] = System.nanoTime()
           } else {
             this.remove(WidgetKeys.TIMELINE_IMAGE_PATH)
+            this.remove(WidgetKeys.TIMELINE_IMAGE_VERSION)
           }
           if (state.mostRecentExperienceId != null) {
             this[WidgetKeys.MOST_RECENT_EXPERIENCE_ID] = state.mostRecentExperienceId
@@ -756,293 +935,9 @@ class TimelineWidgetWorker(
     return Result.success()
   }
 
-  private class TimelineGraphLayout(
-      val width: Int,
-      val height: Int,
-      val widthInSeconds: Float,
-      val paddingHorizontal: Float = 14f,
-      val paddingTop: Float = 12f,
-      val labelHeight: Float = 24f,
-  ) {
-    val graphLeft: Float = paddingHorizontal
-    val graphRight: Float = width - paddingHorizontal
-    val graphTop: Float = paddingTop
-    val baselineY: Float = height - paddingTop - labelHeight
-    val graphHeight: Float = baselineY - graphTop
-    val graphWidth: Float = width - 2 * paddingHorizontal
-
-    fun secToPixel(sec: Float): Float =
-        TimelineGraphGeometry.secToPixel(sec, widthInSeconds, graphLeft, graphWidth)
-  }
-
-  private class HourTick(val x: Float, val label: String)
-
-  private fun generateTimelineGraph(
-      context: Context,
-      model: WidgetTimelineModel,
-      appWidgetId: Int,
-      isDarkMode: Boolean,
-  ): String? {
-    if (!model.hasContent) return null
-    val width = 720
-    val height = 200
-    val layout =
-        TimelineGraphLayout(width = width, height = height, widthInSeconds = model.widthInSeconds)
-    if (
-        !TimelineGraphGeometry.canRender(
-            layout.widthInSeconds,
-            layout.graphWidth,
-            layout.graphHeight,
-        )
-    ) {
-      return null
-    }
-
-    val hourTicks = computeHourTicks(layout, model)
-    val bitmap = createBitmap(width, height)
-    val canvas = Canvas(bitmap)
-    drawTimelineGrid(canvas, layout, hourTicks, isDarkMode)
-    drawTimelineCurves(canvas, layout, model, isDarkMode)
-    drawNowIndicatorAndLabels(canvas, layout, model, hourTicks, isDarkMode)
-    return writeBitmapToCache(context, bitmap, appWidgetId)
-  }
-
-  private fun computeHourTicks(
-      layout: TimelineGraphLayout,
-      model: WidgetTimelineModel,
-  ): List<HourTick> {
-    val axis =
-        foo.pilz.freaklog.ui.tabs.journal.experience.timeline.drawables.AxisDrawable(
-            startTime = model.windowStart,
-            widthInSeconds = layout.widthInSeconds,
-        )
-    val fullHours =
-        axis.getFullHours(
-            pixelsPerSec = layout.graphWidth / layout.widthInSeconds,
-            widthInPixels = layout.graphWidth,
-        )
-    return fullHours.map { HourTick(layout.graphLeft + it.distanceFromStart, it.label) }
-  }
-
-  private fun drawTimelineGrid(
-      canvas: Canvas,
-      layout: TimelineGraphLayout,
-      hourTicks: List<HourTick>,
-      isDarkMode: Boolean,
-  ) {
-    val gridColor =
-        if (isDarkMode) md_theme_dark_primary.toArgb() else md_theme_light_primary.toArgb()
-    val gridPaint =
-        Paint().apply {
-          color =
-              Color.argb(45, Color.red(gridColor), Color.green(gridColor), Color.blue(gridColor))
-          strokeWidth = 1f
-          style = Paint.Style.STROKE
-        }
-    val baselinePaint =
-        Paint().apply {
-          color =
-              Color.argb(120, Color.red(gridColor), Color.green(gridColor), Color.blue(gridColor))
-          strokeWidth = 1.5f
-          style = Paint.Style.STROKE
-        }
-    hourTicks.forEach { tick ->
-      canvas.drawLine(tick.x, layout.graphTop, tick.x, layout.baselineY, gridPaint)
-    }
-    canvas.drawLine(
-        layout.graphLeft,
-        layout.baselineY,
-        layout.graphRight,
-        layout.baselineY,
-        baselinePaint,
-    )
-  }
-
-  private fun drawTimelineCurves(
-      canvas: Canvas,
-      layout: TimelineGraphLayout,
-      model: WidgetTimelineModel,
-      isDarkMode: Boolean,
-  ) {
-    val peakHeight = layout.graphHeight * WidgetConstants.PEAK_HEIGHT_FRACTION
-    val path = Path()
-    val fillPath = Path()
-    val cornerPathEffect =
-        android.graphics.CornerPathEffect(WidgetConstants.CORNER_PATH_EFFECT_RADIUS)
-    val dashLength = WidgetConstants.STROKE_WIDTH * 4
-    val gapLength = WidgetConstants.STROKE_WIDTH * 3
-    val dashPathEffect = android.graphics.DashPathEffect(floatArrayOf(dashLength, gapLength), 0f)
-    val strokePaint =
-        Paint().apply {
-          style = Paint.Style.STROKE
-          strokeWidth = WidgetConstants.STROKE_WIDTH
-          isAntiAlias = true
-          strokeCap = Paint.Cap.ROUND
-          strokeJoin = Paint.Join.ROUND
-        }
-    val fillPaint =
-        Paint().apply {
-          style = Paint.Style.FILL
-          isAntiAlias = true
-        }
-    val dotPaint =
-        Paint().apply {
-          style = Paint.Style.FILL
-          isAntiAlias = true
-        }
-    val dotOutlinePaint =
-        Paint().apply {
-          color = if (isDarkMode) Color.argb(180, 0, 0, 0) else Color.argb(180, 255, 255, 255)
-          style = Paint.Style.STROKE
-          strokeWidth = 1.5f
-          isAntiAlias = true
-        }
-    val fillAlpha = (DefaultGraphStyle.shapeAlpha * 255).toInt()
-
-    model.groups
-        .filter { it.points.size >= 2 }
-        .forEach { group ->
-          val androidColor = getAndroidColor(group.color, isDarkMode)
-          val span = buildCurvePath(path, group.points, layout, peakHeight)
-          strokePaint.color = androidColor
-          strokePaint.pathEffect = if (group.isComplete) cornerPathEffect else dashPathEffect
-          fillPaint.color =
-              Color.argb(
-                  fillAlpha,
-                  Color.red(androidColor),
-                  Color.green(androidColor),
-                  Color.blue(androidColor),
-              )
-          fillPath.set(path)
-          fillPath.lineTo(span.second, layout.baselineY + strokePaint.strokeWidth / 2f)
-          fillPath.lineTo(span.first, layout.baselineY + strokePaint.strokeWidth / 2f)
-          fillPath.close()
-          canvas.drawPath(fillPath, fillPaint)
-          canvas.drawPath(path, strokePaint)
-
-          dotPaint.color = androidColor
-          group.ingestionDotsSecondsFromStart
-              .filter { it in 0f..layout.widthInSeconds }
-              .forEach { sec ->
-                val dx = layout.secToPixel(sec).coerceIn(layout.graphLeft, layout.graphRight)
-                canvas.drawCircle(
-                    dx,
-                    layout.baselineY,
-                    WidgetConstants.INGESTION_DOT_RADIUS,
-                    dotPaint,
-                )
-                canvas.drawCircle(
-                    dx,
-                    layout.baselineY,
-                    WidgetConstants.INGESTION_DOT_RADIUS,
-                    dotOutlinePaint,
-                )
-              }
-        }
-  }
-
-  private fun buildCurvePath(
-      path: Path,
-      points: List<WidgetTimelineModel.SamplePoint>,
-      layout: TimelineGraphLayout,
-      peakHeight: Float,
-  ): Pair<Float, Float> {
-    path.reset()
-    var firstX = layout.graphLeft
-    var lastX = layout.graphLeft
-    points.forEachIndexed { index, point ->
-      val x =
-          layout.secToPixel(point.secondsFromStart).coerceIn(layout.graphLeft, layout.graphRight)
-      val y = layout.baselineY - point.height * peakHeight
-      if (index == 0) {
-        path.moveTo(x, y)
-        firstX = x
-      } else {
-        path.lineTo(x, y)
-      }
-      lastX = x
-    }
-    return firstX to lastX
-  }
-
-  private fun drawNowIndicatorAndLabels(
-      canvas: Canvas,
-      layout: TimelineGraphLayout,
-      model: WidgetTimelineModel,
-      hourTicks: List<HourTick>,
-      isDarkMode: Boolean,
-  ) {
-    val nowSec = model.nowSecondsFromStart
-    val nowX = if (nowSec in 0f..layout.widthInSeconds) layout.secToPixel(nowSec) else null
-    if (nowX != null) {
-      val nowPaint =
-          Paint().apply {
-            color = if (isDarkMode) Color.WHITE else Color.BLACK
-            strokeWidth = 2.5f
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            isAntiAlias = true
-          }
-      canvas.drawLine(nowX, layout.graphTop, nowX, layout.baselineY, nowPaint)
-    }
-
-    val textPaint =
-        Paint().apply {
-          color = if (isDarkMode) Color.argb(200, 255, 255, 255) else Color.argb(200, 0, 0, 0)
-          textSize = 16f
-          textAlign = Paint.Align.CENTER
-          isAntiAlias = true
-        }
-    val labelY = (layout.height - layout.paddingTop / 2f).coerceAtMost(layout.height - 4f)
-    val nowLabelClearance = textPaint.measureText("now") * 0.75f
-    hourTicks
-        .filter { tick -> nowX == null || kotlin.math.abs(tick.x - nowX) >= nowLabelClearance }
-        .forEach { tick -> canvas.drawText(tick.label, tick.x, labelY, textPaint) }
-
-    if (nowX != null) {
-      val nowLabelPaint =
-          Paint(textPaint).apply {
-            color = if (isDarkMode) Color.WHITE else Color.BLACK
-            isFakeBoldText = true
-          }
-      canvas.drawText("now", nowX, labelY, nowLabelPaint)
-    }
-  }
-
-  private fun writeBitmapToCache(context: Context, bitmap: Bitmap, appWidgetId: Int): String {
-    val file = File(context.cacheDir, "widget_timeline_$appWidgetId.png")
-    val tmpFile = File(context.cacheDir, "widget_timeline_${appWidgetId}_tmp.png")
-    try {
-      FileOutputStream(tmpFile).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
-      if (!tmpFile.renameTo(file)) {
-        tmpFile.copyTo(file, overwrite = true)
-        tmpFile.delete()
-      }
-    } finally {
-      bitmap.recycle()
-    }
-    return file.absolutePath
-  }
-
   private fun getAndroidColor(color: AdaptiveColor, isDarkTheme: Boolean): Int {
     // Delegate to the single source of truth in AdaptiveColor (also handles AdaptiveColor.Custom)
     return color.getComposeColor(isDarkTheme).toArgb()
-  }
-
-  /** Formats elapsed time since ingestion (without "ago" suffix) Format: "23m 21s" or "1h 5m" */
-  private fun formatElapsedTime(time: Instant, now: Instant): String {
-    val duration = Duration.between(time, now)
-    val days = duration.toDays()
-    val hours = duration.toHours() % 24
-    val minutes = duration.toMinutes() % 60
-    val seconds = duration.seconds % 60
-
-    return when {
-      days > 0 -> "${days}d ${hours}h"
-      hours > 0 -> "${hours}h ${minutes}m"
-      minutes > 0 -> "${minutes}m ${seconds}s"
-      else -> "${seconds}s"
-    }
   }
 
   /** Formats seconds to a compact time string (e.g., "23m" or "1h 30m") */
@@ -1061,22 +956,30 @@ class TimelineWidgetWorker(
   }
 }
 
-/** Pure geometry helpers for the timeline graph, kept free of Android types for unit tests. */
-internal object TimelineGraphGeometry {
-  /** False when the time span or graph area would make the pixel mapping degenerate. */
-  fun canRender(widthInSeconds: Float, graphWidth: Float, graphHeight: Float): Boolean =
-      widthInSeconds.isPositiveFinite() &&
-          graphWidth.isPositiveFinite() &&
-          graphHeight.isPositiveFinite()
+/**
+ * Formats elapsed time since ingestion (or `"in Xm"` when [time] is in the future). Examples: `"23m
+ * 21s"`, `"1h 5m"`, `"in 15m"`.
+ */
+internal fun formatWidgetElapsedTime(time: Instant, now: Instant): String {
+  val isFuture = time.isAfter(now)
+  val duration = if (isFuture) Duration.between(now, time) else Duration.between(time, now)
+  val days = duration.toDays()
+  val hours = duration.toHours() % 24
+  val minutes = duration.toMinutes() % 60
+  val seconds = duration.seconds % 60
 
-  fun secToPixel(sec: Float, widthInSeconds: Float, graphLeft: Float, graphWidth: Float): Float =
-      if (widthInSeconds.isPositiveFinite()) graphLeft + (sec / widthInSeconds) * graphWidth
-      else graphLeft
-
-  private fun Float.isPositiveFinite(): Boolean = isFinite() && this > 0f
+  val formatted =
+      when {
+        days > 0 -> "${days}d ${hours}h"
+        hours > 0 -> "${hours}h ${minutes}m"
+        minutes > 0 -> if (isFuture) "${minutes}m" else "${minutes}m ${seconds}s"
+        else -> "${seconds}s"
+      }
+  return if (isFuture) "in $formatted" else formatted
 }
 
 fun enqueueRefresh(context: Context, appWidgetId: Int) {
+  if (!isRegisteredWidget(context, MyWidgetProvider::class.java, appWidgetId)) return
   val work =
       OneTimeWorkRequestBuilder<TimelineWidgetWorker>()
           .setInputData(workDataOf(WorkerInput.APP_WIDGET_ID to appWidgetId))
