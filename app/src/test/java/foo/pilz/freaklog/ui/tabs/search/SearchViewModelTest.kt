@@ -265,4 +265,66 @@ class SearchViewModelTest {
 
     assertThat(viewModel.filteredSubstancesFlow.value.map { it.name }).containsExactly("Caffeine")
   }
+
+  @Test
+  fun `chipCategoriesFlow orders meta categories first and sorts classes alphabetically`() =
+      runTest {
+        every { substanceRepo.getAllCategories() } returns
+            listOf(
+                Category("stimulant", "", null, Color.Red),
+                Category("research-chemical", "", null, Color.Blue),
+                Category("depressant", "", null, Color.Green),
+                Category("common", "", null, Color.Yellow),
+                Category("tentative", "", null, Color.Gray),
+                Category("benzodiazepine", "", null, Color.Cyan),
+                Category("habit-forming", "", null, Color.Magenta),
+            )
+        val vm =
+            SearchViewModel(
+                experienceRepo = experienceRepo,
+                substanceRepo = substanceRepo,
+                searchRepository = searchRepo,
+                defaultDispatcher = testDispatcher,
+            )
+        backgroundScope.launch(testDispatcher) {
+          vm.chipCategoriesFlow.collect()
+        }
+        advanceUntilIdle()
+
+        val chips = vm.chipCategoriesFlow.value
+        assertThat(chips.map { it.chipName })
+            .containsExactly(
+                "custom",
+                "common",
+                "habit-forming",
+                "research-chemical",
+                "tentative",
+                "benzodiazepine",
+                "depressant",
+                "stimulant",
+            )
+        assertThat(chips.filter { it.isMeta }.map { it.chipName })
+            .containsExactly("custom", "common", "habit-forming", "research-chemical", "tentative")
+        assertThat(chips.filter { !it.isMeta }.map { it.chipName })
+            .containsExactly("benzodiazepine", "depressant", "stimulant")
+      }
+
+  @Test
+  fun `clearFilters resets both custom and category filters`() = runTest {
+    backgroundScope.launch(testDispatcher) {
+      viewModel.chipCategoriesFlow.collect()
+    }
+    advanceUntilIdle()
+
+    viewModel.onFilterTapped("custom")
+    viewModel.onFilterTapped("psychedelic")
+    advanceUntilIdle()
+
+    assertThat(viewModel.chipCategoriesFlow.value.count { it.isActive }).isEqualTo(2)
+
+    viewModel.clearFilters()
+    advanceUntilIdle()
+
+    assertThat(viewModel.chipCategoriesFlow.value.none { it.isActive }).isTrue()
+  }
 }

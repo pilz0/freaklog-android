@@ -88,6 +88,7 @@ class JournalViewModelTest {
     every { experienceRepo.getSortedExperienceWithIngestionsCompanionsAndRatingsFlow() } returns
         flowOf(listOf(exp1, exp2))
     every { experienceRepo.getCustomSubstancesFlow() } returns flowOf(emptyList())
+    every { experienceRepo.getAllTimedNotesFlow() } returns flowOf(emptyList())
 
     val viewModel =
         JournalViewModel(
@@ -137,4 +138,115 @@ class JournalViewModelTest {
     collectJob.cancel()
     viewModel.viewModelScope.cancelScope()
   }
+
+  private fun searchFixtureExperiences(): List<ExperienceWithIngestionsCompanionsAndRatings> {
+    val locExp =
+        ExperienceWithIngestionsCompanionsAndRatings(
+            experience =
+                EntityBuilders.experience(id = 1, title = "Day 1")
+                    .copy(
+                        location =
+                            foo.pilz.freaklog.data.room.experiences.entities.Location(
+                                name = "Berlin Loft",
+                                latitude = null,
+                                longitude = null,
+                            )
+                    ),
+            ingestionsWithCompanions = emptyList(),
+            ratings = emptyList(),
+        )
+    val noteExp =
+        ExperienceWithIngestionsCompanionsAndRatings(
+            experience = EntityBuilders.experience(id = 2, title = "Day 2"),
+            ingestionsWithCompanions =
+                listOf(
+                    IngestionWithCompanionAndCustomUnit(
+                        ingestion =
+                            EntityBuilders.ingestion(
+                                id = 20,
+                                experienceId = 2,
+                                substanceName = "Tea",
+                                notes = "jasmine aroma",
+                            ),
+                        substanceCompanion = null,
+                        customUnit =
+                            foo.pilz.freaklog.data.room.experiences.entities.CustomUnit(
+                                id = 9,
+                                substanceName = "Tea",
+                                name = "Gaiwan cup",
+                                administrationRoute =
+                                    foo.pilz.freaklog.data.substances.AdministrationRoute.ORAL,
+                                dose = 5.0,
+                                estimatedDoseStandardDeviation = null,
+                                isEstimate = false,
+                                isArchived = false,
+                                unit = "cup",
+                                originalUnit = "g",
+                                note = "",
+                            ),
+                    )
+                ),
+            ratings = emptyList(),
+        )
+    val timedNoteExp =
+        ExperienceWithIngestionsCompanionsAndRatings(
+            experience = EntityBuilders.experience(id = 3, title = "Day 3"),
+            ingestionsWithCompanions = emptyList(),
+            ratings = emptyList(),
+        )
+    return listOf(locExp, noteExp, timedNoteExp)
+  }
+
+  @Test
+  fun `experiences flow matches location timed notes ingestion notes and custom unit name`() =
+      runBlocking {
+        val timedNote =
+            foo.pilz.freaklog.data.room.experiences.entities.TimedNote(
+                id = 1,
+                time = java.time.Instant.EPOCH,
+                note = "sunset reflection",
+                color = foo.pilz.freaklog.data.room.experiences.entities.AdaptiveColor.BLUE,
+                experienceId = 3,
+                isPartOfTimeline = true,
+            )
+
+        every { experienceRepo.getSortedExperienceWithIngestionsCompanionsAndRatingsFlow() } returns
+            flowOf(searchFixtureExperiences())
+        every { experienceRepo.getCustomSubstancesFlow() } returns flowOf(emptyList())
+        every { experienceRepo.getAllTimedNotesFlow() } returns flowOf(listOf(timedNote))
+
+        val viewModel =
+            JournalViewModel(
+                experienceRepo = experienceRepo,
+                searchRepository = searchRepo,
+                dataStore = dataStore,
+                userPreferences = userPreferences,
+                skinEligibility = skinEligibility,
+                skinController = skinController,
+            )
+        val collectJob =
+            launch(start = CoroutineStart.UNDISPATCHED) { viewModel.experiences.collect() }
+
+        try {
+          withTimeout(5000) { viewModel.experiences.first { it?.size == 3 } }
+
+          suspend fun idsFor(query: String, expected: List<Int>): List<Int> {
+            viewModel.search(query)
+            return withTimeout(5000) {
+              viewModel.experiences
+                  .first { list -> list?.map { it.experience.id } == expected }
+                  .orEmpty()
+                  .map { it.experience.id }
+            }
+          }
+
+          assertThat(idsFor("berlin", listOf(1))).containsExactly(1)
+          assertThat(idsFor("jasmine", listOf(2))).containsExactly(2)
+          assertThat(idsFor("sunset", listOf(3))).containsExactly(3)
+          assertThat(idsFor("gaiwan", listOf(2))).containsExactly(2)
+        } finally {
+          collectJob.cancel()
+          viewModel.viewModelScope.cancelScope()
+        }
+      }
 }

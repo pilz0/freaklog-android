@@ -464,4 +464,47 @@ class EditIngestionViewModelTest {
           vm.viewModelScope.cancel()
         }
       }
+
+  @Test
+  fun `onSelectNewExperience inserts a new experience and assigns its id on save`() =
+      runTest(testDispatcher) {
+        val ing = EntityBuilders.ingestion(id = 7, substanceName = "MDMA", time = t0)
+        every { experienceRepo.getIngestionFlow(7) } returns
+            flowOf(IngestionWithCompanionAndCustomUnit(ing, null, null))
+        coEvery { experienceRepo.insert(any<Experience>()) } returns 42
+
+        val vm = createVm(7)
+        try {
+          advanceUntilIdle()
+          vm.onSelectNewExperience()
+          assertTrue(vm.isNewExperience)
+
+          vm.onChangeExperienceId(9)
+          assertFalse(vm.isNewExperience)
+          assertEquals(9, vm.experienceId)
+
+          vm.onSelectNewExperience()
+          assertTrue(vm.isNewExperience)
+
+          var saved = false
+          vm.onDoneTap { saved = true }
+          advanceUntilIdle()
+
+          assertTrue(saved)
+          assertFalse(vm.isNewExperience)
+          assertEquals(42, vm.experienceId)
+          coVerify(exactly = 1) {
+            experienceRepo.insert(
+                match<Experience> {
+                  it.id == 0 && it.sortDate == t0 && it.title.isNotBlank() && it.location == null
+                }
+            )
+          }
+          coVerify(exactly = 1) {
+            experienceRepo.update(match<Ingestion> { it.experienceId == 42 })
+          }
+        } finally {
+          vm.viewModelScope.cancel()
+        }
+      }
 }

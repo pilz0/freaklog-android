@@ -47,6 +47,10 @@ class AchievementJsonTest {
         )
         .forEach { assertFalse(it, usesConditionLanguage(it)) }
     assertTrue(usesConditionLanguage(conditionsById.getValue("night_owl")))
+    assertFalse(conditionsById.containsKey("comfortably_numb"))
+    assertTrue(usesConditionLanguage(conditionsById.getValue("john_antivirus")))
+    assertTrue(usesConditionLanguage(conditionsById.getValue("going_strong")))
+    assertTrue(usesConditionLanguage(conditionsById.getValue("self_control")))
   }
 
   @Test

@@ -18,6 +18,8 @@
 
 package foo.pilz.freaklog.ui.tabs.journal.experience.timednote.add
 
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Done
@@ -63,7 +65,7 @@ fun AddTimedNoteScreen(
         onNoteChange = viewModel::onChangeNote,
         color = viewModel.color,
         onColorChange = viewModel::onChangeColor,
-        modifier = Modifier.padding(padding),
+        modifier = Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
         alreadyUsedColors = viewModel.alreadyUsedColors,
         otherColors = viewModel.otherColors,
         isPartOfTimeline = viewModel.isPartOfTimeline,

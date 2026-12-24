@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -57,6 +58,7 @@ import foo.pilz.freaklog.ui.YOU
 import foo.pilz.freaklog.ui.components.NavigateBackButton
 import foo.pilz.freaklog.ui.components.SectionHeader
 import foo.pilz.freaklog.ui.components.clearOfImeFab
+import foo.pilz.freaklog.ui.components.wholeFieldAboveIme
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.components.ReadOnlyOutlinedField
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.time.IngestionCategoryPicker
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.time.NoteSection
@@ -104,7 +106,11 @@ fun SubstanceGroupFinishScreen(
       return@Scaffold
     }
     Column(
-        modifier = Modifier.padding(padding).clearOfImeFab().verticalScroll(rememberScrollState()),
+        modifier =
+            Modifier.padding(padding)
+                .consumeWindowInsets(padding)
+                .clearOfImeFab()
+                .verticalScroll(rememberScrollState()),
     ) {
       Column(
           horizontalAlignment = Alignment.CenterHorizontally,
@@ -225,7 +231,7 @@ fun SubstanceGroupFinishScreen(
                           imeAction = ImeAction.Done,
                           capitalization = KeyboardCapitalization.Words,
                       ),
-                  modifier = Modifier.fillMaxWidth(),
+                  modifier = Modifier.fillMaxWidth().wholeFieldAboveIme(),
               )
             }
 
@@ -285,7 +291,7 @@ fun SubstanceGroupFinishScreen(
                       )
                     }
                   },
-                  modifier = Modifier.fillMaxWidth(),
+                  modifier = Modifier.fillMaxWidth().wholeFieldAboveIme(),
               )
               DropdownMenu(
                   expanded = menuExpanded,

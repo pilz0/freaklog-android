@@ -32,6 +32,7 @@ import foo.pilz.freaklog.ui.tabs.journal.experience.bloodpressure.add.AddBloodPr
 import foo.pilz.freaklog.ui.tabs.journal.experience.bloodpressure.edit.EditBloodPressureScreen
 import foo.pilz.freaklog.ui.tabs.journal.experience.edit.EditExperienceScreen
 import foo.pilz.freaklog.ui.tabs.journal.experience.editingestion.EditIngestionScreen
+import foo.pilz.freaklog.ui.tabs.journal.experience.heartrate.AddHeartRateScreen
 import foo.pilz.freaklog.ui.tabs.journal.experience.rating.add.AddRatingScreen
 import foo.pilz.freaklog.ui.tabs.journal.experience.rating.edit.EditRatingScreen
 import foo.pilz.freaklog.ui.tabs.journal.experience.timednote.add.AddTimedNoteScreen
@@ -52,7 +53,7 @@ fun NavGraphBuilder.journalGraph(navController: NavHostController) {
             navController.navigate(ExperienceRoute(experienceId))
           },
           navigateToAddIngestion = {
-            navController.navigate(AddIngestionRoute)
+            navController.navigate(AddIngestionRoute())
           },
           navigateToCalendar = {
             navController.navigate(CalendarRoute)
@@ -70,6 +71,9 @@ fun NavGraphBuilder.journalGraph(navController: NavHostController) {
     }
     composableWithTransitions<RecordBloodPressureRoute> {
       AddBloodPressureScreen(navigateBack = navController::popBackStack)
+    }
+    composableWithTransitions<RecordHeartRateRoute> {
+      AddHeartRateScreen(navigateBack = navController::popBackStack)
     }
     composableWithTransitions<EditBloodPressureRoute> {
       EditBloodPressureScreen(navigateBack = navController::popBackStack)
@@ -97,7 +101,7 @@ fun NavGraphBuilder.journalGraph(navController: NavHostController) {
       val experienceId = experienceRoute.experienceId
       ExperienceScreen(
           navigateToAddIngestionSearch = {
-            navController.navigate(AddIngestionRoute)
+            navController.navigate(AddIngestionRoute(experienceId = experienceId))
           },
           navigateToExplainTimeline = {
             navController.navigate(ExplainTimelineOnJournalTabRoute)
@@ -123,6 +127,9 @@ fun NavGraphBuilder.journalGraph(navController: NavHostController) {
           },
           navigateToRecordBloodPressureScreen = {
             navController.navigate(RecordBloodPressureRoute(experienceId))
+          },
+          navigateToRecordHeartRateScreen = {
+            navController.navigate(RecordHeartRateRoute(experienceId))
           },
           navigateToEditBloodPressureScreen = { recordId ->
             navController.navigate(
@@ -150,8 +157,13 @@ fun NavGraphBuilder.journalGraph(navController: NavHostController) {
     composableWithTransitions<EditIngestionRoute> {
       EditIngestionScreen(
           navigateBack = navController::popBackStack,
-          navigateToAddIngestion = {
-            navController.navigate(AddIngestionRoute)
+          navigateToAddIngestion = { experienceId, clonedIngestionTimeEpochMilli ->
+            navController.navigate(
+                AddIngestionRoute(
+                    experienceId = experienceId,
+                    clonedIngestionTimeEpochMilli = clonedIngestionTimeEpochMilli,
+                )
+            )
           },
       )
     }
@@ -204,5 +216,7 @@ fun NavGraphBuilder.journalGraph(navController: NavHostController) {
 @Serializable object AllIngestionsRoute
 
 @Serializable data class RecordBloodPressureRoute(val experienceId: Int)
+
+@Serializable data class RecordHeartRateRoute(val experienceId: Int)
 
 @Serializable data class EditBloodPressureRoute(val recordId: String, val experienceId: Int)

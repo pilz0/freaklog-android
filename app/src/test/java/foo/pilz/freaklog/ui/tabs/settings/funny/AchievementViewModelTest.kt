@@ -54,6 +54,9 @@ class AchievementViewModelTest {
     every { interactionChecker.getInteractionsAmong(any()) } returns emptyList()
     every { experienceRepo.getAllCustomUnitsFlow() } returns flowOf(emptyList())
     every { customRecipeRepo.getActiveRecipesFlow() } returns flowOf(emptyList())
+    every { experienceRepo.getIntakeLimitsFlow() } returns flowOf(emptyList())
+    every { experienceRepo.getSortedIngestionsWithSubstanceCompanionsFlow() } returns
+        flowOf(emptyList())
     every { achievementPreferences.seenIdsFlow } returns flowOf(setOf("first_step"))
     coEvery { achievementPreferences.markSeen(any()) } returns Unit
   }

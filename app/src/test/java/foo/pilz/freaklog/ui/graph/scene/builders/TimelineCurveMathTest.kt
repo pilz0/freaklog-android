@@ -579,9 +579,10 @@ class TimelineCurveMathTest {
 
     val points = curve.segments.flatMap { it.points }
     assertTrue(points.isNotEmpty())
-    // Onset still starts at the first intake; the peak is reached after the 300 s range.
+    // Onset starts at first intake, comeup reaches peak at 120 s, peak is held for the 300 s range.
     assertEquals(60f, points.first { it.height == 0f && it.seconds > 0f }.seconds, 1e-3f)
-    assertEquals(420f, points.first { it.height > 0f }.seconds, 1e-3f)
+    assertEquals(120f, points.first { it.height > 0f }.seconds, 1e-3f)
+    assertEquals(420f, points[points.indexOfFirst { it.height > 0f } + 1].seconds, 1e-3f)
     assertEquals(900f, curve.endSeconds, 1e-3f)
   }
 }

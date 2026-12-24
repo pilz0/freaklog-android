@@ -115,10 +115,7 @@ fun JournalScreen(
   JournalScreen(
       onOpenAssistant = if (isAssistantEnabled) ({ showAssistant = true }) else null,
       navigateToExperiencePopNothing = navigateToExperiencePopNothing,
-      navigateToAddIngestion = {
-        viewModel.resetAddIngestionTimes()
-        navigateToAddIngestion()
-      },
+      navigateToAddIngestion = navigateToAddIngestion,
       navigateToCalendar = navigateToCalendar,
       navigateToAllIngestions = navigateToAllIngestions,
       isFavoriteEnabled = viewModel.isFavoriteEnabledFlow.collectAsStateWithLifecycle().value,

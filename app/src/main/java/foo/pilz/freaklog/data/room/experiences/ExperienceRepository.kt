@@ -85,6 +85,8 @@ constructor(
 
   suspend fun insert(timedNote: TimedNote): Int = experienceDao.insert(timedNote).toInt()
 
+  suspend fun insert(experience: Experience): Int = experienceDao.insert(experience).toInt()
+
   suspend fun update(experience: Experience) {
     experienceDao.update(experience)
     notifyJournalChanged()
@@ -337,6 +339,9 @@ constructor(
 
   suspend fun getExperience(id: Int): Experience? = experienceDao.getExperience(id)
 
+  suspend fun getExperienceWithIngestions(id: Int): ExperienceWithIngestions? =
+      experienceDao.getExperienceWithIngestions(id)
+
   suspend fun getExperienceWithIngestionsCompanionsAndRatings(
       id: Int
   ): ExperienceWithIngestionsCompanionsAndRatings? =
@@ -442,6 +447,15 @@ constructor(
   suspend fun delete(customSubstance: CustomSubstance) = experienceDao.delete(customSubstance)
 
   suspend fun update(customSubstance: CustomSubstance) = experienceDao.update(customSubstance)
+
+  fun getAllTimedNotesFlow(): Flow<List<TimedNote>> =
+      experienceDao.getAllTimedNotesFlow().flowOn(Dispatchers.IO).conflate()
+
+  fun getSortedIngestionsWithSubstanceCompanionsFlow() =
+      experienceDao
+          .getSortedIngestionsWithSubstanceCompanionsFlow()
+          .flowOn(Dispatchers.IO)
+          .conflate()
 
   fun getSortedIngestionsWithSubstanceCompanionsFlow(limit: Int) =
       experienceDao

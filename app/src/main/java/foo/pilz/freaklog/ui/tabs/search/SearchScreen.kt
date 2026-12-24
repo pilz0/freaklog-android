@@ -129,6 +129,7 @@ private fun SearchBodyContent(
           searchViewModel.onFilterTapped(it)
         },
         isShowingFilter = true,
+        onClearFilters = searchViewModel::clearFilters,
     )
     val activeFilters = remember(chipCategories) { chipCategories.filter { it.isActive } }
     ActiveFiltersRow(

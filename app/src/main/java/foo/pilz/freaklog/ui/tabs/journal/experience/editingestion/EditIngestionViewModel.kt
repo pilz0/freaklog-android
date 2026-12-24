@@ -29,6 +29,7 @@ import androidx.navigation.toRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.data.room.experiences.entities.CustomUnit
+import foo.pilz.freaklog.data.room.experiences.entities.Experience
 import foo.pilz.freaklog.data.room.experiences.entities.Ingestion
 import foo.pilz.freaklog.data.room.webhooks.IngestionWebhookMessageRepository
 import foo.pilz.freaklog.data.room.webhooks.WebhookRepository
@@ -42,6 +43,7 @@ import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import foo.pilz.freaklog.ui.utils.evaluateNumericExpression
 import foo.pilz.freaklog.ui.utils.getInstant
 import foo.pilz.freaklog.ui.utils.getLocalDateTime
+import foo.pilz.freaklog.ui.utils.getStringOfPattern
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -84,6 +86,20 @@ constructor(
   var estimatedDoseStandardDeviation by mutableStateOf("")
   var units by mutableStateOf("")
   var experienceId by mutableIntStateOf(1)
+    private set
+
+  var isNewExperience by mutableStateOf(false)
+    private set
+
+  fun onChangeExperienceId(id: Int) {
+    experienceId = id
+    isNewExperience = false
+  }
+
+  fun onSelectNewExperience() {
+    isNewExperience = true
+  }
+
   val ingestionTimePickerOptionFlow = MutableStateFlow(IngestionTimePickerOption.POINT_IN_TIME)
   var localDateTimeStartFlow = MutableStateFlow(LocalDateTime.now())
   var localDateTimeEndFlow = MutableStateFlow(LocalDateTime.now())
@@ -356,7 +372,25 @@ constructor(
     ingestion?.let {
       it.notes = note
       it.isDoseAnEstimate = isEstimate
-      it.experienceId = experienceId
+      val resolvedExperienceId =
+          if (isNewExperience) {
+            val newId =
+                experienceRepo.insert(
+                    Experience(
+                        id = 0,
+                        title = selectedStartInstant.getStringOfPattern("dd MMMM yyyy"),
+                        text = "",
+                        sortDate = selectedStartInstant,
+                        location = null,
+                    )
+                )
+            experienceId = newId
+            isNewExperience = false
+            newId
+          } else {
+            experienceId
+          }
+      it.experienceId = resolvedExperienceId
       it.dose = if (isKnown) evaluateNumericExpression(dose) else null
       it.estimatedDoseStandardDeviation =
           if (isEstimate) evaluateNumericExpression(estimatedDoseStandardDeviation) else null

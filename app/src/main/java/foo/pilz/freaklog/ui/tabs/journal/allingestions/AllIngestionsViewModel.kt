@@ -72,8 +72,12 @@ constructor(
                 if (searchQuery.isBlank()) {
                   ingestions
                 } else {
-                  ingestions.filter {
-                    it.ingestion.substanceName.contains(searchQuery, ignoreCase = true)
+                  ingestions.filter { item ->
+                    item.ingestion.substanceName.contains(searchQuery, ignoreCase = true) ||
+                        item.ingestion.notes?.contains(searchQuery, ignoreCase = true) == true ||
+                        item.ingestion.consumerName?.contains(searchQuery, ignoreCase = true) ==
+                            true ||
+                        item.customUnit?.name?.contains(searchQuery, ignoreCase = true) == true
                   }
                 }
             groupIngestionsByDate(filtered)

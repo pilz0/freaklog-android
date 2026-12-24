@@ -4,6 +4,7 @@ import foo.pilz.freaklog.data.room.experiences.entities.IntakeLimit
 import foo.pilz.freaklog.data.room.experiences.entities.IntakeLimitType
 import foo.pilz.freaklog.data.substances.classes.roa.DoseUnits
 import foo.pilz.freaklog.ui.tabs.search.substance.roa.toReadableString
+import java.time.Duration
 import java.time.Instant
 import kotlin.math.roundToInt
 
@@ -135,6 +136,46 @@ fun evaluateIntakeLimit(
       )
     }
   }
+}
+
+data class LimitKeeping(
+    val substanceName: String,
+    val keptDays: Long,
+    val bestKeptDays: Long,
+)
+
+fun limitKeeping(
+    limit: IntakeLimit,
+    ingestions: List<LimitIngestion>,
+    now: Instant,
+): LimitKeeping {
+  val sorted = ingestions.filter { !it.time.isAfter(now) }.sortedBy { it.time }
+  val breaches = mutableListOf<Instant>()
+  var windowStart = 0
+  for (index in sorted.indices) {
+    val current = sorted[index]
+    val earliest = current.time.minusSeconds(limit.boundedWindowSeconds)
+    while (windowStart < index && !sorted[windowStart].time.isAfter(earliest)) windowStart++
+    val isCompatible =
+        limit.limitType != IntakeLimitType.DOSE ||
+            current.effectiveDose?.let { convertDose(it, current.unit, limit.unit) } != null
+    if (!current.time.isBefore(limit.creationDate) && isCompatible) {
+      val status =
+          evaluateIntakeLimit(limit, current.time, sorted.subList(windowStart, index), current)
+      if (status.exceedsLimit) breaches.add(current.time)
+    }
+  }
+  val checkpoints = listOf(limit.creationDate) + breaches + now
+  val bestKept =
+      checkpoints
+          .zipWithNext { from, to -> Duration.between(from, to).toDays().coerceAtLeast(0L) }
+          .max()
+  return LimitKeeping(
+      substanceName = limit.substanceName,
+      keptDays =
+          Duration.between(checkpoints[checkpoints.size - 2], now).toDays().coerceAtLeast(0L),
+      bestKeptDays = bestKept,
+  )
 }
 
 private fun IntakeLimitStatus.instantUnder(target: Double): Instant? {

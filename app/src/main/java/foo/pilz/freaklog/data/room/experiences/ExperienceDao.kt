@@ -261,6 +261,10 @@ interface ExperienceDao {
       )
 
   @Transaction
+  @Query("SELECT * FROM experience WHERE id = :id")
+  suspend fun getExperienceWithIngestions(id: Int): ExperienceWithIngestions?
+
+  @Transaction
   @Query("SELECT * FROM experience WHERE id =:id")
   suspend fun getExperienceWithIngestionsCompanionsAndRatings(
       id: Int

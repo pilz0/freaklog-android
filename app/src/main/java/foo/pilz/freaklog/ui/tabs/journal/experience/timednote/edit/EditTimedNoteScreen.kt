@@ -18,6 +18,8 @@
 
 package foo.pilz.freaklog.ui.tabs.journal.experience.timednote.edit
 
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
@@ -88,7 +90,7 @@ fun EditTimedNoteScreen(
         onNoteChange = viewModel::onChangeNote,
         color = viewModel.color,
         onColorChange = viewModel::onChangeColor,
-        modifier = Modifier.padding(padding),
+        modifier = Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
         alreadyUsedColors = viewModel.alreadyUsedColorsFlow.collectAsStateWithLifecycle().value,
         otherColors = viewModel.otherColorsFlow.collectAsStateWithLifecycle().value,
         isPartOfTimeline = viewModel.isPartOfTimeline,

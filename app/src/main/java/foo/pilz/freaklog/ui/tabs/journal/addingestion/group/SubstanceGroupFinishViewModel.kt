@@ -29,6 +29,9 @@ import foo.pilz.freaklog.data.webhook.IngestionWebhookSender
 import foo.pilz.freaklog.di.ApplicationScope
 import foo.pilz.freaklog.ui.main.navigation.graphs.SubstanceGroupFinishRoute
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.time.IngestionTimePickerOption
+import foo.pilz.freaklog.ui.tabs.journal.addingestion.time.mergeExperiencesInRange
+import foo.pilz.freaklog.ui.tabs.journal.addingestion.time.resolveInitialIngestionTime
+import foo.pilz.freaklog.ui.tabs.journal.addingestion.time.resolveSelectedExperience
 import foo.pilz.freaklog.ui.tabs.journal.experience.notification.TimelineNotificationService
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import foo.pilz.freaklog.ui.utils.getLocalDateTime
@@ -71,6 +74,13 @@ constructor(
   private val route: SubstanceGroupFinishRoute? =
       runCatching { state.toRoute<SubstanceGroupFinishRoute>() }.getOrNull()
   private val groupId: Int = route?.groupId ?: state.get<Int>("groupId") ?: 0
+  private val targetExperienceId: Int? =
+      route?.targetExperienceId ?: state.get<Int>("targetExperienceId")
+  private val clonedIngestionTime: Instant? =
+      (route?.clonedIngestionTimeEpochMilli ?: state.get<Long>("clonedIngestionTimeEpochMilli"))
+          ?.let(Instant::ofEpochMilli)
+  private var targetExperience: ExperienceWithIngestions? = null
+  private var hasUserChangedExperience = false
 
   private val _group = MutableStateFlow<SubstanceGroupWithItems?>(null)
   val group = _group.asStateFlow()
@@ -134,11 +144,12 @@ constructor(
 
   init {
     viewModelScope.launch {
+      targetExperience = targetExperienceId?.let { experienceRepo.getExperienceWithIngestions(it) }
       val loadedGroup = groupRepo.getWithItems(groupId)
       if (loadedGroup != null) {
         _group.value = loadedGroup
         loadedGroup.sortedItems.forEach { item -> selectedItemIds[item.id] = true }
-        seedTimeFromLastIngestion()
+        seedInitialTime()
         refreshExperiencesInRange()
         refreshPreviousNotes(loadedGroup)
         inheritedIngestionCategory = IngestionCategory.DEFAULT_INGESTION_CATEGORY
@@ -148,14 +159,13 @@ constructor(
     }
   }
 
-  private suspend fun seedTimeFromLastIngestion() {
-    val lastIngestionTime = userPreferences.lastIngestionTimeOfExperienceFlow.first()
-    val clonedTime = userPreferences.clonedIngestionTimeFlow.first()
+  private suspend fun seedInitialTime() {
     val seed =
-        clonedTime
-            ?: lastIngestionTime?.takeIf {
-              it > Instant.now().minus(20, ChronoUnit.HOURS)
-            }
+        resolveInitialIngestionTime(
+            now = Instant.now(),
+            clonedIngestionTime = clonedIngestionTime,
+            targetExperience = targetExperience,
+        )
     if (seed != null) {
       localDateTimeStartFlow.emit(seed.getLocalDateTime())
       localDateTimeEndFlow.emit(seed.plus(30, ChronoUnit.MINUTES).getLocalDateTime())
@@ -169,18 +179,22 @@ constructor(
     val toInstant = selectedInstant.plus(1, ChronoUnit.DAYS)
     val experiencesInRange =
         experienceRepo.getSortedExperiencesWithIngestionsWithSortDateBetween(fromInstant, toInstant)
-    experiencesInRangeFlow.emit(experiencesInRange)
-    val closest = experiencesInRange.firstOrNull { experience ->
-      val sortedIngestions = experience.ingestions.sortedBy { it.time }
-      val firstIngestionTime = sortedIngestions.firstOrNull()?.time ?: return@firstOrNull false
-      val upperBoundBasedOnFirstIngestion = firstIngestionTime.plus(15, ChronoUnit.HOURS)
-      val lastIngestionTime = sortedIngestions.lastOrNull()?.time ?: return@firstOrNull false
-      val upperBoundBasedOnLastIngestion = lastIngestionTime.plus(3, ChronoUnit.HOURS)
-      val finalUpperBound = maxOf(upperBoundBasedOnFirstIngestion, upperBoundBasedOnLastIngestion)
-      val lowerBound = firstIngestionTime.minus(3, ChronoUnit.HOURS)
-      selectedInstant in lowerBound..finalUpperBound
-    }
-    selectedExperienceFlow.emit(closest)
+    val selectedExperience =
+        resolveSelectedExperience(
+            experiencesInRange = experiencesInRange,
+            selectedInstant = selectedInstant,
+            targetExperience = targetExperience,
+            currentSelection = selectedExperienceFlow.value,
+            hasUserChangedExperience = hasUserChangedExperience,
+        )
+    val mergedExperiences =
+        mergeExperiencesInRange(
+            experiencesInRange = experiencesInRange,
+            targetExperience = targetExperience,
+            currentSelection = selectedExperience,
+        )
+    experiencesInRangeFlow.emit(mergedExperiences)
+    selectedExperienceFlow.emit(selectedExperience)
   }
 
   private suspend fun refreshPreviousNotes(loadedGroup: SubstanceGroupWithItems) {
@@ -238,6 +252,7 @@ constructor(
 
   fun onChangeOfSelectedExperience(experienceWithIngestions: ExperienceWithIngestions?) {
     viewModelScope.launch {
+      hasUserChangedExperience = true
       selectedExperienceFlow.emit(experienceWithIngestions)
     }
   }

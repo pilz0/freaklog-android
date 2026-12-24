@@ -129,13 +129,13 @@ import foo.pilz.freaklog.ui.tabs.settings.combinations.BloodPressureDisplay
 import foo.pilz.freaklog.ui.tabs.settings.funny.AchievementDef
 import foo.pilz.freaklog.ui.tabs.settings.funny.TierBadge
 import foo.pilz.freaklog.ui.theme.JournalTheme
+import foo.pilz.freaklog.ui.theme.LocalSpacing
 import foo.pilz.freaklog.ui.theme.horizontalPadding
 import foo.pilz.freaklog.ui.utils.HapticType
 import foo.pilz.freaklog.ui.utils.getDateWithWeekdayText
 import foo.pilz.freaklog.ui.utils.rememberHaptic
 import java.time.Duration
 import java.time.Instant
-import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -153,6 +153,7 @@ fun ExperienceScreen(
     navigateToEditTimedNoteScreen: (timedNoteId: Int) -> Unit,
     navigateToTimelineScreen: (consumerName: String) -> Unit,
     navigateToRecordBloodPressureScreen: () -> Unit,
+    navigateToRecordHeartRateScreen: () -> Unit = {},
     navigateToEditBloodPressureScreen: (recordId: String) -> Unit,
     navigateToAiSettings: () -> Unit,
     navigateBack: () -> Unit,
@@ -243,6 +244,7 @@ fun ExperienceScreen(
     ) {
       viewModel.loadBloodPressure(context)
     }
+    viewModel.refreshHeartRate(context)
   }
 
   if (showAiChat && isAiAssistantEnabled) {
@@ -308,10 +310,7 @@ fun ExperienceScreen(
           ),
       navCallbacks =
           ExperienceNavCallbacks(
-              addIngestion = {
-                viewModel.saveLastIngestionTimeOfExperience()
-                navigateToAddIngestionSearch()
-              },
+              addIngestion = navigateToAddIngestionSearch,
               deleteExperience = { viewModel.deleteExperience(context, onDeleted = navigateBack) },
               navigateToEditExperienceScreen = navigateToEditExperienceScreen,
               navigateToExplainTimeline = navigateToExplainTimeline,
@@ -327,6 +326,7 @@ fun ExperienceScreen(
               navigateToEditRatingScreen = navigateToEditRatingScreen,
               navigateToEditTimedNoteScreen = navigateToEditTimedNoteScreen,
               navigateToRecordBloodPressureScreen = navigateToRecordBloodPressureScreen,
+              navigateToRecordHeartRateScreen = navigateToRecordHeartRateScreen,
               navigateToEditBloodPressureScreen = navigateToEditBloodPressureScreen,
           ),
       vitalsUi =
@@ -392,6 +392,7 @@ private data class ExperienceExtrasCallbacks(
     val navigateToEditRatingScreen: (ratingId: Int) -> Unit,
     val navigateToEditTimedNoteScreen: (timedNoteId: Int) -> Unit,
     val navigateToRecordBloodPressureScreen: () -> Unit = {},
+    val navigateToRecordHeartRateScreen: () -> Unit = {},
     val navigateToEditBloodPressureScreen: (recordId: String) -> Unit = {},
 )
 
@@ -490,13 +491,17 @@ private fun ExperienceScreen(
                     isBloodPressureAvailable = vitalsUi.isBloodPressureAvailable,
                     navigateToRecordBloodPressureScreen =
                         extrasCallbacks.navigateToRecordBloodPressureScreen,
+                    isHeartRateAvailable = vitalsUi.isHeartRateButtonVisible,
+                    navigateToRecordHeartRateScreen =
+                        extrasCallbacks.navigateToRecordHeartRateScreen,
                 ),
         )
       },
       floatingActionButton = {
-        AddIngestionFAB(oneExperienceScreenModel, navCallbacks.addIngestion)
+        AddIngestionFAB(navCallbacks.addIngestion)
       },
   ) { padding ->
+    val spacing = LocalSpacing.current
     Column(
         modifier =
             Modifier.verticalScroll(rememberScrollState())
@@ -519,7 +524,7 @@ private fun ExperienceScreen(
           extrasCallbacks = extrasCallbacks,
           vitalsUi = vitalsUi,
       )
-      Spacer(modifier = Modifier.height(60.dp))
+      Spacer(modifier = Modifier.height(spacing.fabBottomPad))
     }
   }
 }
@@ -1231,34 +1236,22 @@ private fun MyTimelineSection(
 
 @Composable
 private fun AddIngestionFAB(
-    oneExperienceScreenModel: OneExperienceScreenModel,
     addIngestion: () -> Unit,
 ) {
-  val ingestionElements = oneExperienceScreenModel.ingestionElements
-  val wasAnyIngestionCreatedInLast4Hours =
-      remember(ingestionElements) {
-        val cutoff = Instant.now().minus(4, ChronoUnit.HOURS)
-        ingestionElements.any {
-          val createdAt = it.ingestionWithCompanionAndCustomUnit.ingestion.creationDate
-          createdAt != null && createdAt > cutoff
-        }
-      }
   val performHaptic = rememberHaptic()
-  if (oneExperienceScreenModel.isCurrentExperience || wasAnyIngestionCreatedInLast4Hours) {
-    ExtendedFloatingActionButton(
-        onClick = {
-          performHaptic(HapticType.HEAVY_CLICK)
-          addIngestion()
-        },
-        icon = {
-          Icon(
-              Icons.Filled.Add,
-              contentDescription = "Add",
-          )
-        },
-        text = { Text("Ingestion") },
-    )
-  }
+  ExtendedFloatingActionButton(
+      onClick = {
+        performHaptic(HapticType.HEAVY_CLICK)
+        addIngestion()
+      },
+      icon = {
+        Icon(
+            Icons.Filled.Add,
+            contentDescription = "Add to experience",
+        )
+      },
+      text = { Text("Add to experience") },
+  )
 }
 
 private data class ExperienceTopBarCallbacks(
@@ -1278,6 +1271,8 @@ private data class ExperienceTopBarExtras(
     val onShareExperience: () -> Unit = {},
     val isBloodPressureAvailable: Boolean = false,
     val navigateToRecordBloodPressureScreen: () -> Unit = {},
+    val isHeartRateAvailable: Boolean = false,
+    val navigateToRecordHeartRateScreen: () -> Unit = {},
 )
 
 @Composable
@@ -1341,6 +1336,8 @@ private fun ExperienceTopBar(
             navigateToAddRatingScreen = callbacks.navigateToAddRatingScreen,
             isBloodPressureAvailable = extras.isBloodPressureAvailable,
             navigateToRecordBloodPressureScreen = extras.navigateToRecordBloodPressureScreen,
+            isHeartRateAvailable = extras.isHeartRateAvailable,
+            navigateToRecordHeartRateScreen = extras.navigateToRecordHeartRateScreen,
         )
       },
   )
@@ -1474,8 +1471,14 @@ private fun ExperienceAddMenuButton(
     navigateToAddRatingScreen: () -> Unit,
     isBloodPressureAvailable: Boolean,
     navigateToRecordBloodPressureScreen: () -> Unit,
+    isHeartRateAvailable: Boolean,
+    navigateToRecordHeartRateScreen: () -> Unit,
 ) {
   var areAddOptionsExpanded by remember { mutableStateOf(false) }
+  val open: (() -> Unit) -> Unit = { action ->
+    action()
+    areAddOptionsExpanded = false
+  }
   IconButton(onClick = { areAddOptionsExpanded = true }) {
     Icon(
         Icons.Outlined.Add,
@@ -1486,65 +1489,56 @@ private fun ExperienceAddMenuButton(
       expanded = areAddOptionsExpanded,
       onDismissRequest = { areAddOptionsExpanded = false },
   ) {
-    DropdownMenuItem(
-        text = { Text("Add ingestion") },
-        onClick = {
-          addIngestion()
-          areAddOptionsExpanded = false
-        },
-        leadingIcon = {
-          Icon(
-              Icons.Outlined.Add,
-              contentDescription = null,
-              modifier = Modifier.size(ButtonDefaults.IconSize),
-          )
-        },
-    )
-    DropdownMenuItem(
-        text = { Text("Add timed note") },
-        onClick = {
-          navigateToAddTimedNoteScreen()
-          areAddOptionsExpanded = false
-        },
-        leadingIcon = {
-          Icon(
-              Icons.AutoMirrored.Outlined.NoteAdd,
-              contentDescription = "Add timed note",
-              modifier = Modifier.size(ButtonDefaults.IconSize),
-          )
-        },
-    )
-    DropdownMenuItem(
-        text = { Text("Add Shulgin rating") },
-        onClick = {
-          navigateToAddRatingScreen()
-          areAddOptionsExpanded = false
-        },
-        leadingIcon = {
-          Icon(
-              Icons.Outlined.ExposurePlus2,
-              contentDescription = "Add Shulgin rating",
-              modifier = Modifier.size(ButtonDefaults.IconSize),
-          )
-        },
-    )
+    AddMenuDropdownItem("Add ingestion", Icons.Outlined.Add, null) { open(addIngestion) }
+    AddMenuDropdownItem(
+        "Add timed note",
+        Icons.AutoMirrored.Outlined.NoteAdd,
+        "Add timed note",
+    ) {
+      open(navigateToAddTimedNoteScreen)
+    }
+    AddMenuDropdownItem(
+        "Add Shulgin rating",
+        Icons.Outlined.ExposurePlus2,
+        "Add Shulgin rating",
+    ) {
+      open(navigateToAddRatingScreen)
+    }
     if (isBloodPressureAvailable) {
-      DropdownMenuItem(
-          text = { Text("Record blood pressure") },
-          onClick = {
-            navigateToRecordBloodPressureScreen()
-            areAddOptionsExpanded = false
-          },
-          leadingIcon = {
-            Icon(
-                Icons.Outlined.Bloodtype,
-                contentDescription = null,
-                modifier = Modifier.size(ButtonDefaults.IconSize),
-            )
-          },
-      )
+      AddMenuDropdownItem("Record blood pressure", Icons.Outlined.Bloodtype, null) {
+        open(navigateToRecordBloodPressureScreen)
+      }
+    }
+    if (isHeartRateAvailable) {
+      AddMenuDropdownItem(
+          "Record heart rate",
+          Icons.Outlined.MonitorHeart,
+          "Record heart rate",
+      ) {
+        open(navigateToRecordHeartRateScreen)
+      }
     }
   }
+}
+
+@Composable
+private fun AddMenuDropdownItem(
+    text: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String?,
+    onClick: () -> Unit,
+) {
+  DropdownMenuItem(
+      text = { Text(text) },
+      onClick = onClick,
+      leadingIcon = {
+        Icon(
+            icon,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(ButtonDefaults.IconSize),
+        )
+      },
+  )
 }
 
 @Composable

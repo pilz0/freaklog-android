@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -68,9 +69,10 @@ fun AddBloodPressureScreen(
   ) { padding ->
     Column(
         modifier =
-            Modifier.verticalScroll(rememberScrollState())
+            Modifier.padding(padding)
+                .consumeWindowInsets(padding)
                 .imePadding()
-                .padding(padding)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = spacing.screenHorizontal, vertical = spacing.md),
         verticalArrangement = Arrangement.spacedBy(spacing.sm),
     ) {

@@ -198,6 +198,12 @@
     "condition": "dose_substance(Phenazepam, heavy)"
   },
   {
+    "id": "john_antivirus",
+    "title": "John Antivirus",
+    "description": "Take MDPV",
+    "condition": "any(ingestions) { it.substance == \"MDPV\" }"
+  },
+  {
     "id": "ingestions_bronze",
     "title": "Getting Started",
     "description": "Log 10 ingestions",
@@ -444,12 +450,6 @@
     "condition": "any(ingestions) { it.route == RECTAL && it.substance == \"Caffeine\" }"
   },
   {
-    "id": "comfortably_numb",
-    "title": "Comfortably Numb",
-    "description": "Take Ketamine seven days in a row",
-    "condition": "ingestions.filter { it.substance == \"Ketamine\" }.streak >= 7"
-  },
-  {
     "id": "how_did_we_get_here",
     "title": "how did we get here",
     "description": "Combine a stimulant, dissociative, depressant, psychedelic, and antipsychotic in one session",
@@ -460,5 +460,17 @@
     "title": "Not afraid of needles",
     "description": "Inject something intramuscular, subcutaneous or intravenously",
     "condition": "any(ingestions) { it.route == SUBCUTANEOUS || it.route == INTRAMUSCULAR || it.route == INTRAVENOUS }"
+  },
+  {
+    "id": "going_strong",
+    "title": "Going Strong",
+    "description": "Keep all your intake limits for 90 days",
+    "condition": "limits.count >= 1 && all(limits) { it.keptDays >= 90 }"
+  },
+  {
+    "id": "self_control",
+    "title": "Self Control",
+    "description": "Keep all your intake limits for 180 days",
+    "condition": "limits.count >= 1 && all(limits) { it.keptDays >= 180 }"
   }
 ]

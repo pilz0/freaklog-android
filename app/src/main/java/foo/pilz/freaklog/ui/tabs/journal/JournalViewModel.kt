@@ -27,7 +27,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
+import foo.pilz.freaklog.data.room.experiences.entities.Experience
 import foo.pilz.freaklog.data.room.experiences.relations.ExperienceWithIngestionsCompanionsAndRatings
+import foo.pilz.freaklog.data.room.experiences.relations.IngestionWithCompanionAndCustomUnit
 import foo.pilz.freaklog.data.substances.repositories.SearchRepository
 import foo.pilz.freaklog.ui.tabs.journal.outlookskin.OUTLOOK_SKIN_MAX_DELAY_MS
 import foo.pilz.freaklog.ui.tabs.journal.outlookskin.OUTLOOK_SKIN_MIN_DELAY_MS
@@ -182,72 +184,47 @@ constructor(
   private val debouncedSearchTextFlow = searchTextFlow.debounce(200).distinctUntilChanged()
 
   @OptIn(ExperimentalCoroutinesApi::class)
-  private val searchWithCustomSubstancesFlow = debouncedSearchTextFlow.flatMapLatest { searchText ->
+  private val searchMatcherFlow = debouncedSearchTextFlow.flatMapLatest { searchText ->
     if (searchText.isEmpty()) {
-      flowOf(searchText to emptyList())
+      flowOf(null)
     } else {
-      experienceRepo.getCustomSubstancesFlow().map { custom -> searchText to custom }
+      combine(
+          experienceRepo.getCustomSubstancesFlow(),
+          experienceRepo.getAllTimedNotesFlow(),
+      ) { customSubstances, timedNotes ->
+        val matchingSubstances =
+            searchRepository
+                .getMatchingSubstances(
+                    searchText = searchText,
+                    filterCategories = emptyList(),
+                    recentlyUsedSubstanceNamesSorted = emptyList(),
+                )
+                .mapTo(HashSet()) { it.substance.name }
+        customSubstances.mapNotNullTo(matchingSubstances) { customSubstance ->
+          customSubstance.name.takeIf { it.contains(other = searchText, ignoreCase = true) }
+        }
+        JournalSearchMatcher(
+            searchText = searchText,
+            matchingSubstances = matchingSubstances,
+            timedNotesByExperienceId = timedNotes.groupBy({ it.experienceId }, { it.note }),
+        )
+      }
     }
   }
 
   val experiences =
       combine(
               sortedExperiencesFlow,
-              searchWithCustomSubstancesFlow,
+              searchMatcherFlow,
               isFavoriteEnabledFlow,
-          ) { experiencesWithIngestionsRaw, (searchText, customSubstances), isFavoriteEnabled ->
-            var experiencesWithIngestions = experiencesWithIngestionsRaw
-
-            if (isFavoriteEnabled) {
-              // only favorites
-              experiencesWithIngestions = experiencesWithIngestions.filter {
-                it.experience.isFavorite
-              }
-            }
-            if (searchText.isNotEmpty()) {
-              // collect substances with matching names
-              val matchingSubstances =
-                  searchRepository
-                      .getMatchingSubstances(
-                          searchText = searchText,
-                          filterCategories = emptyList(),
-                          recentlyUsedSubstanceNamesSorted = emptyList(),
-                      )
-                      .mapTo(HashSet()) { it.substance.name }
-              customSubstances.mapNotNullTo(matchingSubstances) { customSubstance ->
-                customSubstance.name.takeIf { it.contains(other = searchText, ignoreCase = true) }
-              }
-
-              // experience title, text or some consumed substance must contain search string or the
-              // consumer needs to match
-              experiencesWithIngestions = experiencesWithIngestions.filter {
-                it.experience.title.contains(
-                    other = searchText,
-                    ignoreCase = true,
-                ) ||
-                    it.ingestionsWithCompanions.any { ingestionWithCompanion ->
-                      // Use the ingestion's own name: the companion can be missing, and unknown
-                      // or Anodyne-imported substances still need to match by ingestion name.
-                      val isSubstanceAMatch =
-                          ingestionWithCompanion.ingestion.substanceName in matchingSubstances ||
-                              ingestionWithCompanion.ingestion.substanceName.contains(
-                                  other = searchText,
-                                  ignoreCase = true,
-                              )
-                      val isConsumerAMatch =
-                          ingestionWithCompanion.ingestion.consumerName?.contains(
-                              searchText,
-                              ignoreCase = true,
-                          ) ?: false
-                      isSubstanceAMatch || isConsumerAMatch
-                    } ||
-                    it.experience.text.contains(
-                        other = searchText,
-                        ignoreCase = true,
-                    )
-              }
-            }
-            return@combine experiencesWithIngestions
+          ) { experiencesWithIngestionsRaw, matcher, isFavoriteEnabled ->
+            experiencesWithIngestionsRaw
+                .filter { !isFavoriteEnabled || it.experience.isFavorite }
+                .filter { item ->
+                  matcher == null ||
+                      matcher.matches(item.experience) ||
+                      item.ingestionsWithCompanions.any { matcher.matches(it) }
+                }
           }
           .flowOn(Dispatchers.Default)
           // Null until loaded, so the journal doesn't flash "No experiences yet" on start.
@@ -256,4 +233,27 @@ constructor(
               scope = viewModelScope,
               started = SharingStarted.WhileSubscribed(5000),
           )
+}
+
+private class JournalSearchMatcher(
+    private val searchText: String,
+    private val matchingSubstances: Set<String>,
+    private val timedNotesByExperienceId: Map<Int, List<String>>,
+) {
+  private fun String?.hasMatch(): Boolean = this?.contains(searchText, ignoreCase = true) == true
+
+  fun matches(experience: Experience): Boolean =
+      experience.title.hasMatch() ||
+          experience.text.hasMatch() ||
+          experience.location?.name.hasMatch() ||
+          timedNotesByExperienceId[experience.id].orEmpty().any { it.hasMatch() }
+
+  fun matches(ingestion: IngestionWithCompanionAndCustomUnit): Boolean =
+      // Use the ingestion's own name: the companion can be missing, and unknown
+      // or Anodyne-imported substances still need to match by ingestion name.
+      ingestion.ingestion.substanceName in matchingSubstances ||
+          ingestion.ingestion.substanceName.hasMatch() ||
+          ingestion.ingestion.notes.hasMatch() ||
+          ingestion.ingestion.consumerName.hasMatch() ||
+          ingestion.customUnit?.name.hasMatch()
 }

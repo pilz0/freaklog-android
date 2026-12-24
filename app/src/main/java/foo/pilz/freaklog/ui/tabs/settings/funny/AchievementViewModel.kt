@@ -7,8 +7,17 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import foo.pilz.freaklog.data.room.experiences.CustomRecipeRepository
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
+import foo.pilz.freaklog.data.room.experiences.entities.CustomRecipe
+import foo.pilz.freaklog.data.room.experiences.entities.CustomUnit
+import foo.pilz.freaklog.data.room.experiences.entities.IntakeLimit
+import foo.pilz.freaklog.data.room.experiences.relations.ExperienceWithIngestionsTimedNotesAndRatings
+import foo.pilz.freaklog.data.room.experiences.relations.IngestionWithCompanionAndCustomUnit
 import foo.pilz.freaklog.data.substances.repositories.SubstanceRepository
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.interactions.InteractionChecker
+import foo.pilz.freaklog.ui.tabs.settings.intakelimits.LimitIngestion
+import foo.pilz.freaklog.ui.tabs.settings.intakelimits.LimitKeeping
+import foo.pilz.freaklog.ui.tabs.settings.intakelimits.limitKeeping
+import java.time.Instant
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -36,22 +45,34 @@ constructor(
 
   private val defsFlow = flow { emit(loadAchievements(context)) }.flowOn(Dispatchers.IO)
 
+  private data class AchievementInputs(
+      val experiences: List<ExperienceWithIngestionsTimedNotesAndRatings>,
+      val customUnits: List<CustomUnit>,
+      val customRecipes: List<CustomRecipe>,
+      val intakeLimits: List<IntakeLimit>,
+      val allIngestions: List<IngestionWithCompanionAndCustomUnit>,
+  )
+
   private val journalInputsFlow =
       combine(
               experienceRepo.getAllExperiencesWithIngestionsTimedNotesAndRatingsFlow(),
               experienceRepo.getAllCustomUnitsFlow(),
               customRecipeRepository.getActiveRecipesFlow(),
-          ) { experiences, customUnits, recipes ->
-            Triple(experiences, customUnits, recipes)
+              experienceRepo.getIntakeLimitsFlow(),
+              experienceRepo.getSortedIngestionsWithSubstanceCompanionsFlow(),
+          ) { experiences, customUnits, recipes, limits, allIngestions ->
+            AchievementInputs(experiences, customUnits, recipes, limits, allIngestions)
           }
           .distinctUntilChanged()
 
   /** Null until the first evaluation finished. */
   val achievementsFlow: StateFlow<List<UnlockedAchievement>?> =
-      combine(defsFlow, journalInputsFlow) { defs, (experiences, customUnits, customRecipes) ->
+      combine(defsFlow, journalInputsFlow) { defs, inputs ->
+            val experiences = inputs.experiences
             val allIngestions = experiences.flatMap { it.ingestions }
             val allTimedNotes = experiences.flatMap { it.timedNotes }
             val allRatings = experiences.flatMap { it.ratings }
+            val limits = limitKeepingOf(inputs.intakeLimits, inputs.allIngestions)
 
             val evaluationContext = currentCoroutineContext()
             val ctx =
@@ -60,10 +81,11 @@ constructor(
                     allIngestions = allIngestions,
                     allTimedNotes = allTimedNotes,
                     allRatings = allRatings,
-                    customUnits = customUnits,
-                    customRecipes = customRecipes,
+                    customUnits = inputs.customUnits,
+                    customRecipes = inputs.customRecipes,
                     substanceRepo = substanceRepo,
                     interactionChecker = interactionChecker,
+                    limits = limits,
                     checkActive = { evaluationContext.ensureActive() },
                 )
 
@@ -82,6 +104,22 @@ constructor(
               started = SharingStarted.Eagerly,
               initialValue = null,
           )
+
+  private fun limitKeepingOf(
+      limits: List<IntakeLimit>,
+      allIngestions: List<IngestionWithCompanionAndCustomUnit>,
+  ): List<LimitKeeping> {
+    val enabledLimits = limits.filter { it.isEnabled }
+    if (enabledLimits.isEmpty()) return emptyList()
+    val now = Instant.now()
+    val ownBySubstance =
+        allIngestions
+            .filter { it.ingestion.consumerName == null }
+            .groupBy({ it.ingestion.substanceName }) {
+              LimitIngestion(it.pureDose, it.originalUnit, it.ingestion.time)
+            }
+    return enabledLimits.map { limitKeeping(it, ownBySubstance[it.substanceName].orEmpty(), now) }
+  }
 
   val seenIdsFlow: StateFlow<Set<String>> =
       achievementPreferences.seenIdsFlow.stateIn(

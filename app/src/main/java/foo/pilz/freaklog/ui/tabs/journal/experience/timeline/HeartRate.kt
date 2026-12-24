@@ -25,6 +25,10 @@ object HeartRateHealthConnect {
           readPermission,
           HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY,
       )
+  val writePermissions: Set<String> =
+      setOf(
+          HealthPermission.getWritePermission(HeartRateRecord::class),
+      )
 
   fun isAvailable(context: Context) = isHealthConnectAvailable(context)
 

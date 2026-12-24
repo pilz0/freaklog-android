@@ -118,4 +118,67 @@ class AllIngestionsViewModelTest {
           vm.viewModelScope.cancel()
         }
       }
+
+  @Test
+  fun `filters ingestions by notes consumer name and custom unit name`() =
+      runTest(testDispatcher) {
+        val withNote =
+            IngestionWithCompanionAndCustomUnit(
+                EntityBuilders.ingestion(
+                    id = 1,
+                    substanceName = "Matcha",
+                    time = Instant.parse("2026-04-01T08:00:00Z"),
+                    notes = "ceremonial grade",
+                    consumerName = "Sam",
+                ),
+                null,
+                foo.pilz.freaklog.data.room.experiences.entities.CustomUnit(
+                    id = 5,
+                    substanceName = "Matcha",
+                    name = "Bamboo scoop",
+                    administrationRoute =
+                        foo.pilz.freaklog.data.substances.AdministrationRoute.ORAL,
+                    dose = 2.0,
+                    estimatedDoseStandardDeviation = null,
+                    isEstimate = false,
+                    isArchived = false,
+                    unit = "scoop",
+                    originalUnit = "g",
+                    note = "",
+                ),
+            )
+        val plain =
+            IngestionWithCompanionAndCustomUnit(
+                EntityBuilders.ingestion(
+                    id = 2,
+                    substanceName = "Water",
+                    time = Instant.parse("2026-04-01T09:00:00Z"),
+                ),
+                null,
+                null,
+            )
+        every { experienceRepository.getSortedIngestionsWithSubstanceCompanionsFlow(500) } returns
+            flowOf(listOf(withNote, plain))
+
+        val vm = AllIngestionsViewModel(experienceRepository, webhookSender)
+        try {
+          suspend fun idsFor(query: String): List<Int> {
+            vm.setSearchText(query)
+            return withContext(Dispatchers.Default) {
+              withTimeout(5_000) {
+                vm.ingestionSectionsFlow
+                    .first { list -> list != null && list.sumOf { it.ingestions.size } == 1 }
+                    .orEmpty()
+                    .flatMap { section -> section.ingestions.map { it.ingestion.id } }
+              }
+            }
+          }
+
+          assertEquals(listOf(1), idsFor("ceremonial"))
+          assertEquals(listOf(1), idsFor("sam"))
+          assertEquals(listOf(1), idsFor("bamboo"))
+        } finally {
+          vm.viewModelScope.cancel()
+        }
+      }
 }

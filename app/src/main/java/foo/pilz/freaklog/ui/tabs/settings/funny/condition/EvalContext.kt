@@ -4,6 +4,7 @@ import foo.pilz.freaklog.data.room.experiences.entities.Ingestion
 import foo.pilz.freaklog.data.room.experiences.relations.ExperienceWithIngestions
 import foo.pilz.freaklog.data.substances.AdministrationRoute
 import foo.pilz.freaklog.data.substances.classes.roa.DoseClass
+import foo.pilz.freaklog.ui.tabs.settings.intakelimits.LimitKeeping
 import java.time.ZoneId
 
 enum class InteractionFilter {
@@ -30,4 +31,5 @@ class EvalContext(
     val substanceInfo: SubstanceInfo,
     val zone: ZoneId = ZoneId.systemDefault(),
     val interactionCount: (experienceId: Int, filter: InteractionFilter) -> Int = { _, _ -> 0 },
+    val limits: List<LimitKeeping> = emptyList(),
 )

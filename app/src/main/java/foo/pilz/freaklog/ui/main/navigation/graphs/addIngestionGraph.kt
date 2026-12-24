@@ -18,6 +18,7 @@
 
 package foo.pilz.freaklog.ui.main.navigation.graphs
 
+import androidx.compose.runtime.remember
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.navigation
@@ -39,14 +40,24 @@ import foo.pilz.freaklog.ui.tabs.search.custom.AddCustomSubstanceAndContinueScre
 import foo.pilz.freaklog.ui.tabs.settings.customunits.add.FinishAddCustomUnitScreen
 import kotlinx.serialization.Serializable
 
+private fun NavController.currentAddIngestionRoute(): AddIngestionRoute? =
+    runCatching { getBackStackEntry<AddIngestionRoute>().toRoute<AddIngestionRoute>() }.getOrNull()
+
 fun NavGraphBuilder.addIngestionGraph(navController: NavController) {
   navigation<AddIngestionRoute>(
       startDestination = AddIngestionSearchRoute,
   ) {
-    composableWithTransitions<AddIngestionSearchRoute> {
+    composableWithTransitions<AddIngestionSearchRoute> { backStackEntry ->
+      val parentRoute = remember(backStackEntry) { navController.currentAddIngestionRoute() }
       AddIngestionSearchScreen(
           navigateToSubstanceGroupFinish = { groupId ->
-            navController.navigate(SubstanceGroupFinishRoute(groupId))
+            navController.navigate(
+                SubstanceGroupFinishRoute(
+                    groupId = groupId,
+                    targetExperienceId = parentRoute?.experienceId,
+                    clonedIngestionTimeEpochMilli = parentRoute?.clonedIngestionTimeEpochMilli,
+                )
+            )
           },
           navigateToCheckInteractions = { substanceName ->
             navController.navigate(CheckInteractionsRoute(substanceName))
@@ -74,6 +85,8 @@ fun NavGraphBuilder.addIngestionGraph(navController: NavController) {
                     estimatedDoseStandardDeviation = estimatedDoseStandardDeviation,
                     substanceName = substanceName,
                     customUnitId = customUnitId,
+                    targetExperienceId = parentRoute?.experienceId,
+                    clonedIngestionTimeEpochMilli = parentRoute?.clonedIngestionTimeEpochMilli,
                 )
             )
           },
@@ -109,7 +122,7 @@ fun NavGraphBuilder.addIngestionGraph(navController: NavController) {
     composableWithTransitions<SubstanceGroupFinishRoute> {
       SubstanceGroupFinishScreen(
           dismissAddIngestionScreens = {
-            navController.popBackStack(route = AddIngestionRoute, inclusive = true)
+            navController.popBackStack<AddIngestionRoute>(inclusive = true)
           },
       )
     }
@@ -143,7 +156,8 @@ fun NavGraphBuilder.addIngestionGraph(navController: NavController) {
           },
       )
     }
-    composableWithTransitions<ChooseDoseCustomUnitRoute> {
+    composableWithTransitions<ChooseDoseCustomUnitRoute> { backStackEntry ->
+      val parentRoute = remember(backStackEntry) { navController.currentAddIngestionRoute() }
       ChooseDoseCustomUnitScreen(
           navigateToChooseTimeAndMaybeColor = {
               administrationRoute: AdministrationRoute,
@@ -162,6 +176,8 @@ fun NavGraphBuilder.addIngestionGraph(navController: NavController) {
                     estimatedDoseStandardDeviation = estimatedDoseStandardDeviation,
                     substanceName = substanceName,
                     customUnitId = customUnitId,
+                    targetExperienceId = parentRoute?.experienceId,
+                    clonedIngestionTimeEpochMilli = parentRoute?.clonedIngestionTimeEpochMilli,
                 )
             )
           },
@@ -207,6 +223,7 @@ fun NavGraphBuilder.addIngestionGraph(navController: NavController) {
     }
     composableWithTransitions<ChooseCustomSubstanceDoseRoute> { backStackEntry ->
       val route = backStackEntry.toRoute<ChooseCustomSubstanceDoseRoute>()
+      val parentRoute = remember(backStackEntry) { navController.currentAddIngestionRoute() }
       CustomSubstanceChooseDoseScreen(
           navigateToChooseTimeAndMaybeColor = {
               units,
@@ -222,6 +239,8 @@ fun NavGraphBuilder.addIngestionGraph(navController: NavController) {
                     estimatedDoseStandardDeviation = estimatedDoseStandardDeviation,
                     substanceName = route.customSubstanceName,
                     customUnitId = null,
+                    targetExperienceId = parentRoute?.experienceId,
+                    clonedIngestionTimeEpochMilli = parentRoute?.clonedIngestionTimeEpochMilli,
                 )
             )
           },
@@ -240,6 +259,7 @@ fun NavGraphBuilder.addIngestionGraph(navController: NavController) {
     }
     composableWithTransitions<ChooseDoseRoute> { backStackEntry ->
       val route = backStackEntry.toRoute<ChooseDoseRoute>()
+      val parentRoute = remember(backStackEntry) { navController.currentAddIngestionRoute() }
       ChooseDoseScreen(
           navigateToChooseTimeAndMaybeColor = {
               units,
@@ -255,6 +275,8 @@ fun NavGraphBuilder.addIngestionGraph(navController: NavController) {
                     estimatedDoseStandardDeviation = estimatedDoseStandardDeviation,
                     substanceName = route.substanceName,
                     customUnitId = null,
+                    targetExperienceId = parentRoute?.experienceId,
+                    clonedIngestionTimeEpochMilli = parentRoute?.clonedIngestionTimeEpochMilli,
                 )
             )
           },
@@ -277,7 +299,7 @@ fun NavGraphBuilder.addIngestionGraph(navController: NavController) {
     composableWithTransitions<FinishIngestionRoute> {
       FinishIngestionScreen(
           dismissAddIngestionScreens = {
-            navController.popBackStack(route = AddIngestionRoute, inclusive = true)
+            navController.popBackStack<AddIngestionRoute>(inclusive = true)
           },
       )
     }
@@ -296,7 +318,11 @@ fun NavGraphBuilder.addIngestionGraph(navController: NavController) {
   }
 }
 
-@Serializable object AddIngestionRoute
+@Serializable
+data class AddIngestionRoute(
+    val experienceId: Int? = null,
+    val clonedIngestionTimeEpochMilli: Long? = null,
+)
 
 @Serializable object AddIngestionSearchRoute
 
@@ -331,10 +357,17 @@ data class FinishIngestionRoute(
     val dose: Double? = null,
     val estimatedDoseStandardDeviation: Double? = null,
     val customUnitId: Int? = null,
+    val targetExperienceId: Int? = null,
+    val clonedIngestionTimeEpochMilli: Long? = null,
 )
 
 @Serializable object AdministrationRouteExplanationRouteOnJournalTab
 
 @Serializable data class AddCustomSubstanceRouteOnAddIngestionGraph(val searchText: String)
 
-@Serializable data class SubstanceGroupFinishRoute(val groupId: Int)
+@Serializable
+data class SubstanceGroupFinishRoute(
+    val groupId: Int,
+    val targetExperienceId: Int? = null,
+    val clonedIngestionTimeEpochMilli: Long? = null,
+)

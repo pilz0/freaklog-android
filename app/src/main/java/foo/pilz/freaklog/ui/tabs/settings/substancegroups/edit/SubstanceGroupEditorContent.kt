@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -52,7 +54,11 @@ fun SubstanceGroupEditorContent(
   val scrollState = rememberScrollState()
 
   Column(
-      modifier = Modifier.padding(padding).verticalScroll(scrollState),
+      modifier =
+          Modifier.padding(padding)
+              .consumeWindowInsets(padding)
+              .imePadding()
+              .verticalScroll(scrollState),
       verticalArrangement = Arrangement.spacedBy(spacing.sm),
   ) {
     SectionHeader("Basics")

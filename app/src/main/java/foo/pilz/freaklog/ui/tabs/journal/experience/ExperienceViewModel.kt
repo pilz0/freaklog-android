@@ -667,6 +667,27 @@ constructor(
     }
   }
 
+  @Suppress("TooGenericExceptionCaught")
+  fun refreshHeartRate(context: Context) {
+    if (localHeartRateSamples.value.isEmpty()) return
+    val model =
+        (timelineDisplayOptionFlow.value as? TimelineDisplayOption.Shown)?.allTimelinesModel
+            ?: return
+    viewModelScope.launch {
+      try {
+        val end = model.startTime.plusSeconds(model.widthInSeconds.toLong())
+        localHeartRateSamples.value =
+            withContext(Dispatchers.IO) {
+              HeartRateHealthConnect.read(context, model.startTime, end)
+            }
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (e: Exception) {
+        android.util.Log.e("ExperienceViewModel", e.toString())
+      }
+    }
+  }
+
   private suspend fun pollActiveVitals(context: Context): Boolean {
     var isFirstRead = true
     var keepPolling = true

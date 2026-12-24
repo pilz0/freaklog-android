@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -86,6 +87,7 @@ import foo.pilz.freaklog.data.room.experiences.entities.CustomUnit
 import foo.pilz.freaklog.ui.YOU
 import foo.pilz.freaklog.ui.components.NavigateBackButton
 import foo.pilz.freaklog.ui.components.clearOfImeFab
+import foo.pilz.freaklog.ui.components.wholeFieldAboveIme
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.dose.StandardDeviationExplanation
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.time.IngestionCategoryPicker
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.time.IngestionTimePickerOption
@@ -94,6 +96,7 @@ import foo.pilz.freaklog.ui.tabs.journal.experience.components.AdministrationSit
 import foo.pilz.freaklog.ui.tabs.journal.experience.components.CardWithTitle
 import foo.pilz.freaklog.ui.tabs.journal.experience.components.SaltFormPicker
 import foo.pilz.freaklog.ui.theme.JournalTheme
+import foo.pilz.freaklog.ui.theme.LocalSpacing
 import foo.pilz.freaklog.ui.theme.horizontalPadding
 import java.time.LocalDateTime
 import kotlinx.coroutines.launch
@@ -101,7 +104,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun EditIngestionScreen(
     viewModel: EditIngestionViewModel = hiltViewModel(),
-    navigateToAddIngestion: () -> Unit,
+    navigateToAddIngestion: (experienceId: Int?, clonedIngestionTimeEpochMilli: Long?) -> Unit,
     navigateBack: () -> Unit,
 ) {
   EditIngestionScreen(
@@ -137,7 +140,9 @@ fun EditIngestionScreen(
               onChangeEndDateOrTime = viewModel::onChangeEndTime,
               experiences = viewModel.relevantExperiences.collectAsStateWithLifecycle().value,
               selectedExperienceId = viewModel.experienceId,
-              onChangeId = { viewModel.experienceId = it },
+              onChangeId = viewModel::onChangeExperienceId,
+              isNewExperience = viewModel.isNewExperience,
+              onSelectNewExperience = viewModel::onSelectNewExperience,
           ),
       detailsUi =
           EditIngestionDetailsUi(
@@ -159,10 +164,10 @@ fun EditIngestionScreen(
               ingestionCategory = viewModel.ingestionCategory,
               onIngestionCategoryChange = { viewModel.ingestionCategory = it },
               addIngestionWithClonedTime = {
-                viewModel.saveClonedIngestionTime {
-                  navigateBack()
-                  navigateToAddIngestion()
-                }
+                val clonedExperienceId = viewModel.ingestion?.experienceId
+                val clonedTimeEpochMilli = viewModel.ingestion?.time?.toEpochMilli()
+                navigateBack()
+                navigateToAddIngestion(clonedExperienceId, clonedTimeEpochMilli)
               },
               onResendWebhook = viewModel::resendWebhook,
               hasEnabledWebhooks =
@@ -209,6 +214,8 @@ private data class EditIngestionTimingUi(
     val experiences: List<ExperienceOption>,
     val selectedExperienceId: Int,
     val onChangeId: (Int) -> Unit,
+    val isNewExperience: Boolean = false,
+    val onSelectNewExperience: () -> Unit = {},
 )
 
 private data class EditIngestionDetailsUi(
@@ -325,11 +332,13 @@ private fun EditIngestionScreen(
         )
       },
   ) { padding ->
+    val spacing = LocalSpacing.current
     Column(
         modifier =
-            Modifier.clearOfImeFab()
+            Modifier.padding(padding)
+                .consumeWindowInsets(padding)
+                .clearOfImeFab()
                 .verticalScroll(rememberScrollState())
-                .padding(padding)
                 .padding(horizontal = horizontalPadding)
     ) {
       Spacer(modifier = Modifier.height(3.dp))
@@ -346,6 +355,7 @@ private fun EditIngestionScreen(
           detailsUi = detailsUi,
           metadataUi = metadataUi,
       )
+      Spacer(modifier = Modifier.height(spacing.fabBottomPad))
     }
   }
   if (isPresentingBottomSheet) {
@@ -537,7 +547,7 @@ private fun EditIngestionNotesCard(
         value = note,
         onValueChange = onNoteChange,
         label = { Text(text = "Notes") },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().wholeFieldAboveIme(),
         keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
         keyboardOptions =
             KeyboardOptions(
@@ -574,14 +584,24 @@ private fun EditIngestionTimeCard(timingUi: EditIngestionTimingUi) {
         ) {
           Text(
               text =
-                  if (selectedOption?.title != null) "Part of " + selectedOption.title
-                  else "Part of unknown experience"
+                  when {
+                    timingUi.isNewExperience -> "Part of new experience"
+                    selectedOption?.title != null -> "Part of " + selectedOption.title
+                    else -> "Part of unknown experience"
+                  }
           )
         }
         DropdownMenu(
             expanded = isShowingDropDownMenu,
             onDismissRequest = { isShowingDropDownMenu = false },
         ) {
+          DropdownMenuItem(
+              text = { Text("New experience") },
+              onClick = {
+                timingUi.onSelectNewExperience()
+                isShowingDropDownMenu = false
+              },
+          )
           timingUi.experiences.forEach { experience ->
             DropdownMenuItem(
                 text = { Text(experience.title) },
@@ -651,7 +671,7 @@ private fun EditIngestionConsumerCard(
                 ),
             placeholder = { Text("New consumer name") },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().wholeFieldAboveIme(),
         )
       }
     }

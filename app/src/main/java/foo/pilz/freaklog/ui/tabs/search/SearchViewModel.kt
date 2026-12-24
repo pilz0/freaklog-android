@@ -35,7 +35,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -66,19 +65,29 @@ class SearchViewModel(
 
   private val customChipName = "custom"
 
+  private val metaCategoryOrder =
+      listOf(
+          customChipName,
+          "common",
+          "habit-forming",
+          "research-chemical",
+          "tentative",
+      )
+
   fun onFilterTapped(filterName: String) {
-    viewModelScope.launch {
-      if (filterName == customChipName) {
-        isShowingCustomSubstancesFlow.emit(isShowingCustomSubstancesFlow.value.not())
-      }
-      val filters = filtersFlow.value.toMutableList()
-      if (filters.contains(filterName)) {
-        filters.remove(filterName)
-      } else {
-        filters.add(filterName)
-      }
-      filtersFlow.emit(filters)
+    if (filterName == customChipName) {
+      isShowingCustomSubstancesFlow.value = !isShowingCustomSubstancesFlow.value
     }
+    val filters = filtersFlow.value.toMutableList()
+    if (!filters.remove(filterName)) {
+      filters.add(filterName)
+    }
+    filtersFlow.value = filters
+  }
+
+  fun clearFilters() {
+    isShowingCustomSubstancesFlow.value = false
+    filtersFlow.value = emptyList()
   }
 
   private val isShowingCustomSubstancesFlow = MutableStateFlow(false)
@@ -90,28 +99,35 @@ class SearchViewModel(
       >()
 
   val chipCategoriesFlow: StateFlow<List<CategoryChipModel>> =
-      filtersFlow
-          .map { filters ->
-            substanceRepo.getAllCategories().map { category ->
-              val isActive = filters.contains(category.name)
-              CategoryChipModel(
-                  chipName = category.name,
-                  color = category.color,
-                  isActive = isActive,
-              )
-            }
-          }
-          .combine(isShowingCustomSubstancesFlow) { chips, isShowingCustom ->
-            val newChips = chips.toMutableList()
-            newChips.add(
-                0,
-                CategoryChipModel(
-                    chipName = customChipName,
-                    color = customColor,
-                    isActive = isShowingCustom,
-                ),
+      combine(
+              filtersFlow,
+              isShowingCustomSubstancesFlow,
+          ) { filters, isShowingCustom ->
+            val builtInChips =
+                substanceRepo.getAllCategories().map { category ->
+                  CategoryChipModel(
+                      chipName = category.name,
+                      color = category.color,
+                      isActive = filters.contains(category.name),
+                      isMeta = category.name in metaCategoryOrder,
+                  )
+                }
+            val allChips =
+                listOf(
+                    CategoryChipModel(
+                        chipName = customChipName,
+                        color = customColor,
+                        isActive = isShowingCustom,
+                        isMeta = true,
+                    )
+                ) + builtInChips
+            allChips.sortedWith(
+                compareBy<CategoryChipModel> { chip ->
+                      val metaIdx = metaCategoryOrder.indexOf(chip.chipName)
+                      if (metaIdx >= 0) metaIdx else metaCategoryOrder.size
+                    }
+                    .thenBy { it.chipName.lowercase(java.util.Locale.ROOT) }
             )
-            return@combine newChips
           }
           .flowOn(defaultDispatcher)
           .stateIn(
@@ -174,6 +190,7 @@ data class CategoryChipModel(
     val chipName: String,
     val color: Color,
     val isActive: Boolean,
+    val isMeta: Boolean = false,
 )
 
 @Immutable

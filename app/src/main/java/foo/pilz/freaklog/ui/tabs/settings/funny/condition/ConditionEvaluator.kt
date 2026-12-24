@@ -4,6 +4,7 @@ import foo.pilz.freaklog.data.room.experiences.entities.Ingestion
 import foo.pilz.freaklog.data.room.experiences.relations.ExperienceWithIngestions
 import foo.pilz.freaklog.data.substances.AdministrationRoute
 import foo.pilz.freaklog.data.substances.classes.roa.DoseClass
+import foo.pilz.freaklog.ui.tabs.settings.intakelimits.LimitKeeping
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -25,6 +26,8 @@ internal sealed interface Value {
   data class IngestionV(val v: Ingestion) : Value
 
   data class ExperienceV(val v: ExperienceWithIngestions) : Value
+
+  data class LimitV(val v: LimitKeeping) : Value
 
   data class Coll(val items: List<Value>) : Value
 }
@@ -62,6 +65,9 @@ internal class Frame(
       lazy(LazyThreadSafetyMode.NONE) {
         Value.Coll(ctx.experiences.map { Value.ExperienceV(it) })
       }
+
+  val limitsColl: Value.Coll by
+      lazy(LazyThreadSafetyMode.NONE) { Value.Coll(ctx.limits.map { Value.LimitV(it) }) }
 
   inline fun <T> withBinding(name: String, value: Value, block: () -> T): T {
     val previous = env.put(name, value)
@@ -129,6 +135,9 @@ internal class Compiler {
         }
         "experiences" -> { f ->
           f.env[name] ?: f.experiencesColl
+        }
+        "limits" -> { f ->
+          f.env[name] ?: f.limitsColl
         }
         else -> { f ->
           f.env[name] ?: Value.Sym(name)
@@ -309,8 +318,17 @@ internal class Compiler {
       when (receiver) {
         is Value.IngestionV -> ingestionMember(receiver.v, name, ctx)
         is Value.ExperienceV -> experienceMember(receiver.v, name, ctx)
+        is Value.LimitV -> limitMember(receiver.v, name)
         is Value.Coll -> collectionMember(receiver, name, ctx)
         else -> error("Cannot access '.$name' on $receiver")
+      }
+
+  private fun limitMember(l: LimitKeeping, name: String): Value =
+      when (name) {
+        "substance" -> Value.Str(l.substanceName)
+        "keptDays" -> Value.Num(l.keptDays.toDouble())
+        "bestKeptDays" -> Value.Num(l.bestKeptDays.toDouble())
+        else -> error("Unknown limit property '$name'")
       }
 
   private fun ingestionMember(i: Ingestion, name: String, ctx: EvalContext): Value =
@@ -392,6 +410,7 @@ internal class Compiler {
       when (value) {
         is Value.IngestionV -> listOf(value.v.substanceName)
         is Value.ExperienceV -> value.v.ingestions.map { it.substanceName }
+        is Value.LimitV -> listOf(value.v.substanceName)
         else -> emptyList()
       }
 

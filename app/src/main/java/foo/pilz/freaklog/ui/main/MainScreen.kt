@@ -89,7 +89,7 @@ fun MainScreen(
     // The guard condition prevents re-execution when state is reset to false
     LaunchedEffect(shouldNavigateToAddIngestion) {
       if (shouldNavigateToAddIngestion) {
-        navController.navigate(AddIngestionRoute) {
+        navController.navigate(AddIngestionRoute()) {
           popUpTo(navController.graph.findStartDestination().id) {
             saveState = true
           }

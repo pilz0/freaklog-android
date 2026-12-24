@@ -125,6 +125,14 @@ constructor(
           ?: state.get<Double>("estimatedDoseStandardDeviation")
   private val customUnitId: Int? =
       finishIngestionRoute?.customUnitId ?: state.get<Int>("customUnitId")
+  private val targetExperienceId: Int? =
+      finishIngestionRoute?.targetExperienceId ?: state.get<Int>("targetExperienceId")
+  private val clonedIngestionTime: Instant? =
+      (finishIngestionRoute?.clonedIngestionTimeEpochMilli
+              ?: state.get<Long>("clonedIngestionTimeEpochMilli"))
+          ?.let(Instant::ofEpochMilli)
+  private var targetExperience: ExperienceWithIngestions? = null
+  private var hasUserChangedExperience = false
   private var substanceCompanion: SubstanceCompanion? = null
 
   // Check if site selection is relevant for the current administration route
@@ -189,24 +197,17 @@ constructor(
       }
     }
     viewModelScope.launch {
-      val lastIngestionTimeOfExperience = userPreferences.lastIngestionTimeOfExperienceFlow.first()
-      val clonedIngestionTime = userPreferences.clonedIngestionTimeFlow.first()
-      if (clonedIngestionTime != null) {
-        localDateTimeStartFlow.emit(clonedIngestionTime.getLocalDateTime())
-        localDateTimeEndFlow.emit(
-            clonedIngestionTime.plus(30, ChronoUnit.MINUTES).getLocalDateTime()
-        )
-        updateTitleBasedOnTime(clonedIngestionTime)
-      } else if (lastIngestionTimeOfExperience != null) {
-        val wasLastIngestionOfExperienceLessThan20HoursAgo =
-            lastIngestionTimeOfExperience > Instant.now().minus(20, ChronoUnit.HOURS)
-        if (wasLastIngestionOfExperienceLessThan20HoursAgo) {
-          localDateTimeStartFlow.emit(lastIngestionTimeOfExperience.getLocalDateTime())
-          localDateTimeEndFlow.emit(
-              lastIngestionTimeOfExperience.plus(30, ChronoUnit.MINUTES).getLocalDateTime()
+      targetExperience = targetExperienceId?.let { experienceRepo.getExperienceWithIngestions(it) }
+      val initialTime =
+          resolveInitialIngestionTime(
+              now = Instant.now(),
+              clonedIngestionTime = clonedIngestionTime,
+              targetExperience = targetExperience,
           )
-          updateTitleBasedOnTime(lastIngestionTimeOfExperience)
-        }
+      if (initialTime != null) {
+        localDateTimeStartFlow.emit(initialTime.getLocalDateTime())
+        localDateTimeEndFlow.emit(initialTime.plus(30, ChronoUnit.MINUTES).getLocalDateTime())
+        updateTitleBasedOnTime(initialTime)
       }
       updateExperiencesBasedOnSelectedTime()
       val allCompanions = experienceRepo.getAllSubstanceCompanionsFlow().first()
@@ -344,6 +345,7 @@ constructor(
 
   fun onChangeOfSelectedExperience(experienceWithIngestions: ExperienceWithIngestions?) =
       viewModelScope.launch {
+        hasUserChangedExperience = true
         selectedExperienceFlow.emit(experienceWithIngestions)
       }
 
@@ -393,18 +395,22 @@ constructor(
             fromInstant = fromInstant,
             toInstant = toInstant,
         )
-    experiencesInRangeFlow.emit(experiencesInRange)
-    val closestExperience = experiencesInRange.firstOrNull { experience ->
-      val sortedIngestions = experience.ingestions.sortedBy { it.time }
-      val firstIngestionTime = sortedIngestions.firstOrNull()?.time ?: return@firstOrNull false
-      val upperBoundBasedOnFirstIngestion = firstIngestionTime.plus(15, ChronoUnit.HOURS)
-      val lastIngestionTime = sortedIngestions.lastOrNull()?.time ?: return@firstOrNull false
-      val upperBoundBasedOnLastIngestion = lastIngestionTime.plus(3, ChronoUnit.HOURS)
-      val finalUpperBound = maxOf(upperBoundBasedOnFirstIngestion, upperBoundBasedOnLastIngestion)
-      val lowerBound = firstIngestionTime.minus(3, ChronoUnit.HOURS)
-      return@firstOrNull selectedInstant in lowerBound..finalUpperBound
-    }
-    selectedExperienceFlow.emit(closestExperience)
+    val selectedExperience =
+        resolveSelectedExperience(
+            experiencesInRange = experiencesInRange,
+            selectedInstant = selectedInstant,
+            targetExperience = targetExperience,
+            currentSelection = selectedExperienceFlow.value,
+            hasUserChangedExperience = hasUserChangedExperience,
+        )
+    val mergedExperiences =
+        mergeExperiencesInRange(
+            experiencesInRange = experiencesInRange,
+            targetExperience = targetExperience,
+            currentSelection = selectedExperience,
+        )
+    experiencesInRangeFlow.emit(mergedExperiences)
+    selectedExperienceFlow.emit(selectedExperience)
   }
 
   var isShowingLimitWarning by mutableStateOf(false)

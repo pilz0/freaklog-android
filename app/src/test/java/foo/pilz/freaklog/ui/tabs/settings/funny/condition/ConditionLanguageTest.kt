@@ -3,6 +3,7 @@ package foo.pilz.freaklog.ui.tabs.settings.funny.condition
 import foo.pilz.freaklog.data.room.experiences.entities.Location
 import foo.pilz.freaklog.data.substances.AdministrationRoute
 import foo.pilz.freaklog.data.substances.classes.roa.DoseClass
+import foo.pilz.freaklog.ui.tabs.settings.intakelimits.LimitKeeping
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -345,5 +346,29 @@ class ConditionLanguageTest {
   fun explicitLambdaParameter() {
     val ctx = evalContext(ingestions = listOf(ingestion(substanceName = "MDMA")))
     assertTrue(eval("""any(ingestions) { x -> x.substance == "MDMA" }""", ctx))
+  }
+
+  private val limitCtx =
+      evalContext(
+          ingestions = listOf(ingestion("Caffeine")),
+          limits =
+              listOf(
+                  LimitKeeping("Caffeine", keptDays = 12, bestKeptDays = 95),
+                  LimitKeeping("Nicotine", keptDays = 40, bestKeptDays = 40),
+              ),
+      )
+
+  @Test
+  fun limitsRewardKeepingThem() {
+    assertTrue(eval("any(limits) { it.bestKeptDays >= 90 }", limitCtx))
+    assertTrue(eval("all(limits) { it.keptDays >= 7 }", limitCtx))
+    assertFalse(eval("all(limits) { it.keptDays >= 30 }", limitCtx))
+    assertTrue(
+        eval("""any(limits) { it.substance == "Nicotine" && it.keptDays >= 30 }""", limitCtx)
+    )
+    assertTrue(eval("limits.filter { it.bestKeptDays >= 30 }.count >= 2", limitCtx))
+    assertTrue(
+        eval("""limits.count >= 1 && any(ingestions) { it.substance == "Caffeine" }""", limitCtx)
+    )
   }
 }

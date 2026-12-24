@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -86,6 +87,7 @@ import foo.pilz.freaklog.data.substances.classes.IngestionCategory
 import foo.pilz.freaklog.ui.YOU
 import foo.pilz.freaklog.ui.components.NavigateBackButton
 import foo.pilz.freaklog.ui.components.clearOfImeFab
+import foo.pilz.freaklog.ui.components.wholeFieldAboveIme
 import foo.pilz.freaklog.ui.tabs.journal.experience.components.AdministrationSitePicker
 import foo.pilz.freaklog.ui.tabs.journal.experience.components.CardWithTitle
 import foo.pilz.freaklog.ui.tabs.journal.experience.components.SaltFormPicker
@@ -292,7 +294,11 @@ fun FinishIngestionScreen(
       },
   ) { padding ->
     Column(
-        modifier = Modifier.padding(padding).clearOfImeFab().verticalScroll(rememberScrollState())
+        modifier =
+            Modifier.padding(padding)
+                .consumeWindowInsets(padding)
+                .clearOfImeFab()
+                .verticalScroll(rememberScrollState())
     ) {
       LinearProgressIndicator(
           progress = { 0.9f },
@@ -621,15 +627,17 @@ fun NoteSection(
             ),
         singleLine = true,
         modifier =
-            Modifier.fillMaxWidth().bringIntoViewRequester(bringIntoViewRequester).onFocusEvent {
-                focusState ->
-              if (focusState.isFocused && focusState.hasFocus) {
-                isShowingSuggestions = true
-                coroutineScope.launch {
-                  bringIntoViewRequester.bringIntoView()
-                }
-              }
-            },
+            Modifier.fillMaxWidth()
+                .wholeFieldAboveIme()
+                .bringIntoViewRequester(bringIntoViewRequester)
+                .onFocusEvent { focusState ->
+                  if (focusState.isFocused && focusState.hasFocus) {
+                    isShowingSuggestions = true
+                    coroutineScope.launch {
+                      bringIntoViewRequester.bringIntoView()
+                    }
+                  }
+                },
     )
     if (previousNotes.isNotEmpty() && isShowingSuggestions) {
       Column {

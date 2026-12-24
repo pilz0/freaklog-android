@@ -8,6 +8,7 @@ import foo.pilz.freaklog.data.room.experiences.relations.ExperienceWithIngestion
 import foo.pilz.freaklog.data.substances.AdministrationRoute
 import foo.pilz.freaklog.data.substances.classes.IngestionCategory
 import foo.pilz.freaklog.data.substances.classes.roa.DoseClass
+import foo.pilz.freaklog.ui.tabs.settings.intakelimits.LimitKeeping
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -86,6 +87,7 @@ fun evalContext(
     ingestions: List<Ingestion> = experiences.flatMap { it.ingestions },
     substanceInfo: SubstanceInfo = FakeSubstanceInfo(),
     interactionCounts: Map<Pair<Int, InteractionFilter>, Int> = emptyMap(),
+    limits: List<LimitKeeping> = emptyList(),
 ): EvalContext =
     EvalContext(
         experiences = experiences,
@@ -93,6 +95,7 @@ fun evalContext(
         substanceInfo = substanceInfo,
         zone = ZoneOffset.UTC,
         interactionCount = { id, filter -> interactionCounts[id to filter] ?: 0 },
+        limits = limits,
     )
 
 fun instantAtHour(hour: Int): Instant =

@@ -17,6 +17,7 @@ import foo.pilz.freaklog.ui.tabs.journal.addingestion.interactions.InteractionCh
 import foo.pilz.freaklog.ui.tabs.settings.funny.condition.AchievementEngine
 import foo.pilz.freaklog.ui.tabs.settings.funny.condition.EvalContext
 import foo.pilz.freaklog.ui.tabs.settings.funny.condition.SubstanceInfo
+import foo.pilz.freaklog.ui.tabs.settings.intakelimits.LimitKeeping
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -81,6 +82,7 @@ data class AchievementContext(
     val customRecipes: List<CustomRecipe>,
     val substanceRepo: SubstanceRepositoryInterface,
     val interactionChecker: InteractionChecker,
+    val limits: List<LimitKeeping> = emptyList(),
     val checkActive: () -> Unit = {},
     private val interactionsByExperience: ConcurrentHashMap<Int, List<Interaction>> =
         ConcurrentHashMap(),
@@ -153,6 +155,7 @@ data class AchievementContext(
             interactionsForExperience(exp).count { it.matchesType(filterType) }
           }
         },
+        limits = limits,
     )
   }
 }
@@ -230,7 +233,7 @@ private fun unwrapOuter(condition: String, prefix: String): String? {
 }
 
 private val conditionEngine = AchievementEngine()
-private val CONDITION_LANGUAGE_REGEX = Regex("""\b(ingestions|experiences)\b""")
+private val CONDITION_LANGUAGE_REGEX = Regex("""\b(ingestions|experiences|limits)\b""")
 
 /**
  * Conditions written in the upstream app's condition language always query the `ingestions` or

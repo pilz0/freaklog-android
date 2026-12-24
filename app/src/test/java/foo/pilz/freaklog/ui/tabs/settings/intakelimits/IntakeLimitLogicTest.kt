@@ -397,4 +397,62 @@ class IntakeLimitLogicTest {
     assertEquals("1 minute", doseLimit(windowSeconds = 60L).windowDescription())
     assertEquals("15 minutes", doseLimit(windowSeconds = 15L * 60L).windowDescription())
   }
+
+  private fun intake(daysAgo: Long, dose: Double? = null, unit: String? = null) =
+      LimitIngestion(dose, unit, now.minus(daysAgo, java.time.temporal.ChronoUnit.DAYS))
+
+  @Test
+  fun keepingWithoutBreachesCountsFromCreation() {
+    val limit =
+        countLimit(max = 2, windowSeconds = 86_400)
+            .copy(creationDate = now.minus(50, java.time.temporal.ChronoUnit.DAYS))
+    val keeping = limitKeeping(limit, listOf(intake(40), intake(10)), now)
+    assertEquals(50, keeping.keptDays)
+    assertEquals(50, keeping.bestKeptDays)
+  }
+
+  @Test
+  fun breachRestartsTheStreakAndKeepsTheBest() {
+    val limit =
+        doseLimit(max = 100.0, unit = "mg", windowSeconds = 86_400)
+            .copy(creationDate = now.minus(100, java.time.temporal.ChronoUnit.DAYS))
+    val keeping =
+        limitKeeping(
+            limit,
+            listOf(
+                intake(30, 80.0, "mg"),
+                LimitIngestion(
+                    50.0,
+                    "mg",
+                    now.minus(30, java.time.temporal.ChronoUnit.DAYS).plusSeconds(3_600),
+                ),
+                intake(20, 0.05, "g"),
+                intake(10),
+            ),
+            now,
+        )
+    assertEquals(29, keeping.keptDays)
+    assertEquals(70, keeping.bestKeptDays)
+  }
+
+  @Test
+  fun ingestionsBeforeTheLimitExistedNeverBreakIt() {
+    val limit =
+        countLimit(max = 1, windowSeconds = 86_400)
+            .copy(creationDate = now.minus(5, java.time.temporal.ChronoUnit.DAYS))
+    val keeping =
+        limitKeeping(
+            limit,
+            listOf(
+                intake(20),
+                LimitIngestion(
+                    null,
+                    null,
+                    now.minus(20, java.time.temporal.ChronoUnit.DAYS).plusSeconds(60),
+                ),
+            ),
+            now,
+        )
+    assertEquals(5, keeping.keptDays)
+  }
 }
