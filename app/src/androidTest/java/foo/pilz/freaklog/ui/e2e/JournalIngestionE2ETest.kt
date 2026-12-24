@@ -100,13 +100,18 @@ class JournalIngestionE2ETest {
     clickIngestionRow("100 mg")
 
     compose.waitUntilAtLeastOneExists(hasText("Edit ingestion"), timeoutMillis = 10_000)
+    // The screen loads the ingestion asynchronously; typing earlier mixes with the loaded dose.
+    compose.waitUntilAtLeastOneExists(
+        hasSetTextAction() and hasText("Dose") and hasText("100"),
+        timeoutMillis = 10_000,
+    )
     val doseField = compose.onNode(hasSetTextAction() and hasText("Dose"))
     doseField.performScrollTo()
     doseField.performTextClearance()
     doseField.performTextInput("150")
     Espresso.closeSoftKeyboard()
     compose.waitUntilAtLeastOneExists(
-        hasSetTextAction() and hasText("150", substring = true),
+        hasSetTextAction() and hasText("150"),
         timeoutMillis = 5_000,
     )
     compose.waitForIdle()
