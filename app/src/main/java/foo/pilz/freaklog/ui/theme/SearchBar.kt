@@ -2,14 +2,17 @@ package foo.pilz.freaklog.ui.theme
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -20,8 +23,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.unit.dp
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SearchBar(
     searchText: String,
@@ -37,18 +40,19 @@ fun SearchBar(
           modifier
               .fillMaxWidth()
               .padding(horizontal = spacing.screenHorizontal, vertical = spacing.sm),
-      shape = RoundedCornerShape(16.dp),
-      tonalElevation = 3.dp,
+      shape = CircleShape,
+      color = MaterialTheme.colorScheme.surfaceContainerHigh,
   ) {
     TextField(
         value = searchText,
         onValueChange = onChangeSearchText,
-        leadingIcon = {
-          Icon(Icons.Default.Search, contentDescription = "Search")
-        },
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
         trailingIcon = {
           if (searchText.isNotEmpty()) {
-            IconButton(onClick = { onChangeSearchText("") }) {
+            IconButton(
+                onClick = { onChangeSearchText("") },
+                shapes = IconButtonDefaults.shapes(),
+            ) {
               Icon(Icons.Default.Close, contentDescription = "Clear")
             }
           }
@@ -65,6 +69,8 @@ fun SearchBar(
         singleLine = true,
         colors =
             TextFieldDefaults.colors(
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
             ),

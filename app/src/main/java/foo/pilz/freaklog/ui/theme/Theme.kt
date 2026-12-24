@@ -21,7 +21,9 @@ package foo.pilz.freaklog.ui.theme
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
@@ -41,6 +43,7 @@ val horizontalPadding = 16.dp
 val verticalPaddingCards = 4.dp
 val minimumTouchTargetHeight = 48.dp
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun JournalTheme(content: @Composable () -> Unit) {
   val isDarkTheme = isSystemInDarkTheme()
@@ -51,10 +54,11 @@ fun JournalTheme(content: @Composable () -> Unit) {
       }
   val graphStyle = remember(colorScheme) { themedGraphStyle(colorScheme) }
   CompositionLocalProvider(LocalSpacing provides DefaultSpacing) {
-    MaterialTheme(
+    MaterialExpressiveTheme(
         colorScheme = colorScheme,
-        typography = JournalTypography,
+        motionScheme = MotionScheme.expressive(),
         shapes = JournalShapes,
+        typography = JournalTypography,
     ) {
       SharedTransitionLayout {
         CompositionLocalProvider(

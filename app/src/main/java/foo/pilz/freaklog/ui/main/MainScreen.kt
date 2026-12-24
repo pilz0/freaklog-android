@@ -138,11 +138,14 @@ fun MainScreen(
         val performHaptic = rememberHaptic()
 
         val adaptiveLayout =
-            NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfoV2())
+            NavigationSuiteScaffoldDefaults.navigationSuiteType(currentWindowAdaptiveInfoV2())
         // The keyboard covers a bottom bar, which would still push the screen up by its height:
         // drop it while typing. A side rail stays.
         val isBottomBarUnderKeyboard =
-            WindowInsets.isImeVisible && adaptiveLayout == NavigationSuiteType.NavigationBar
+            WindowInsets.isImeVisible &&
+                (adaptiveLayout == NavigationSuiteType.ShortNavigationBarCompact ||
+                    adaptiveLayout == NavigationSuiteType.ShortNavigationBarMedium ||
+                    adaptiveLayout == NavigationSuiteType.NavigationBar)
         val isWrapped = navBackStackEntry?.destination?.hasRoute<WrappedRoute>() == true
         NavigationSuiteScaffold(
             layoutType =

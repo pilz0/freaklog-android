@@ -45,9 +45,11 @@ data class Spacing(
     val xl: Dp = 24.dp,
     val xxl: Dp = 32.dp,
     val iconSm: Dp = 20.dp,
+    val iconMd: Dp = 24.dp,
     val iconLg: Dp = 40.dp,
     val iconXl: Dp = 64.dp,
     val cornerSm: Dp = 2.dp,
+    val cornerMd: Dp = 4.dp,
     val cornerLg: Dp = 12.dp,
     val fabBottomPad: Dp = 88.dp,
 ) {
