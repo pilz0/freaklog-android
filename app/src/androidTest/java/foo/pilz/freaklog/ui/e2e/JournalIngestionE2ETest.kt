@@ -1,7 +1,10 @@
 package foo.pilz.freaklog.ui.e2e
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -15,6 +18,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import foo.pilz.freaklog.MainActivity
@@ -92,11 +97,7 @@ class JournalIngestionE2ETest {
     compose.waitUntilAtLeastOneExists(hasText("Caffeine"), timeoutMillis = 15_000)
     compose.onAllNodesWithText("Caffeine").onFirst().performClick()
 
-    compose.waitUntilAtLeastOneExists(
-        hasText("100 mg", substring = true),
-        timeoutMillis = 10_000,
-    )
-    compose.onAllNodesWithText("100 mg", substring = true).onFirst().performClick()
+    clickIngestionRow("100 mg")
 
     compose.waitUntilAtLeastOneExists(hasText("Edit ingestion"), timeoutMillis = 10_000)
     val doseField = compose.onNode(hasSetTextAction() and hasText("Dose"))
@@ -115,11 +116,7 @@ class JournalIngestionE2ETest {
       compose.onNodeWithContentDescription("Done").performClick()
     }
 
-    compose.waitUntilAtLeastOneExists(
-        hasText("150 mg", substring = true),
-        timeoutMillis = 10_000,
-    )
-    compose.onAllNodesWithText("150 mg", substring = true).onFirst().performClick()
+    clickIngestionRow("150 mg")
     compose.waitUntilAtLeastOneExists(
         hasContentDescription("Delete ingestion"),
         timeoutMillis = 10_000,
@@ -136,6 +133,23 @@ class JournalIngestionE2ETest {
     compose.onNodeWithText("Delete").performClick()
 
     compose.waitUntilAtLeastOneExists(hasContentDescription("Add"), timeoutMillis = 10_000)
+  }
+
+  private fun clickIngestionRow(doseText: String) {
+    compose.waitUntilAtLeastOneExists(
+        hasText(doseText, substring = true),
+        timeoutMillis = 10_000,
+    )
+    // Scroll down so fabBottomPad lifts the row clear of the extended FAB on narrow AVDs.
+    compose.onAllNodes(hasScrollAction()).onFirst().performTouchInput {
+      swipeUp(startY = bottom * 0.7f, endY = top)
+    }
+    compose.waitForIdle()
+    val row = compose.onAllNodesWithText(doseText, substring = true).onFirst()
+    row.performScrollTo()
+    compose.waitForIdle()
+    // Tap near the left edge so the right-aligned "Add to experience" FAB cannot intercept it.
+    row.performTouchInput { click(Offset(width * 0.15f, centerY)) }
   }
 
   private fun androidx.compose.ui.test.junit4.ComposeTestRule.waitUntilGoneOrTimeout(
