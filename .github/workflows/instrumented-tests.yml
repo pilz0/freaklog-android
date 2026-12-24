@@ -59,7 +59,8 @@ jobs:
           sudo rm -rf /usr/share/dotnet
           sudo rm -rf /usr/local/share/boost
           sudo rm -rf /opt/ghc
-          sudo rm -rf "$AGENT_TOOLSDIRECTORY"
+          # Keep the preinstalled JDKs, or setup-java has to download one from Adoptium.
+          sudo find "$AGENT_TOOLSDIRECTORY" -mindepth 1 -maxdepth 1 ! -name 'Java_*' -exec rm -rf {} +
           df -h
 
       - name: Enable KVM group perms
