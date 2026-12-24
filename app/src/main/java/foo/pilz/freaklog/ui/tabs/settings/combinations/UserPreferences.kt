@@ -56,6 +56,7 @@ class UserPreferences @Inject constructor(private val dataStore: DataStore<Prefe
         booleanPreferencesKey("KEY_ARE_SUBSTANCE_HEIGHTS_INDEPENDENT")
     val KEY_IS_TIMELINE_HIDDEN = booleanPreferencesKey("KEY_IS_TIMELINE_HIDDEN")
     val KEY_HIDE_SAFER = booleanPreferencesKey("KEY_HIDE_SAFER")
+    val KEY_ACCENT_COLOR = intPreferencesKey("KEY_ACCENT_COLOR")
     val KEY_HIDE_STATS = booleanPreferencesKey("KEY_HIDE_STATS")
     val KEY_HIDE_DRUGS = booleanPreferencesKey("KEY_HIDE_DRUGS")
     val KEY_HAPTIC_FEEDBACK_ENABLED = booleanPreferencesKey("KEY_HAPTIC_FEEDBACK_ENABLED")
@@ -451,6 +452,17 @@ class UserPreferences @Inject constructor(private val dataStore: DataStore<Prefe
 
   suspend fun saveNightMode(value: Int) {
     dataStore.edit { it[PreferencesKeys.KEY_NIGHT_MODE] = value }
+  }
+
+  /** The picked accent color as ARGB, or null to follow the system's Material You colors. */
+  val accentColorFlow: Flow<Int?> =
+      dataStore.data.map { it[PreferencesKeys.KEY_ACCENT_COLOR] }.distinctUntilChanged()
+
+  suspend fun saveAccentColor(argb: Int?) {
+    dataStore.edit {
+      if (argb == null) it.remove(PreferencesKeys.KEY_ACCENT_COLOR)
+      else it[PreferencesKeys.KEY_ACCENT_COLOR] = argb
+    }
   }
 
   val aiAssistantEnabledFlow: Flow<Boolean> =

@@ -108,6 +108,11 @@ val settingsSearchIndex: List<SettingsSearchEntry> =
             "preset stack combo",
         ),
         SettingsSearchEntry("Theme", C.APPEARANCE, keywords = "dark light mode night white"),
+        SettingsSearchEntry(
+            "Accent color",
+            C.APPEARANCE,
+            keywords = "colour theme material you dynamic custom",
+        ),
         SettingsSearchEntry("Substance colors", C.APPEARANCE, L.SUBSTANCE_COLORS, "colour theme"),
         SettingsSearchEntry(
             "Visible tabs",

@@ -63,6 +63,7 @@ class SettingsViewModelTest {
     every { userPreferences.isHapticFeedbackEnabledFlow } returns flowOf(true)
     every { userPreferences.nightModeFlow } returns flowOf(0)
     every { userPreferences.aiAssistantEnabledFlow } returns flowOf(true)
+    every { userPreferences.accentColorFlow } returns flowOf(null)
     every { userPreferences.useIntranasalForRectalFlow } returns flowOf(false)
     every { userPreferences.isLockEnabledFlow } returns flowOf(true)
     every { userPreferences.lockTimeOptionFlow } returns flowOf(LockTimeOption.IMMEDIATELY)

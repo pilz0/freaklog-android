@@ -21,13 +21,12 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Shader
+import androidx.annotation.ColorInt
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withClip
 import foo.pilz.freaklog.ui.graph.scene.builders.CurveSegment
 import foo.pilz.freaklog.ui.graph.scene.builders.buildAxisLabels
-import foo.pilz.freaklog.ui.theme.md_theme_dark_primary
-import foo.pilz.freaklog.ui.theme.md_theme_light_primary
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.abs
@@ -62,6 +61,7 @@ internal object TimelineWidgetGraphRenderer {
       model: WidgetTimelineModel,
       appWidgetId: Int,
       isDarkMode: Boolean,
+      @ColorInt accentColor: Int,
   ): String? {
     if (!model.hasContent) return null
     val layout =
@@ -82,7 +82,7 @@ internal object TimelineWidgetGraphRenderer {
     val hourTicks = computeHourTicks(layout, model)
     val bitmap = createBitmap(WIDTH_PX, HEIGHT_PX)
     val canvas = Canvas(bitmap)
-    drawGrid(canvas, layout, hourTicks, isDarkMode)
+    drawGrid(canvas, layout, hourTicks, accentColor)
     drawCurvesAndBands(canvas, layout, model, isDarkMode)
     drawIngestionDots(canvas, layout, model, isDarkMode)
     drawNowIndicator(canvas, layout, model, isDarkMode)
@@ -105,9 +105,8 @@ internal object TimelineWidgetGraphRenderer {
       canvas: Canvas,
       layout: TimelineGraphLayout,
       hourTicks: List<HourTick>,
-      isDarkMode: Boolean,
+      @ColorInt accent: Int,
   ) {
-    val accent = if (isDarkMode) md_theme_dark_primary.toArgb() else md_theme_light_primary.toArgb()
     val gridPaint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
           color = Color.argb(40, Color.red(accent), Color.green(accent), Color.blue(accent))

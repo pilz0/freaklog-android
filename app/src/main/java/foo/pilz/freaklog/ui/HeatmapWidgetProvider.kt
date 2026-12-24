@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.util.Log
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.createBitmap
@@ -103,45 +104,47 @@ class HeatmapAppWidget : GlanceAppWidget() {
   override val stateDefinition = PreferencesGlanceStateDefinition
 
   override suspend fun provideGlance(context: Context, id: GlanceId) {
-    val privateJournal =
+    val preferences =
         EntryPointAccessors.fromApplication(
                 context.applicationContext,
                 WidgetEntryPoint::class.java,
             )
             .userPreferences()
-            .isLockEnabledFlow
-            .first()
-    if (privateJournal) {
-      provideContent { LockedHeatmapWidget(context) }
+    val themeFlow = preferences.widgetThemeFlow
+    val theme = themeFlow.first()
+    if (preferences.isLockEnabledFlow.first()) {
+      provideContent {
+        WidgetGlanceTheme(context, themeFlow, theme) { LockedHeatmapWidget(context) }
+      }
     }
     provideContent {
-      GlanceTheme { HeatmapWidgetBody(context = context, prefs = currentState<Preferences>()) }
+      WidgetGlanceTheme(context, themeFlow, theme) {
+        HeatmapWidgetBody(context = context, prefs = currentState<Preferences>())
+      }
     }
   }
 
   @androidx.compose.runtime.Composable
   private fun LockedHeatmapWidget(context: Context) {
-    GlanceTheme {
-      Column(
-          modifier =
-              GlanceModifier.appWidgetBackground()
-                  .background(GlanceTheme.colors.background)
-                  .fillMaxSize()
-                  .padding(horizontal = 10.dp, vertical = 6.dp)
-                  .clickable(actionStartActivity(Intent(context, MainActivity::class.java))),
-          verticalAlignment = Alignment.Vertical.CenterVertically,
-          horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
-      ) {
-        Text(
-            text = "Journal locked",
-            style =
-                TextStyle(
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = GlanceTheme.colors.onBackground,
-                ),
-        )
-      }
+    Column(
+        modifier =
+            GlanceModifier.appWidgetBackground()
+                .background(GlanceTheme.colors.background)
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .clickable(actionStartActivity(Intent(context, MainActivity::class.java))),
+        verticalAlignment = Alignment.Vertical.CenterVertically,
+        horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
+    ) {
+      Text(
+          text = "Journal locked",
+          style =
+              TextStyle(
+                  fontSize = 13.sp,
+                  fontWeight = FontWeight.Medium,
+                  color = GlanceTheme.colors.onBackground,
+              ),
+      )
     }
   }
 
@@ -247,11 +250,12 @@ class HeatmapWidgetWorker(
         )
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone)
-    val nightModeFlags =
-        applicationContext.resources.configuration.uiMode and
-            android.content.res.Configuration.UI_MODE_NIGHT_MASK
-    val isDarkMode = nightModeFlags == android.content.res.Configuration.UI_MODE_NIGHT_YES
-    val fingerprint = computeFingerprint(today, isDarkMode, ingestionTimes, zone)
+    val theme = entryPoint.userPreferences().widgetThemeFlow.first()
+    val isDarkMode = theme.isDark(applicationContext)
+    // Null while the system's colors are used: the heatmap stays green then.
+    val accentColor =
+        theme.accentColor?.let { theme.colorScheme(applicationContext).primary.toArgb() }
+    val fingerprint = computeFingerprint(today, isDarkMode, accentColor, ingestionTimes, zone)
 
     WidgetPrivacy.mutex.withLock {
       if (entryPoint.userPreferences().isLockEnabledFlow.first()) {
@@ -272,7 +276,14 @@ class HeatmapWidgetWorker(
       }
 
       val (hasData, imagePath, ingestionCount) =
-          renderOrDeleteHeatmap(ingestionTimes, today, zone, isDarkMode, appWidgetId)
+          renderOrDeleteHeatmap(
+              ingestionTimes,
+              today,
+              zone,
+              isDarkMode,
+              accentColor,
+              appWidgetId,
+          )
       updateAppWidgetState(
           context = applicationContext,
           definition = PreferencesGlanceStateDefinition,
@@ -344,6 +355,7 @@ class HeatmapWidgetWorker(
       today: LocalDate,
       zone: ZoneId,
       isDarkMode: Boolean,
+      accentColor: Int?,
       appWidgetId: Int,
   ): Triple<Boolean, String?, String> =
       if (ingestionTimes.isNotEmpty()) {
@@ -354,6 +366,7 @@ class HeatmapWidgetWorker(
                 today,
                 zone,
                 isDarkMode,
+                accentColor,
                 appWidgetId,
             )
         Triple(true, path, ingestionTimes.size.toString())
@@ -365,6 +378,7 @@ class HeatmapWidgetWorker(
   private fun computeFingerprint(
       today: LocalDate,
       isDarkMode: Boolean,
+      accentColor: Int?,
       ingestionTimes: List<Instant>,
       zone: ZoneId,
       locale: java.util.Locale = java.util.Locale.getDefault(),
@@ -373,7 +387,7 @@ class HeatmapWidgetWorker(
     for (time in ingestionTimes) {
       hash = hash * 31L + time.toEpochMilli()
     }
-    return "v3_${today}_${zone.id}_${locale.toLanguageTag()}_${isDarkMode}_${ingestionTimes.size}_$hash"
+    return "v4_${today}_${zone.id}_${locale.toLanguageTag()}_${isDarkMode}_${accentColor}_${ingestionTimes.size}_$hash"
   }
 
   private fun generateHeatmapGraph(
@@ -382,6 +396,7 @@ class HeatmapWidgetWorker(
       today: LocalDate,
       zone: ZoneId,
       isDarkMode: Boolean,
+      accentColor: Int?,
       appWidgetId: Int,
   ): String {
     val model =
@@ -407,9 +422,9 @@ class HeatmapWidgetWorker(
     val bitmap = createBitmap(width, height)
     val canvas = Canvas(bitmap)
 
-    // Color palette: empty + INTENSITY_BUCKETS shades of green (GitHub-style).
+    // Color palette: empty + INTENSITY_BUCKETS shades.
     val emptyColor = if (isDarkMode) Color.rgb(22, 27, 34) else Color.rgb(235, 237, 240)
-    val palette = heatmapPalette(isDarkMode)
+    val palette = heatmapPalette(isDarkMode, emptyColor, accentColor)
 
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     val todayStrokePaint =
@@ -458,23 +473,6 @@ class HeatmapWidgetWorker(
 
     return saveHeatmapBitmapAtomically(context, appWidgetId, bitmap)
   }
-
-  private fun heatmapPalette(isDarkMode: Boolean): IntArray =
-      if (isDarkMode) {
-        intArrayOf(
-            Color.rgb(14, 68, 41),
-            Color.rgb(0, 109, 50),
-            Color.rgb(38, 166, 65),
-            Color.rgb(57, 211, 83),
-        )
-      } else {
-        intArrayOf(
-            Color.rgb(155, 233, 168),
-            Color.rgb(64, 196, 99),
-            Color.rgb(48, 161, 78),
-            Color.rgb(33, 110, 57),
-        )
-      }
 
   private fun saveHeatmapBitmapAtomically(
       context: Context,

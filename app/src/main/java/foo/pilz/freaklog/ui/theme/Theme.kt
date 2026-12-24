@@ -18,9 +18,11 @@
 
 package foo.pilz.freaklog.ui.theme
 
+import android.content.Context
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
@@ -48,9 +50,10 @@ val minimumTouchTargetHeight = 48.dp
 fun JournalTheme(content: @Composable () -> Unit) {
   val isDarkTheme = isSystemInDarkTheme()
   val context = LocalContext.current
+  val accentColor = AccentColor.argb
   val colorScheme =
-      remember(isDarkTheme, context) {
-        if (isDarkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+      remember(isDarkTheme, context, accentColor) {
+        journalColorScheme(context, accentColor, isDarkTheme)
       }
   val graphStyle = remember(colorScheme) { themedGraphStyle(colorScheme) }
   CompositionLocalProvider(LocalSpacing provides DefaultSpacing) {
@@ -70,6 +73,14 @@ fun JournalTheme(content: @Composable () -> Unit) {
     }
   }
 }
+
+/** The scheme for a picked [accentColor], or the system's Material You colors when it is null. */
+fun journalColorScheme(context: Context, accentColor: Int?, isDark: Boolean): ColorScheme =
+    when {
+      accentColor != null -> accentColorScheme(accentColor, isDark)
+      isDark -> dynamicDarkColorScheme(context)
+      else -> dynamicLightColorScheme(context)
+    }
 
 val LocalSharedTransitionScope =
     compositionLocalOf<SharedTransitionScope> {

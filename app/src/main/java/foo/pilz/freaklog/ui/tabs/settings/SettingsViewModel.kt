@@ -210,6 +210,15 @@ constructor(
     appContext.getSystemService(UiModeManager::class.java).setApplicationNightMode(mode)
   }
 
+  val accentColorFlow =
+      userPreferences.accentColorFlow.stateIn(
+          initialValue = null,
+          scope = viewModelScope,
+          started = SharingStarted.WhileSubscribed(5000),
+      )
+
+  fun saveAccentColor(argb: Int?) = viewModelScope.launch { userPreferences.saveAccentColor(argb) }
+
   val aiAssistantEnabledFlow =
       userPreferences.aiAssistantEnabledFlow.stateIn(
           initialValue = false,

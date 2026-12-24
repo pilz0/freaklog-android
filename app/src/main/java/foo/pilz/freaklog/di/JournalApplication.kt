@@ -27,9 +27,12 @@ import foo.pilz.freaklog.data.room.experiences.CustomSubstanceProfiles
 import foo.pilz.freaklog.data.room.webhooks.WebhookSeeder
 import foo.pilz.freaklog.data.substances.repositories.SubstanceRepository
 import foo.pilz.freaklog.provider.JournalContract
+import foo.pilz.freaklog.ui.recolorJournalWidgets
 import foo.pilz.freaklog.ui.refreshJournalWidgets
 import foo.pilz.freaklog.ui.tabs.journal.experience.notification.TimelineNotificationChannel
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
+import foo.pilz.freaklog.ui.theme.AccentColor
+import foo.pilz.freaklog.ui.widgetThemeFlow
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -38,6 +41,7 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 @HiltAndroidApp
@@ -68,6 +72,13 @@ class JournalApplication : Application() {
     applicationScope.launch(Dispatchers.IO) { substanceRepository.preload() }
     applicationScope.launch {
       userPreferences.anodyneBaseUrlFlow.collect { AnodyneInstance.baseUrl = it }
+    }
+    applicationScope.launch { userPreferences.accentColorFlow.collect { AccentColor.argb = it } }
+    applicationScope.launch(Dispatchers.IO) {
+      userPreferences.widgetThemeFlow.drop(1).collect {
+        recolorJournalWidgets(this@JournalApplication)
+        widgetRefreshTriggers.tryEmit(Unit)
+      }
     }
     applicationScope.launch(Dispatchers.IO) {
       // Migrate the legacy single-webhook configuration into the new

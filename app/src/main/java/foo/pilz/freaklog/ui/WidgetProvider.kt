@@ -1,6 +1,7 @@
 package foo.pilz.freaklog.ui
 
 import android.annotation.SuppressLint
+import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
 import android.util.Log
@@ -175,19 +176,21 @@ class MyAppWidget : GlanceAppWidget() {
 
   @SuppressLint("RestrictedApi")
   override suspend fun provideGlance(context: Context, id: GlanceId) {
-    val privateJournal =
+    val preferences =
         EntryPointAccessors.fromApplication(
                 context.applicationContext,
                 WidgetEntryPoint::class.java,
             )
             .userPreferences()
-            .isLockEnabledFlow
-            .first()
-    if (privateJournal) {
-      provideContent { LockedTimelineWidget(context) }
+    val themeFlow = preferences.widgetThemeFlow
+    val theme = themeFlow.first()
+    if (preferences.isLockEnabledFlow.first()) {
+      provideContent {
+        WidgetGlanceTheme(context, themeFlow, theme) { LockedTimelineWidget(context) }
+      }
     }
     provideContent {
-      GlanceTheme {
+      WidgetGlanceTheme(context, themeFlow, theme) {
         val prefs = currentState<Preferences>()
         TimelineWidgetBody(
             context = context,
@@ -200,27 +203,25 @@ class MyAppWidget : GlanceAppWidget() {
 
   @androidx.compose.runtime.Composable
   private fun LockedTimelineWidget(context: Context) {
-    GlanceTheme {
-      Column(
-          modifier =
-              GlanceModifier.appWidgetBackground()
-                  .background(GlanceTheme.colors.background)
-                  .fillMaxSize()
-                  .padding(horizontal = 12.dp, vertical = 8.dp)
-                  .clickable(actionStartActivity(Intent(context, MainActivity::class.java))),
-          verticalAlignment = Alignment.Vertical.CenterVertically,
-          horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
-      ) {
-        Text(
-            text = "Journal locked",
-            style =
-                TextStyle(
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = GlanceTheme.colors.onBackground,
-                ),
-        )
-      }
+    Column(
+        modifier =
+            GlanceModifier.appWidgetBackground()
+                .background(GlanceTheme.colors.background)
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .clickable(actionStartActivity(Intent(context, MainActivity::class.java))),
+        verticalAlignment = Alignment.Vertical.CenterVertically,
+        horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
+    ) {
+      Text(
+          text = "Journal locked",
+          style =
+              TextStyle(
+                  fontSize = 14.sp,
+                  fontWeight = FontWeight.Medium,
+                  color = GlanceTheme.colors.onBackground,
+              ),
+      )
     }
   }
 
@@ -491,16 +492,9 @@ class TimelineWidgetWorker(
             hasData = false,
             substanceColorsJson = "{}",
             timelineModel = null,
-            isDarkMode = false,
+            theme = WidgetTheme(accentColor = null, nightMode = UiModeManager.MODE_NIGHT_AUTO),
             mostRecentExperienceId = null,
         )
-  }
-
-  private fun isDarkModeEnabled(): Boolean {
-    val nightModeFlags =
-        applicationContext.resources.configuration.uiMode and
-            android.content.res.Configuration.UI_MODE_NIGHT_MASK
-    return nightModeFlags == android.content.res.Configuration.UI_MODE_NIGHT_YES
   }
 
   override suspend fun doWork(): Result {
@@ -581,7 +575,7 @@ class TimelineWidgetWorker(
     val substanceDurations = roaData.durations
     val normalizedDurationIndex =
         WidgetTimelineModel.buildNormalizedDurationIndex(substanceDurations)
-    val isDarkMode = isDarkModeEnabled()
+    val theme = userPreferences.widgetThemeFlow.first()
 
     val averageDoses = precomputeAverageDoses(allRecentIngestionsWithCompanions)
     val horizontalWeights = HashMap<Int, Float>(allRecentIngestionsWithCompanions.size)
@@ -608,7 +602,7 @@ class TimelineWidgetWorker(
             normalizedIndex = normalizedDurationIndex,
             horizontalWeights = horizontalWeights,
             now = now,
-            isDarkMode = isDarkMode,
+            isDarkMode = theme.isDark(applicationContext),
         )
     val hasData = timelineModel.hasContent || display.lines.isNotEmpty()
     val substanceColorsJson =
@@ -625,7 +619,7 @@ class TimelineWidgetWorker(
                 hasData = hasData,
                 substanceColorsJson = substanceColorsJson,
                 timelineModel = timelineModel,
-                isDarkMode = isDarkMode,
+                theme = theme,
                 mostRecentExperienceId = if (hasData) display.mostRecentExperienceId else null,
             ),
     )
@@ -843,14 +837,15 @@ class TimelineWidgetWorker(
   private fun resolveWidgetGraphPath(
       timelineModel: WidgetTimelineModel,
       appWidgetId: Int,
-      isDarkMode: Boolean,
+      theme: WidgetTheme,
   ): String? {
     if (timelineModel.hasContent) {
       return TimelineWidgetGraphRenderer.render(
           context = applicationContext,
           model = timelineModel,
           appWidgetId = appWidgetId,
-          isDarkMode = isDarkMode,
+          isDarkMode = theme.isDark(applicationContext),
+          accentColor = theme.colorScheme(applicationContext).primary.toArgb(),
       )
     }
     deleteWidgetCacheFiles(applicationContext, "widget_timeline", appWidgetId)
@@ -862,7 +857,7 @@ class TimelineWidgetWorker(
       val hasData: Boolean,
       val substanceColorsJson: String,
       val timelineModel: WidgetTimelineModel?,
-      val isDarkMode: Boolean,
+      val theme: WidgetTheme,
       val mostRecentExperienceId: Int?,
   )
 
@@ -900,7 +895,7 @@ class TimelineWidgetWorker(
             resolveWidgetGraphPath(
                 timelineModel = state.timelineModel,
                 appWidgetId = appWidgetId,
-                isDarkMode = state.isDarkMode,
+                theme = state.theme,
             )
           } else {
             deleteWidgetCacheFiles(applicationContext, "widget_timeline", appWidgetId)

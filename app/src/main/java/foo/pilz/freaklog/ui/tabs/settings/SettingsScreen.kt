@@ -325,7 +325,8 @@ private fun SettingsCategory.summary(
       SettingsCategory.JOURNAL -> "Timeline, dosage dots, substance heights"
       SettingsCategory.DOSING -> "Redose recommendations, intake limits, interactions"
       SettingsCategory.SUBSTANCES -> "Custom substances, custom units, substance groups"
-      SettingsCategory.APPEARANCE -> "Theme, substance colors, visible tabs, app icon, haptics"
+      SettingsCategory.APPEARANCE ->
+          "Theme, accent color, substance colors, visible tabs, app icon, haptics"
       SettingsCategory.NOTIFICATIONS -> "Reminders, live notification"
       SettingsCategory.INTEGRATIONS -> "Webhooks, AnodyneWiki, Health Connect, FreakQuery"
       SettingsCategory.AI_ASSISTANT ->
@@ -403,6 +404,8 @@ fun SettingsCategoryScreen(
       biometricAvailability = viewModel.biometricAvailability(),
       currentAppIcon = viewModel.currentAppIconFlow.collectAsStateWithLifecycle().value,
       selectAppIcon = viewModel::selectAppIcon,
+      accentColor = viewModel.accentColorFlow.collectAsStateWithLifecycle().value,
+      saveAccentColor = viewModel::saveAccentColor,
       nightMode = viewModel.nightModeFlow.collectAsStateWithLifecycle().value,
       saveNightMode = viewModel::saveNightMode,
   )
@@ -449,6 +452,8 @@ fun SettingsCategoryScreen(
     biometricAvailability: BiometricAvailability,
     currentAppIcon: AppIcon = AppIcon.DEFAULT,
     selectAppIcon: (AppIcon) -> Boolean = { false },
+    accentColor: Int? = null,
+    saveAccentColor: (Int?) -> Unit = {},
     nightMode: Int = UiModeManager.MODE_NIGHT_AUTO,
     saveNightMode: (Int) -> Unit = {},
 ) {
@@ -620,6 +625,8 @@ fun SettingsCategoryScreen(
                 performHaptic(HapticType.CLICK)
                 saveNightMode(it)
               }
+              HorizontalDivider()
+              AccentColorRow(accentColor, onSelect = saveAccentColor)
               HorizontalDivider()
               SettingsButton(imageVector = Icons.Outlined.Palette, text = "Substance colors") {
                 openLink(SettingsLink.SUBSTANCE_COLORS)
