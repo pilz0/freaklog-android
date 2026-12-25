@@ -185,10 +185,11 @@ object SleepHealthConnect {
           }
           .filterNotNull()
           .fold(mutableListOf<GraphSleepLineShape>()) { acc, shape ->
-            // collapses consecutive segments of equal color into a single segment
+            // collapses consecutive segments of equal color into a single segment; a rounded left
+            // end follows a stage that isn't drawn, so the gap stays
             acc.lastOrNull()?.let { last ->
-              if (last.color == shape.color) {
-                acc[acc.lastIndex] = last.copy(x2 = shape.x2)
+              if (last.color == shape.color && !shape.roundLeft) {
+                acc[acc.lastIndex] = last.copy(x2 = shape.x2, roundRight = shape.roundRight)
                 return@fold acc
               }
             }

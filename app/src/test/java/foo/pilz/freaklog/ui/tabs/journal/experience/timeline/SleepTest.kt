@@ -133,4 +133,98 @@ class SleepTest {
         flattened.map { it.start },
     )
   }
+
+  private val night = Instant.parse("2026-01-01T22:00:00Z")
+
+  /** One hour per stage, drawn over ten hours starting at [night]. */
+  private fun shapesOf(
+      vararg stages: SleepStageType,
+      startTime: Instant = night,
+      withSleepStages: Boolean = false,
+  ) =
+      SleepHealthConnect.buildGraphShapes(
+          listOf(
+              SleepSessionSample(
+                  stages.mapIndexed { i, stage ->
+                    SleepStageSample(
+                        night.plusSeconds(i * 3600L),
+                        night.plusSeconds((i + 1) * 3600L),
+                        stage,
+                    )
+                  }
+              )
+          ),
+          startTime,
+          36_000f,
+          withSleepStages,
+      )
+
+  @Test
+  fun `sleep stages merge into one line unless they are shown`() {
+    val stages = arrayOf(SleepStageType.SleepingLight, SleepStageType.SleepingDeep)
+    val merged = shapesOf(*stages).single()
+    assertEquals(0.2f, merged.x2, 0.001f)
+    assertEquals(SleepStageType.Sleeping.color, merged.color)
+    assertEquals(
+        stages.map { it.color },
+        shapesOf(*stages, withSleepStages = true).map { it.color },
+    )
+  }
+
+  @Test
+  fun `an unknown stage leaves a gap between two sleep phases`() {
+    val shapes =
+        shapesOf(SleepStageType.Sleeping, SleepStageType.Unknown, SleepStageType.SleepingDeep)
+    assertEquals(listOf(0f to 0.1f, 0.2f to 0.3f), shapes.map { it.x1 to it.x2 })
+    assertTrue(shapes.all { it.roundLeft && it.roundRight })
+  }
+
+  @Test
+  fun `a merged line is rounded where an unknown stage follows`() {
+    val shapes =
+        shapesOf(
+            SleepStageType.SleepingLight,
+            SleepStageType.SleepingDeep,
+            SleepStageType.Unknown,
+            SleepStageType.Awake,
+        )
+    assertEquals(2, shapes.size)
+    assertTrue(shapes.first().roundRight)
+  }
+
+  @Test
+  fun `lines are cut at the edges of the graph and hidden outside`() {
+    val cut = shapesOf(SleepStageType.Sleeping, startTime = night.plusSeconds(1800)).single()
+    assertEquals(0f, cut.x1, 0f)
+    assertEquals(0.05f, cut.x2, 0.001f)
+    assertTrue(shapesOf(SleepStageType.Sleeping, startTime = night.plusSeconds(7200)).isEmpty())
+    assertTrue(shapesOf(SleepStageType.Sleeping, startTime = night.minusSeconds(40_000)).isEmpty())
+  }
+
+  @Test
+  fun `sleepStateAt names the exact stage only on request`() {
+    val samples =
+        listOf(SleepStageSample(night, night.plusSeconds(3600), SleepStageType.SleepingREM))
+    val at = night.plusSeconds(60)
+    assertEquals(
+        SleepStageType.Sleeping,
+        SleepHealthConnect.sleepStateAt(samples, at)?.stage,
+    )
+    assertEquals(
+        SleepStageType.SleepingREM,
+        SleepHealthConnect.sleepStateAt(samples, at, withSleepStages = true)?.stage,
+    )
+  }
+
+  @Test
+  fun `sleepStateAt keeps awake and ignores unknown stages`() {
+    fun stateFor(stage: SleepStageType) =
+        SleepHealthConnect.sleepStateAt(
+                listOf(SleepStageSample(night, night.plusSeconds(3600), stage)),
+                night,
+            )
+            ?.stage
+    assertEquals(SleepStageType.Awake, stateFor(SleepStageType.Awake))
+    assertNull(stateFor(SleepStageType.Unknown))
+  }
 }
