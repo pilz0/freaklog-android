@@ -18,7 +18,10 @@ import assertk.assertions.containsExactlyInAnyOrder
 import assertk.assertions.hasSize
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
+import assertk.assertions.isLessThan
 import assertk.assertions.isNotNull
+import assertk.assertions.isTrue
 import foo.pilz.freaklog.data.room.AppDatabase
 import foo.pilz.freaklog.data.room.experiences.ExperienceDao
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
@@ -28,7 +31,13 @@ import foo.pilz.freaklog.data.room.reminders.entities.Reminder
 import foo.pilz.freaklog.testing.EntityBuilders
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
@@ -139,6 +148,45 @@ class ReminderActionReceiverTest {
   }
 
   @Test
+  fun `take attaches to a long experience whose last ingestion is recent`() = runTest {
+    val now = Instant.now()
+    insertExperience(id = 7, title = "Long", at = now.minus(20, ChronoUnit.HOURS))
+    dao.insert(EntityBuilders.ingestion(experienceId = 7, time = now.minus(1, ChronoUnit.HOURS)))
+
+    val logged = receiver.handleTake(reminder)
+
+    assertThat(logged?.experienceId).isEqualTo(7)
+  }
+
+  @Test
+  fun `two taps on the same notification log one dose`() = runTest {
+    val dose = reminder.copy(id = 77)
+
+    listOf(1L, 1L).map { async { receiver.takeOnce(dose, postedAt = it) } }.awaitAll()
+    assertThat(dao.getSortedIngestionsFlow().first()).hasSize(1)
+
+    receiver.takeOnce(dose, postedAt = 2L)
+    assertThat(dao.getSortedIngestionsFlow().first()).hasSize(2)
+  }
+
+  @Test
+  fun `a take that failed can be repeated`() = runTest {
+    val dose = reminder.copy(id = 78)
+    val workingRepository = receiver.experienceRepository
+    receiver.experienceRepository =
+        io.mockk.mockk {
+          io.mockk.coEvery {
+            getSortedExperiencesWithIngestionsWithSortDateBetween(any(), any())
+          } throws IllegalStateException("disk full")
+        }
+    assertThat(runCatching { receiver.takeOnce(dose, postedAt = 1L) }.isFailure).isTrue()
+
+    receiver.experienceRepository = workingRepository
+
+    assertThat(receiver.takeOnce(dose, postedAt = 1L)).isNotNull()
+  }
+
+  @Test
   fun `take keeps the color the user picked for the substance`() = runTest {
     dao.insert(SubstanceCompanion(substanceName = "Caffeine", color = AdaptiveColor.RED))
 
@@ -149,7 +197,9 @@ class ReminderActionReceiverTest {
 
   @Test
   fun `take sends webhook for saved ingestion`() = runTest {
-    receiver.handleTake(reminder)
+    receiver.applicationScope = backgroundScope
+
+    receiver.publish(checkNotNull(receiver.handleTake(reminder)))
 
     io.mockk.coVerify(exactly = 1) {
       receiver.ingestionWebhookSender.send(
@@ -157,6 +207,25 @@ class ReminderActionReceiverTest {
           emptyMap(),
       )
     }
+  }
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  @Test
+  fun `a slow webhook does not hold up the broadcast or get cancelled with it`() = runTest {
+    receiver.applicationScope = backgroundScope
+    var delivered = false
+    io.mockk.coEvery { receiver.ingestionWebhookSender.send(any(), any()) } coAnswers
+        {
+          delay(60_000)
+          delivered = true
+        }
+
+    receiver.publish(EntityBuilders.ingestion())
+
+    assertThat(currentTime).isLessThan(10_000L)
+    assertThat(delivered).isFalse()
+    advanceTimeBy(60_000)
+    assertThat(delivered).isTrue()
   }
 
   @Test

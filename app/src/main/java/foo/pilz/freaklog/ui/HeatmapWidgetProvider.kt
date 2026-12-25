@@ -112,14 +112,13 @@ class HeatmapAppWidget : GlanceAppWidget() {
             .userPreferences()
     val themeFlow = preferences.widgetThemeFlow
     val theme = themeFlow.first()
-    if (preferences.isLockEnabledFlow.first()) {
-      provideContent {
-        WidgetGlanceTheme(context, themeFlow, theme) { LockedHeatmapWidget(context) }
-      }
-    }
+    val lockFlow = preferences.isLockEnabledFlow
+    val isLocked = lockFlow.first()
     provideContent {
       WidgetGlanceTheme(context, themeFlow, theme) {
-        HeatmapWidgetBody(context = context, prefs = currentState<Preferences>())
+        WidgetLockGate(lockFlow, isLocked, locked = { LockedHeatmapWidget(context) }) {
+          HeatmapWidgetBody(context = context, prefs = currentState<Preferences>())
+        }
       }
     }
   }

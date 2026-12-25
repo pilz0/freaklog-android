@@ -137,6 +137,7 @@ internal constructor(
     const val DEFAULT_BLOOD_PRESSURE_TEMPLATE =
         "{user}[ ({experience})][ at {time}]: {systolic}/{diastolic} mmHg"
     private const val MAX_RETRIES = 3
+    private const val MAX_RETRY_AFTER_MS = 15_000L
     private val TEMPLATE_BRACKET_REGEX = Regex("\\[([^\\[\\]]+)\\]")
     private val PLACEHOLDER_REGEX = Regex("\\{([a-zA-Z]+)\\}")
   }
@@ -273,33 +274,27 @@ internal constructor(
   }
 
   suspend fun deleteWebhookMessage(url: String, messageId: String): Boolean =
+      try {
+        val requestUrl = messageUrl(checkedWebhookUrl(url), messageId)
+        withRetries { performDeleteRequest(requestUrl) }
+        true
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (_: Exception) {
+        false
+      }
+
+  private suspend fun performDeleteRequest(requestUrl: String) =
       withContext(Dispatchers.IO) {
+        val connection = URI(requestUrl).toURL().openConnection() as HttpURLConnection
         try {
-          val requestUrl = URI(messageUrl(checkedWebhookUrl(url), messageId)).toURL()
-
-          val connection = requestUrl.openConnection() as HttpURLConnection
-          try {
-            connection.instanceFollowRedirects = false
-            connection.requestMethod = "DELETE"
-            connection.connectTimeout = 10000
-            connection.readTimeout = 10000
-
-            val responseCode = connection.responseCode
-            try {
-              if (responseCode in 200..299) {
-                connection.inputStream?.close()
-              } else {
-                connection.errorStream?.close()
-              }
-            } catch (_: IOException) {}
-            responseCode in 200..299
-          } finally {
-            connection.disconnect()
-          }
-        } catch (ce: CancellationException) {
-          throw ce
-        } catch (_: Exception) {
-          false
+          connection.instanceFollowRedirects = false
+          connection.requestMethod = "DELETE"
+          connection.connectTimeout = 10000
+          connection.readTimeout = 10000
+          if (connection.responseCode !in 200..299) throw httpError(connection)
+        } finally {
+          connection.disconnect()
         }
       }
 
@@ -334,36 +329,49 @@ internal constructor(
       )
     }
 
-    var lastError: Exception? = null
+    return try {
+      val newMessageId = withRetries {
+        performWebhookRequest(
+            webhookUrl = webhookUrl,
+            payload = payload,
+            isEdit = isEdit,
+            messageId = messageId,
+        )
+      }
+      WebhookResult(success = true, messageId = newMessageId, error = null)
+    } catch (ce: CancellationException) {
+      throw ce
+    } catch (e: Exception) {
+      WebhookResult(success = false, messageId = null, error = e)
+    }
+  }
 
-    for (attempt in 0 until MAX_RETRIES) {
+  /**
+   * Runs [request] up to [MAX_RETRIES] times and throws its last error. Waits 1 s, then 2 s, or as
+   * long as a rate-limited server asks for.
+   */
+  private suspend fun <T> withRetries(request: suspend () -> T): T {
+    var attempt = 0
+    while (true) {
       try {
-        logger.warn("WebhookService", "Attempting to send webhook")
-        val result =
-            performWebhookRequest(
-                webhookUrl = webhookUrl,
-                payload = payload,
-                isEdit = isEdit,
-                messageId = messageId,
-            )
-        return WebhookResult(success = true, messageId = result, error = null)
+        return request()
       } catch (ce: CancellationException) {
         throw ce
-      } catch (e: DeliveryUnknownException) {
-        // The server may already have posted the message; another attempt would duplicate it.
-        logger.warn("WebhookService", "Got error: $e")
-        return WebhookResult(success = false, messageId = null, error = e)
       } catch (e: Exception) {
         logger.warn("WebhookService", "Got error: $e")
-        lastError = e
-        if (attempt < MAX_RETRIES - 1) {
-          val delayMs = (1L shl attempt) * 1000L // Exponential backoff: 1s, 2s, 4s
-          delayMillis(delayMs)
-        }
+        val canRetry =
+            when (e) {
+              // The server may already have posted the message; another attempt would duplicate it.
+              is DeliveryUnknownException -> false
+              is WebhookHttpException -> e.isTemporary
+              else -> true
+            }
+        if (!canRetry || attempt == MAX_RETRIES - 1) throw e
+        val retryAfter = (e as? WebhookHttpException)?.retryAfterMillis ?: 0L
+        delayMillis(maxOf((1L shl attempt) * 1000L, retryAfter.coerceAtMost(MAX_RETRY_AFTER_MS)))
+        attempt++
       }
     }
-
-    return WebhookResult(success = false, messageId = null, error = lastError)
   }
 
   private suspend fun buildTimedNotePayload(request: TimedNoteWebhookRequest): JsonObject {
@@ -489,14 +497,7 @@ internal constructor(
           }
           bodySent = true
 
-          val responseCode = connection.responseCode
-          if (responseCode !in 200..299) {
-            val errorBody =
-                connection.errorStream?.use { readBoundedResponse(it, connection.contentEncoding) }
-            val detail = if (!errorBody.isNullOrBlank()) ": $errorBody" else ""
-            logger.warn("WebhookService", "HTTP error code:$responseCode$detail")
-            throw WebhookHttpException("HTTP error code $responseCode$detail")
-          }
+          if (connection.responseCode !in 200..299) throw httpError(connection)
 
           if (!isEdit) {
             // The message is posted at this point. An unreadable reply only costs the id (so it
@@ -536,7 +537,29 @@ internal constructor(
         }
       }
 
-  private class WebhookHttpException(message: String) : IOException(message)
+  private fun httpError(connection: HttpURLConnection): WebhookHttpException {
+    val errorBody =
+        connection.errorStream?.use { readBoundedResponse(it, connection.contentEncoding) }
+    val detail = if (!errorBody.isNullOrBlank()) ": $errorBody" else ""
+    return WebhookHttpException(
+        status = connection.responseCode,
+        // Discord sends seconds. A date is ignored, and the usual backoff applies.
+        retryAfterMillis =
+            connection.getHeaderField("Retry-After")?.toDoubleOrNull()?.let {
+              (it * 1000).toLong()
+            },
+        message = "HTTP error code ${connection.responseCode}$detail",
+    )
+  }
+
+  private class WebhookHttpException(
+      status: Int,
+      val retryAfterMillis: Long?,
+      message: String,
+  ) : IOException(message) {
+    /** Timeouts, rate limits and server errors; any other answer stays the same. */
+    val isTemporary = status == 408 || status == 429 || status >= 500
+  }
 
   private class DeliveryUnknownException(cause: IOException) :
       IOException("The webhook may have been delivered; not retrying (${cause.message})", cause)

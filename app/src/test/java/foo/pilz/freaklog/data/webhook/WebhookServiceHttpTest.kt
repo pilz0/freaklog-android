@@ -290,7 +290,7 @@ class WebhookServiceHttpTest {
 
   @Test
   fun sendWebhook_includesErrorResponseBodyInFailure() = runBlocking {
-    repeat(3) { enqueue(400, """{"message":"Cannot send an empty message"}""") }
+    enqueue(400, """{"message":"Cannot send an empty message"}""")
 
     val result =
         service.sendWebhook(
@@ -651,7 +651,7 @@ class WebhookServiceHttpTest {
 
   @Test
   fun editWebhook_returnsFailureWithErrorBodyWhenMessageIsMissing() = runBlocking {
-    repeat(3) { enqueue(404, """{"message":"Unknown Message","code":10008}""") }
+    enqueue(404, """{"message":"Unknown Message","code":10008}""")
 
     val result =
         service.editWebhook(
@@ -675,7 +675,7 @@ class WebhookServiceHttpTest {
         """HTTP error code 404: {"message":"Unknown Message","code":10008}""",
         result.error?.message,
     )
-    assertEquals(3, server.requestCount)
+    assertEquals("a missing message stays missing", 1, server.requestCount)
   }
 
   // ---------------------------------------------------------------------
@@ -882,6 +882,30 @@ class WebhookServiceHttpTest {
     assertFalse(result.success)
     assertTrue(result.error is IllegalArgumentException)
     assertEquals(0, server.requestCount)
+  }
+
+  @Test
+  fun rateLimitedDeleteWaitsAsLongAsTheServerAsks() = runBlocking {
+    val delays = mutableListOf<Long>()
+    val svc = WebhookService(logger = WebhookLogger { _, _ -> }, delayMillis = { delays += it })
+    server.enqueue(MockResponse().setResponseCode(429).addHeader("Retry-After", "4.5"))
+    server.enqueue(MockResponse().setResponseCode(429).addHeader("Retry-After", "3600"))
+    enqueue(204)
+
+    assertTrue(svc.deleteWebhookMessage(baseUrl, "777"))
+
+    // An hour is not worth waiting for; the wait is capped.
+    assertEquals(listOf(4_500L, 15_000L), delays)
+    repeat(3) { assertEquals("/webhooks/abc/token/messages/777", takeRequest().path) }
+  }
+
+  @Test
+  fun permanentClientErrorIsNotRetried() = runBlocking {
+    enqueue(404, "Unknown Webhook")
+
+    assertFalse(service.deleteWebhookMessage(baseUrl, "777"))
+
+    assertEquals(1, server.requestCount)
   }
 
   @Test

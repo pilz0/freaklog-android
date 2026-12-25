@@ -20,8 +20,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Receives the alarm broadcast for a reminder, posts the user-visible notification via
- * [NotificationScheduler], then enqueues the next firing.
+ * Receives the alarm broadcast for a reminder, enqueues the next firing, then posts the
+ * user-visible notification via [NotificationScheduler].
  */
 @AndroidEntryPoint
 class ReminderReceiver : BroadcastReceiver() {
@@ -39,13 +39,14 @@ class ReminderReceiver : BroadcastReceiver() {
       try {
         val reminder = remindersRepository.getReminderById(reminderId) ?: return@launch
         if (!reminder.isEnabled) return@launch
-        notificationScheduler.postReminderNotification(reminder)
+        // Re-arm first, so that a failure to post doesn't end the whole reminder.
         if (intent.action?.endsWith(".snooze") != true) {
           notificationScheduler.scheduleReminder(
               reminder = reminder,
               fromMillis = System.currentTimeMillis() + 1000L,
           )
         }
+        notificationScheduler.postReminderNotification(reminder)
       } catch (ce: CancellationException) {
         throw ce
       } catch (e: Exception) {

@@ -1,5 +1,6 @@
 package foo.pilz.freaklog.data.webhook
 
+import android.database.sqlite.SQLiteConstraintException
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
@@ -15,9 +16,12 @@ import io.mockk.coVerify
 import io.mockk.mockk
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
@@ -186,6 +190,30 @@ class TimedNoteWebhookSenderTest {
     coVerify(exactly = 0) {
       webhookService.editTimedNoteWebhook(changedDestination.url, any(), any())
     }
+  }
+
+  @Test
+  fun `deleting does not wait for a pending send, whose message is removed afterwards`() = runTest {
+    val timedNote = note()
+    val sent = CompletableDeferred<WebhookResult>()
+    coEvery { webhookRepository.getEnabledForTimedNotes() } returns listOf(friends)
+    coEvery { experienceRepo.getExperience(7) } returns experience()
+    coEvery { webhookService.sendTimedNoteWebhook(friends.url, any()) } coAnswers { sent.await() }
+    coEvery { messageRepository.getByTimedNote(10) } returns emptyList()
+    coEvery { experienceRepo.delete(timedNote) } returns Unit
+    // The note is gone, so the foreign key refuses the link.
+    coEvery { messageRepository.insertForDestination(any(), any()) } throws
+        SQLiteConstraintException()
+    coEvery { webhookService.deleteWebhookMessage(any(), any()) } returns true
+
+    val send = launch { sender.send(timedNote) }
+    runCurrent()
+    sender.deleteWithMessages(timedNote)
+    coVerify(exactly = 1) { experienceRepo.delete(timedNote) }
+
+    sent.complete(WebhookResult(success = true, messageId = "late", error = null))
+    send.join()
+    coVerify(exactly = 1) { webhookService.deleteWebhookMessage(friends.url, "late") }
   }
 
   @Test

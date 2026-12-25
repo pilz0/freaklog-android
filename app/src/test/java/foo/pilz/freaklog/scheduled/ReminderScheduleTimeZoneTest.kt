@@ -44,6 +44,9 @@ class ReminderScheduleTimeZoneTest(
             // Nonexistent local times move forward by the daylight saving gap.
             arrayOf("Europe/Berlin", "02:30", "2026-03-29T00:00:00Z", "2026-03-29T01:30:00Z"),
             arrayOf("America/New_York", "02:30", "2026-03-08T05:00:00Z", "2026-03-08T07:30:00Z"),
+            // 02:30 moves to 03:30, so the untouched 03:00 comes first and neither is skipped.
+            arrayOf("Europe/Berlin", "02:30,03:00", "2026-03-29T00:00:00Z", "2026-03-29T01:00:00Z"),
+            arrayOf("Europe/Berlin", "02:30,03:00", "2026-03-29T01:00:00Z", "2026-03-29T01:30:00Z"),
             // A repeated local time uses its earlier offset and is not fired twice.
             arrayOf("Europe/Berlin", "02:30", "2026-10-25T00:00:00Z", "2026-10-25T00:30:00Z"),
             arrayOf("Europe/Berlin", "02:30", "2026-10-25T00:30:00Z", "2026-10-26T01:30:00Z"),

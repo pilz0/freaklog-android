@@ -151,6 +151,34 @@ class NotificationSchedulerTest {
     assertTrue(shadowAlarmManager.scheduledAlarms.isNotEmpty())
   }
 
+  @Test
+  fun `rescheduleAll keeps an alarm that is due but not delivered yet`() = runTest {
+    val rem = reminder(id = 6)
+    coEvery { remindersRepository.getAllReminders() } returns listOf(rem)
+    val dueAt = System.currentTimeMillis() - 5 * 60_000L
+    scheduler.scheduleAt(rem, dueAt)
+
+    scheduler.rescheduleAll()
+
+    assertEquals(dueAt, shadowAlarmManager.scheduledAlarms.single().triggerAtMs)
+  }
+
+  @Test
+  fun `rescheduleAll moves on from alarms that are long past or were cancelled`() = runTest {
+    val stale = reminder(id = 7)
+    val cancelled = reminder(id = 8)
+    coEvery { remindersRepository.getAllReminders() } returns listOf(stale, cancelled)
+    val now = System.currentTimeMillis()
+    scheduler.scheduleAt(stale, now - 2 * 60 * 60_000L)
+    scheduler.scheduleAt(cancelled, now - 5 * 60_000L)
+    scheduler.cancelReminder(cancelled)
+
+    scheduler.rescheduleAll()
+
+    assertEquals(2, shadowAlarmManager.scheduledAlarms.size)
+    assertTrue(shadowAlarmManager.scheduledAlarms.all { it.triggerAtMs > now })
+  }
+
   @SuppressLint("InlinedApi")
   @Test
   fun `postReminderNotification fails closed when lock preference read throws`() = runTest {

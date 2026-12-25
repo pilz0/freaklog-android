@@ -4,6 +4,7 @@
  */
 package foo.pilz.freaklog.scheduled
 
+import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -22,6 +23,7 @@ import kotlinx.coroutines.launch
  * - the device boots (BOOT_COMPLETED)
  * - the app is updated (MY_PACKAGE_REPLACED)
  * - the system clock or timezone changes
+ * - the user allows exact alarms, so pending inexact ones become exact
  *
  * AlarmManager forgets all alarms on reboot, so without this receiver the user's reminders silently
  * stop firing after restarting their phone.
@@ -37,7 +39,8 @@ class BootCompletedReceiver : BroadcastReceiver() {
       Intent.ACTION_MY_PACKAGE_REPLACED,
       Intent.ACTION_LOCKED_BOOT_COMPLETED,
       Intent.ACTION_TIME_CHANGED,
-      Intent.ACTION_TIMEZONE_CHANGED -> Unit
+      Intent.ACTION_TIMEZONE_CHANGED,
+      AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> Unit
       else -> return
     }
     val pendingResult = goAsync()
