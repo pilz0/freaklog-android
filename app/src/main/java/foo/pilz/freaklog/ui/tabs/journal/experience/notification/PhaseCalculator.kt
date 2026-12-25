@@ -44,19 +44,21 @@ object PhaseCalculator {
     // Measured from now, so a pending ingestion counts its wait in `remaining`.
     val effectElapsedSeconds = sinceStartSeconds - rangeSeconds
 
-    if (roaDuration == null) {
-      return if (effectElapsedSeconds >= UNKNOWN_DURATION_FALLBACK_SECONDS) {
-        PhaseResult(Phase.FINISHED, elapsedSeconds, null, MAX_INTERVAL_SECONDS)
-      } else {
-        PhaseResult(Phase.UNKNOWN, elapsedSeconds, null, 300)
-      }
+    val boundaries = roaDuration?.let(::computeBoundaries)
+    val (phase, timeToNextSec) =
+        boundaries?.let { resolvePhaseAndTimeToNext(effectElapsedSeconds, it) }
+            ?: (Phase.FINISHED to MAX_INTERVAL_SECONDS.toFloat())
+    // Without an offset or total duration, the known phases don't tell when the effect ends.
+    if (
+        phase == Phase.FINISHED &&
+            boundaries?.endOfEffect == null &&
+            effectElapsedSeconds < UNKNOWN_DURATION_FALLBACK_SECONDS
+    ) {
+      return PhaseResult(Phase.UNKNOWN, elapsedSeconds, null, 300)
     }
-
-    val boundaries = computeBoundaries(roaDuration)
-    val (phase, timeToNextSec) = resolvePhaseAndTimeToNext(effectElapsedSeconds, boundaries)
     val remaining =
         if (phase != Phase.FINISHED) {
-          boundaries.endOfEffect?.minus(effectElapsedSeconds)?.coerceAtLeast(0f)
+          boundaries?.endOfEffect?.minus(effectElapsedSeconds)?.coerceAtLeast(0f)
         } else {
           null
         }
@@ -77,9 +79,9 @@ object PhaseCalculator {
       val peakEnd: Float?,
       val offsetEnd: Float?,
       val totalEnd: Float?,
-  ) {
-    val endOfEffect: Float? = listOfNotNull(offsetEnd, totalEnd).maxOrNull()
-  }
+      /** Null when neither an offset nor a total duration is known. */
+      val endOfEffect: Float?,
+  )
 
   private fun computeBoundaries(roaDuration: RoaDuration): PhaseBoundaries {
     val onsetMid = midpointSec(roaDuration.onset)
@@ -99,8 +101,11 @@ object PhaseCalculator {
         } else {
           null
         }
-    val totalEnd = midpointSec(roaDuration.total) ?: offsetEnd
-    return PhaseBoundaries(onsetEnd, comeupEnd, peakEnd, offsetEnd, totalEnd)
+    val totalEnd = midpointSec(roaDuration.total)
+    val endOfEffect =
+        if (offsetMid != null || totalEnd != null) listOfNotNull(offsetEnd, totalEnd).maxOrNull()
+        else null
+    return PhaseBoundaries(onsetEnd, comeupEnd, peakEnd, offsetEnd, totalEnd, endOfEffect)
   }
 
   private fun resolvePhaseAndTimeToNext(

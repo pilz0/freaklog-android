@@ -143,4 +143,76 @@ class PhaseCalculatorTest {
     assertEquals(100L, PhaseCalculator.smartInterval(300f))
     assertEquals(1800L, PhaseCalculator.smartInterval(Float.MAX_VALUE))
   }
+
+  private fun durationOf(
+      onset: DurationRange? = null,
+      comeup: DurationRange? = null,
+      peak: DurationRange? = null,
+      total: DurationRange? = null,
+  ) = RoaDuration(onset, comeup, peak, offset = null, total = total, afterglow = null)
+
+  private fun hours(value: Float) = DurationRange(value, value, DurationUnits.HOURS)
+
+  private fun phaseAfter(minutes: Long, roaDuration: RoaDuration) =
+      PhaseCalculator.currentPhase(Instant.now().minusSeconds(minutes * 60), roaDuration)
+
+  @Test
+  fun everyPhaseIsReachedInOrder() {
+    val phases = listOf(1L, 5L, 30L, 90L, 129L).map { phaseAfter(it, duration).phase }
+    assertEquals(
+        listOf(Phase.ONSET, Phase.COMEUP, Phase.PEAK, Phase.OFFSET, Phase.FINISHED),
+        phases,
+    )
+  }
+
+  /** The bundled data only knows onset and comeup of oral Datura, which lasts far longer. */
+  @Test
+  fun effectIsNotFinishedWhenItsEndIsUnknown() {
+    val onsetAndComeup = durationOf(onset = hours(1f), comeup = hours(1f))
+    val result = phaseAfter(3 * 60, onsetAndComeup)
+    assertEquals(Phase.UNKNOWN, result.phase)
+    assertNull(result.remainingSeconds)
+    assertEquals(Phase.FINISHED, phaseAfter(13 * 60, onsetAndComeup).phase)
+  }
+
+  @Test
+  fun noRemainingTimeIsClaimedWhenTheEndIsUnknown() {
+    val result = phaseAfter(30, durationOf(onset = hours(1f), peak = hours(2f)))
+    assertEquals(Phase.ONSET, result.phase)
+    assertNull(result.remainingSeconds)
+  }
+
+  @Test
+  fun durationWithoutAnyPhaseCountsAsUnknown() {
+    assertEquals(Phase.UNKNOWN, phaseAfter(10, durationOf()).phase)
+  }
+
+  @Test
+  fun totalAloneIsEnoughToKnowTheEnd() {
+    val total = durationOf(total = hours(4f))
+    assertEquals(3 * 3600f, phaseAfter(60, total).remainingSeconds!!, 5f)
+    assertEquals(Phase.FINISHED, phaseAfter(5 * 60, total).phase)
+  }
+
+  @Test
+  fun aTotalLongerThanThePhasesKeepsTheOffsetRunning() {
+    val result = phaseAfter(3 * 60, durationOf(onset = hours(1f), total = hours(6f)))
+    assertEquals(Phase.OFFSET, result.phase)
+    assertEquals(3 * 3600f, result.remainingSeconds!!, 5f)
+  }
+
+  @Test
+  fun aRangeWithOneBoundUsesThatBound() {
+    val onlyMax = durationOf(total = DurationRange(null, 2f, DurationUnits.HOURS))
+    val onlyMin = durationOf(total = DurationRange(2f, null, DurationUnits.HOURS))
+    assertEquals(3600f, phaseAfter(60, onlyMax).remainingSeconds!!, 5f)
+    assertEquals(3600f, phaseAfter(60, onlyMin).remainingSeconds!!, 5f)
+  }
+
+  @Test
+  fun combinedIntervalFollowsTheMostUrgentPhase() {
+    fun result(interval: Long) = PhaseResult(Phase.PEAK, 0f, null, interval)
+    assertEquals(90L, PhaseCalculator.combinedInterval(listOf(result(300), result(90))))
+    assertEquals(1800L, PhaseCalculator.combinedInterval(emptyList()))
+  }
 }
