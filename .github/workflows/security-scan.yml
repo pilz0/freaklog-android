@@ -42,7 +42,7 @@ jobs:
             extra-allowed-uris = http:// https://
 
       - name: Scan git history with gitleaks
-        run: nix shell nixpkgs#gitleaks -c gitleaks git --no-banner --redact --exit-code 1
+        run: nix shell --inputs-from . nixpkgs#gitleaks -c gitleaks git --no-banner --redact --exit-code 1
 
   sbom-osv:
     name: Dependency SBOM & OSV Scan
@@ -79,11 +79,12 @@ jobs:
 
       - name: Scan CycloneDX SBOM with osv-scanner
         run: |
-          set +e
-          nix shell nixpkgs#osv-scanner -c osv-scanner scan source --sbom=sbom.cdx.json --format sarif --output osv.sarif
-          status=$?
-          nix shell nixpkgs#osv-scanner -c osv-scanner scan source --sbom=sbom.cdx.json || true
-          echo "osv-scanner finished with status $status (results uploaded to Code Scanning)."
+          status=0
+          nix shell --inputs-from . nixpkgs#osv-scanner -c osv-scanner scan source -L sbom.cdx.json --format sarif --output-file osv.sarif || status=$?
+          # 1 means vulnerabilities were found, which Code Scanning reports. Anything higher means
+          # that the scan itself failed.
+          [ "$status" -le 1 ] || exit "$status"
+          nix shell --inputs-from . nixpkgs#osv-scanner -c osv-scanner scan source -L sbom.cdx.json || true
 
       - name: Upload OSV SARIF to code scanning
         if: always() && hashFiles('osv.sarif') != ''
