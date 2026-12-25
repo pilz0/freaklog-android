@@ -171,7 +171,7 @@ interface ExperienceDao {
   fun getSortedIngestionsFlow(substanceName: String, limit: Int): Flow<List<Ingestion>>
 
   @Query(
-      "SELECT substanceName, time FROM ingestion WHERE time > :since ORDER BY time DESC LIMIT :limit"
+      "SELECT substanceName, time FROM ingestion WHERE time > :since AND consumerName IS NULL ORDER BY time DESC LIMIT :limit"
   )
   fun getIngestionTimesSinceFlow(since: Instant, limit: Int): Flow<List<IngestionNameAndTime>>
 
@@ -769,12 +769,12 @@ interface ExperienceDao {
   fun getTimedNotesFlowSorted(experienceId: Int): Flow<List<TimedNote>>
 
   @Query(
-      "SELECT * FROM ingestion WHERE LOWER(TRIM(substanceName)) = :substanceName ORDER BY time DESC LIMIT 1"
+      "SELECT * FROM ingestion WHERE LOWER(TRIM(substanceName)) = :substanceName AND consumerName IS NULL AND time <= :until ORDER BY time DESC LIMIT 1"
   )
-  suspend fun getLastIngestion(substanceName: String): Ingestion?
+  suspend fun getLastIngestion(substanceName: String, until: Instant): Ingestion?
 
   @Query(
-      "SELECT * FROM ingestion WHERE LOWER(TRIM(substanceName)) IN (:substanceNames) AND time > :since ORDER BY time DESC"
+      "SELECT * FROM ingestion WHERE LOWER(TRIM(substanceName)) IN (:substanceNames) AND consumerName IS NULL AND time > :since ORDER BY time DESC"
   )
   suspend fun getIngestionsSince(substanceNames: List<String>, since: Instant): List<Ingestion>
 

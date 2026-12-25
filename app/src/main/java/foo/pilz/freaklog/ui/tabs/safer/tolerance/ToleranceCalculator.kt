@@ -128,7 +128,8 @@ constructor(
           36500.0
         }
     val since = now.minus(ceil(safeZeroDays).toLong(), ChronoUnit.DAYS)
-    val ingestions = experienceRepo.getIngestionsSince(allNames, since)
+    // Ingestions planned for later have not built up any tolerance yet.
+    val ingestions = experienceRepo.getIngestionsSince(allNames, since).filter { it.time <= now }
 
     val level = computeToleranceLevel(ingestions.map { it.time }, parsed, now)
 
@@ -149,6 +150,7 @@ constructor(
         crossToleranceContributors = contributors,
         zeroDays = parsed.zeroDays,
         halfLifeDays = parsed.halfLifeDays,
+        lastContributingTime = ingestions.maxOfOrNull { it.time } ?: lastIngestion?.time,
     )
   }
 

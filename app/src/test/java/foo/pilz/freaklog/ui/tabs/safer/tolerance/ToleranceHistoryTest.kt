@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import assertk.assertThat
 import assertk.assertions.containsExactly
+import assertk.assertions.doesNotContain
 import assertk.assertions.isCloseTo
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
@@ -22,6 +23,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
@@ -174,4 +176,57 @@ class ToleranceHistoryTest {
 
         assertThat(calculator.calculate("LSD")!!.crossToleranceContributors).isEmpty()
       }
+
+  @Test
+  fun `ingestions of other consumers and planned ingestions do not count`() = runTest {
+    every { substanceRepo.getSubstance("LSD") } returns substance("LSD", "7 days", "14 days")
+    val now = Instant.now().truncatedTo(ChronoUnit.SECONDS)
+    val own =
+        EntityBuilders.ingestion(
+            substanceName = "LSD",
+            time = now.minus(Duration.ofDays(20)),
+            experienceId = experienceId,
+        )
+    val other = own.copy(time = now.minus(Duration.ofDays(1)), consumerName = "Alex")
+    db.experienceDao().insert(own)
+    db.experienceDao().insert(other)
+    db.experienceDao().insert(own.copy(time = now.plus(Duration.ofDays(1))))
+
+    val estimate = calculator.calculate("LSD")!!
+
+    assertThat(estimate.toleranceLevel).isEqualTo(0f)
+    assertThat(estimate.lastIngestionTime).isEqualTo(own.time)
+    assertThat(estimate.daysUntilClear(now)).isEqualTo(0)
+    val chartTimes =
+        db.experienceDao()
+            .getIngestionTimesSinceFlow(since = now.minus(Duration.ofDays(5)), limit = 10)
+            .first()
+            .map { it.time }
+    assertThat(chartTimes).doesNotContain(other.time)
+  }
+
+  @Test
+  fun `days until clear count from the latest cross tolerant ingestion`() = runTest {
+    val lsd = substance("LSD", half = "7 days", zero = "14 days", cross = listOf("psychedelic"))
+    val psilocybin =
+        substance("Psilocybin", half = "7 days", zero = "14 days", cross = listOf("psychedelic"))
+    every { substanceRepo.getSubstance("LSD") } returns lsd
+    every { substanceRepo.getAllSubstances() } returns listOf(lsd, psilocybin)
+    val now = Instant.now().truncatedTo(ChronoUnit.SECONDS)
+    for ((name, daysAgo) in listOf("LSD" to 10L, "Psilocybin" to 1L)) {
+      db.experienceDao()
+          .insert(
+              EntityBuilders.ingestion(
+                  substanceName = name,
+                  time = now.minus(Duration.ofDays(daysAgo)),
+                  experienceId = experienceId,
+              )
+          )
+    }
+
+    val estimate = calculator.calculate("LSD")!!
+
+    assertThat(estimate.lastIngestionTime).isEqualTo(now.minus(Duration.ofDays(10)))
+    assertThat(estimate.daysUntilClear(now)).isEqualTo(13)
+  }
 }

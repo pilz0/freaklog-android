@@ -122,6 +122,7 @@ constructor(
 
   fun onSearchTextChange(text: String) {
     searchText = text
+    selectJob?.cancel()
     _searchedTolerance.value = null
   }
 
