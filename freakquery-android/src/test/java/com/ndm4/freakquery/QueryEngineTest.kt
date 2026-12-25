@@ -289,4 +289,41 @@ class QueryEngineTest {
     assertEquals("1,4-Butanediol", AnodyneAliases.map["1,4-BDO"])
     assertTrue(cache.containsKey(sentinelKey))
   }
+
+  @Test
+  fun keyValueFilters_ignoreCaseForValuesWithoutAnAlias() {
+    val rows =
+        listOf(
+            mapOf("substance" to "MyCustomSubstance", "route" to "Intramuscular", "time" to 1000L),
+            mapOf("substance" to "Caffeine", "route" to "Oral", "time" to 2000L),
+        )
+    val ctx = Context(rows, FreakQueryConfig(), nowMs = 3000L)
+
+    assertEquals("1", FreakQuery.executeTag("substance=MyCustomSubstance | count", rows, ctx))
+    assertEquals("1", FreakQuery.executeTag("roa=intramuscular | count", rows, ctx))
+    assertEquals("0", FreakQuery.executeTag("substance=MyCustom | count", rows, ctx))
+  }
+
+  @Test
+  fun cleanNumber_neverUsesScientificNotation() {
+    assertEquals("0.0001", cleanNumber(0.0001))
+    assertEquals("0.00000000015", cleanNumber(1.5E-10))
+    assertEquals("12345678.9", cleanNumber(12345678.9))
+    assertEquals("100000000000000000000", cleanNumber(1.0E20))
+    assertEquals("2.5", cleanNumber(2.50))
+    assertEquals("100", cleanNumber(100.0))
+  }
+
+  @Test
+  fun streaks_continueAcrossADayWithoutMidnight() =
+      withDefaultTimeZone("America/Havana") {
+        // Clocks go from 00:00 to 01:00 on 8 March 2026.
+        val rows =
+            (7..10).map { day ->
+              mapOf("substance" to "Caffeine", "time" to utcMillis(2026, Calendar.MARCH, day, 17))
+            }
+        val ctx = Context(rows, FreakQueryConfig(), nowMs = utcMillis(2026, Calendar.MARCH, 11))
+
+        assertEquals("1", FreakQuery.executeTag("streaks | group_count", rows, ctx))
+      }
 }

@@ -106,7 +106,7 @@ object Aliases {
   }
 
   fun sameValue(config: FreakQueryConfig, field: String, a: Any?, b: Any?): Boolean =
-      canonicalValue(config, field, a) == canonicalValue(config, field, b)
+      canonicalValue(config, field, a).equals(canonicalValue(config, field, b), ignoreCase = true)
 
   fun displayValue(config: FreakQueryConfig, field: String, value: Any?): String =
       canonicalValue(config, field, value)
