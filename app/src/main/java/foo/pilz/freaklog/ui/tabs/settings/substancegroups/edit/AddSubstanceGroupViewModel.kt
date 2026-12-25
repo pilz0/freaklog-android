@@ -1,5 +1,6 @@
 package foo.pilz.freaklog.ui.tabs.settings.substancegroups.edit
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -27,6 +28,7 @@ class AddSubstanceGroupViewModel
 @Inject
 constructor(
     private val groupRepo: SubstanceGroupRepository,
+    private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
   private val _idFlow = MutableStateFlow<Int?>(null)
@@ -49,7 +51,16 @@ constructor(
 
   init {
     initJob = viewModelScope.launch {
-      _idFlow.value = groupRepo.create(SubstanceGroup(name = ""))
+      // After process death, go on with the draft that already holds the added items.
+      val draft = savedStateHandle.get<Int>(DRAFT_ID_KEY)?.let { groupRepo.getWithItems(it)?.group }
+      if (draft != null) {
+        if (nameFlow.value.isEmpty()) nameFlow.value = draft.name
+        _idFlow.value = draft.id
+      } else {
+        val id = groupRepo.create(SubstanceGroup(name = ""))
+        savedStateHandle[DRAFT_ID_KEY] = id
+        _idFlow.value = id
+      }
       if (!draftDeleted && nameFlow.value.isNotBlank()) {
         persist()
       }
@@ -100,5 +111,9 @@ constructor(
         withContext(Dispatchers.Main) { onDone() }
       }
     }
+  }
+
+  private companion object {
+    const val DRAFT_ID_KEY = "draftGroupId"
   }
 }
