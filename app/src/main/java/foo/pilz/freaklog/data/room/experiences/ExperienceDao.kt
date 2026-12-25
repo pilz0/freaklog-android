@@ -1090,8 +1090,10 @@ interface ExperienceDao {
   @Query("UPDATE customunit SET substanceName = :new WHERE substanceName = :old")
   suspend fun renameInCustomUnits(old: String, new: String)
 
+  /** Merges with the row of a substance that already lists [new] with the same severity. */
   @Query(
-      "UPDATE custominteraction SET targetName = :new WHERE targetName = :old AND targetType = 'SUBSTANCE'"
+      "UPDATE OR REPLACE custominteraction SET targetName = :new " +
+          "WHERE targetName = :old AND targetType = 'SUBSTANCE'"
   )
   suspend fun renameInCustomInteractionTargets(old: String, new: String)
 

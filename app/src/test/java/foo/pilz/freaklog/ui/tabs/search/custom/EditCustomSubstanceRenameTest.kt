@@ -139,6 +139,18 @@ class EditCustomSubstanceRenameTest {
   }
 
   @Test
+  fun `renaming to a name that is already an interaction target merges both`() = runBlocking {
+    val viewModel = openEditor()
+
+    viewModel.onNameChange("MDMA")
+    viewModel.commitName()
+    waitForStored { it.name == "MDMA" }
+
+    val targets = customRepo.getWithEverything(otherId)!!.interactions.map { it.targetName }
+    assertThat(targets).containsExactlyInAnyOrder("MDMA")
+  }
+
+  @Test
   fun `the final name is saved and resynced when the editor is left`() = runBlocking {
     val viewModel = openEditor()
 
