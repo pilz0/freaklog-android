@@ -57,12 +57,17 @@ object ReminderSchedule {
     for (offset in 0..7) {
       val date = from.toLocalDate().plusDays(offset.toLong())
       if (!isDayAllowedForFiring(date.dayOfWeek, mask)) continue
-      for (time in times) {
-        val instant =
+      // Not simply the first match: a time inside a daylight-saving gap moves forward, possibly
+      // past a later one, which would then be skipped.
+      times
+          .mapNotNull { time ->
             runCatching { date.atTime(time).atZone(zone).toInstant().toEpochMilli() }.getOrNull()
-                ?: continue
-        if (instant > fromMillis) return instant
-      }
+          }
+          .filter { it > fromMillis }
+          .minOrNull()
+          ?.let {
+            return it
+          }
     }
     return null
   }
