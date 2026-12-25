@@ -10,6 +10,7 @@ import foo.pilz.freaklog.data.anodyne.model.AnodyneSubstance
 import foo.pilz.freaklog.data.anodyne.model.AnodyneUserNote
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import java.io.File
+import java.io.IOException
 import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
@@ -352,8 +353,12 @@ constructor(
                         userJson to AnodyneParser.parseUserNotes(userJson)
                       } catch (ce: CancellationException) {
                         throw ce
-                      } catch (_: Exception) {
-                        // Ignore individual user note failures
+                      } catch (e: Exception) {
+                        // Skip a user page the server can't deliver. Losing the connection fails
+                        // the whole load instead, so a partial list isn't cached for a day.
+                        if (e.cause is IOException || (e is IOException && e !is AiException)) {
+                          throw e
+                        }
                         null
                       }
                     }
@@ -361,6 +366,9 @@ constructor(
                 }
                 .awaitAll()
                 .filterNotNull()
+          }
+          if (titles.isNotEmpty() && fetchedUsers.isEmpty()) {
+            throw AiException("The wiki delivered none of its user pages.")
           }
           val collectedUserJsons = JSONArray()
           val allNotes = mutableListOf<AnodyneUserNote>()
