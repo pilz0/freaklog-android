@@ -278,5 +278,6 @@ internal fun nextDayStart(ms: Long): Long = nextDayStart(ms, Calendar.getInstanc
 internal fun nextDayStart(ms: Long, calendar: Calendar): Long {
   calendar.timeInMillis = ms
   calendar.add(Calendar.DAY_OF_YEAR, 1)
-  return calendar.timeInMillis
+  // A day that starts at 01:00 because of a clock change must not shift the next one.
+  return dayStart(calendar.timeInMillis, calendar)
 }

@@ -30,8 +30,8 @@ import foo.pilz.freaklog.data.backup.BackupPasswordStore
 import foo.pilz.freaklog.data.backup.BackupWorker
 import foo.pilz.freaklog.data.export.ExportEncryption
 import foo.pilz.freaklog.data.export.ExportFilter
-import foo.pilz.freaklog.data.export.JournalExport
 import foo.pilz.freaklog.data.export.buildJournalExportJson
+import foo.pilz.freaklog.data.export.decodeJournalExport
 import foo.pilz.freaklog.data.export.loadExportData
 import foo.pilz.freaklog.data.health.HealthConnectIngestionSync
 import foo.pilz.freaklog.data.report.ClinicianReport
@@ -56,7 +56,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 
 @HiltViewModel
 @Suppress("TooManyFunctions", "LongParameterList")
@@ -78,8 +77,6 @@ constructor(
 ) : ViewModel() {
 
   val snackbarHostState = SnackbarHostState()
-
-  private val lenientJson = Json { ignoreUnknownKeys = true }
 
   val exportFilterFlow = MutableStateFlow(ExportFilter())
   val usedSubstanceNamesFlow: StateFlow<List<String>> =
@@ -253,7 +250,7 @@ constructor(
     val journalExport =
         try {
           withContext(Dispatchers.Default) {
-            lenientJson.decodeFromString<JournalExport>(text)
+            decodeJournalExport(text)
           }
         } catch (e: CancellationException) {
           throw e

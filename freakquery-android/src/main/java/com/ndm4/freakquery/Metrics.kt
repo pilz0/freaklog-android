@@ -339,7 +339,8 @@ internal fun cleanNumber(value: Any?): String {
       } ?: return value.toString()
   if (!n.isFinite()) return n.toString()
   if (n % 1.0 == 0.0 && kotlin.math.abs(n) < MAX_EXACT_LONG_DOUBLE) return n.toLong().toString()
-  return n.toString().trimEnd('0').trimEnd('.')
+  // toString() alone would give scientific notation below 0.001 and above 10^7.
+  return n.toBigDecimal().stripTrailingZeros().toPlainString()
 }
 
 internal fun cleanNumericValue(value: Double): Any {
