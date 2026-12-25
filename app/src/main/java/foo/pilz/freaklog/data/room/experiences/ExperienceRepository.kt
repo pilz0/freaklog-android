@@ -132,21 +132,6 @@ constructor(
     return created
   }
 
-  suspend fun insertIngestionExperienceAndCompanion(
-      ingestion: Ingestion,
-      experience: Experience,
-      substanceCompanion: SubstanceCompanion,
-  ): Long {
-    val id =
-        experienceDao.insertIngestionExperienceAndCompanion(
-            ingestion,
-            experience,
-            substanceCompanion,
-        )
-    notifyJournalChanged()
-    return id
-  }
-
   suspend fun insertEverything(journalExport: JournalExport) {
     db.withTransaction {
       experienceDao.insertEverything(journalExport)
@@ -357,9 +342,6 @@ constructor(
 
   fun getCustomSubstancesFlow(): Flow<List<CustomSubstance>> =
       experienceDao.getCustomSubstancesFlow().flowOn(Dispatchers.IO).conflate()
-
-  fun getCustomSubstanceFlow(id: Int): Flow<CustomSubstance?> =
-      experienceDao.getCustomSubstanceFlow(id).flowOn(Dispatchers.IO).conflate()
 
   suspend fun getCustomSubstance(name: String): CustomSubstance? =
       experienceDao.getCustomSubstance(name)
@@ -662,17 +644,8 @@ constructor(
   suspend fun upsert(substanceCompanion: SubstanceCompanion) =
       experienceDao.upsert(substanceCompanion)
 
-  fun getCustomSubstanceFlow(name: String): Flow<CustomSubstance?> =
-      experienceDao.getCustomSubstanceFlow(name).flowOn(Dispatchers.IO).conflate()
-
   suspend fun getCustomSubstanceWithDurations(id: Int): CustomSubstanceWithDurations? =
       experienceDao.getCustomSubstanceWithDurations(id)
-
-  suspend fun getAllCustomRoaDurations(): List<CustomRoaDuration> =
-      experienceDao.getAllCustomRoaDurations()
-
-  fun getAllCustomRoaDurationsFlow(): Flow<List<CustomRoaDuration>> =
-      experienceDao.getAllCustomRoaDurationsFlow().flowOn(Dispatchers.IO).conflate()
 
   suspend fun getCustomRoaDurations(substanceId: Int): List<CustomRoaDuration> =
       experienceDao.getCustomRoaDurations(substanceId)
@@ -689,27 +662,12 @@ constructor(
   fun getMaxExperienceIdFlow(): Flow<Int?> =
       experienceDao.getMaxExperienceIdFlow().flowOn(Dispatchers.IO).conflate()
 
-  suspend fun getIngestionsWithCompanionsSince(since: Instant) =
-      experienceDao.getIngestionsWithCompanionsSince(since)
-
-  suspend fun getAllStandaloneIngestions(): List<Ingestion> =
-      experienceDao.getAllStandaloneIngestions()
-
   suspend fun getCustomUnitsByIds(ids: List<Int>): List<CustomUnit> =
       ids.distinct()
           .takeIf { it.isNotEmpty() }
           ?.chunked(SQLITE_IN_CHUNK_SIZE)
           ?.flatMap { experienceDao.getCustomUnitsByIds(it) }
           .orEmpty()
-
-  fun getAllExperiencesFlow() =
-      experienceDao.getAllExperiencesFlow().flowOn(Dispatchers.IO).conflate()
-
-  fun getAllCustomCategoryAssignmentsFlow() =
-      experienceDao.getAllCustomCategoryAssignmentsFlow().flowOn(Dispatchers.IO).conflate()
-
-  fun getCustomInteractionCountsFlow() =
-      experienceDao.getCustomInteractionCountsFlow().flowOn(Dispatchers.IO).conflate()
 
   suspend fun getAllCustomSubstancesWithRoaDurations(): List<CustomSubstanceWithDurations> =
       experienceDao.getAllCustomSubstancesWithRoaDurations()
@@ -745,9 +703,6 @@ constructor(
   fun getCustomRoaDosesFlow(substanceId: Int): Flow<List<CustomRoaDose>> =
       experienceDao.getCustomRoaDosesFlow(substanceId).flowOn(Dispatchers.IO).conflate()
 
-  fun getAllCustomRoaDosesFlow(): Flow<List<CustomRoaDose>> =
-      experienceDao.getAllCustomRoaDosesFlow().flowOn(Dispatchers.IO).conflate()
-
   suspend fun getCustomRoaDose(
       substanceId: Int,
       route: foo.pilz.freaklog.data.substances.AdministrationRoute,
@@ -758,9 +713,6 @@ constructor(
   suspend fun update(customRoa: CustomRoa) = experienceDao.update(customRoa)
 
   suspend fun delete(customRoa: CustomRoa) = experienceDao.delete(customRoa)
-
-  suspend fun getCustomRoas(substanceId: Int): List<CustomRoa> =
-      experienceDao.getCustomRoas(substanceId)
 
   suspend fun getCustomRoa(
       substanceId: Int,

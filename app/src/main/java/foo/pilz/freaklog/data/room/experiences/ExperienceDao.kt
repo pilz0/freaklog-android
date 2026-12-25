@@ -46,7 +46,6 @@ import foo.pilz.freaklog.data.room.experiences.entities.SubstanceCompanion
 import foo.pilz.freaklog.data.room.experiences.entities.SubstanceGroup
 import foo.pilz.freaklog.data.room.experiences.entities.SubstanceGroupItem
 import foo.pilz.freaklog.data.room.experiences.entities.TimedNote
-import foo.pilz.freaklog.data.room.experiences.relations.CustomInteractionCount
 import foo.pilz.freaklog.data.room.experiences.relations.CustomSubstanceWithDurations
 import foo.pilz.freaklog.data.room.experiences.relations.CustomSubstanceWithEverything
 import foo.pilz.freaklog.data.room.experiences.relations.CustomUnitWithIngestions
@@ -117,19 +116,8 @@ interface ExperienceDao {
 
   @Transaction
   @Query("SELECT * FROM experience ORDER BY sortDate DESC")
-  fun getSortedExperiencesWithIngestionsAndCompanionsFlow():
-      Flow<List<ExperienceWithIngestionsAndCompanions>>
-
-  @Transaction
-  @Query("SELECT * FROM experience ORDER BY sortDate DESC")
   fun getSortedExperienceWithIngestionsCompanionsAndRatingsFlow():
       Flow<List<ExperienceWithIngestionsCompanionsAndRatings>>
-
-  @Transaction
-  @Query("SELECT * FROM experience ORDER BY sortDate DESC LIMIT :limit")
-  fun getSortedExperiencesWithIngestionsAndCompanionsFlow(
-      limit: Int
-  ): Flow<List<ExperienceWithIngestionsAndCompanions>>
 
   @Transaction
   @Query("SELECT * FROM experience ORDER BY sortDate DESC")
@@ -176,9 +164,6 @@ interface ExperienceDao {
   fun getIngestionTimesSinceFlow(since: Instant, limit: Int): Flow<List<IngestionNameAndTime>>
 
   @Query("SELECT * FROM customsubstance") fun getCustomSubstancesFlow(): Flow<List<CustomSubstance>>
-
-  @Query("SELECT * FROM customsubstance WHERE id = :id")
-  fun getCustomSubstanceFlow(id: Int): Flow<CustomSubstance?>
 
   @Query("SELECT * FROM customsubstance WHERE id = :id")
   suspend fun getCustomSubstanceById(id: Int): CustomSubstance?
@@ -569,18 +554,6 @@ interface ExperienceDao {
   }
 
   @Transaction
-  suspend fun insertIngestionExperienceAndCompanion(
-      ingestion: Ingestion,
-      experience: Experience,
-      substanceCompanion: SubstanceCompanion,
-  ): Long {
-    val ingestionId = insert(ingestion)
-    insert(experience)
-    insert(substanceCompanion)
-    return ingestionId
-  }
-
-  @Transaction
   suspend fun insertEverything(journalExport: JournalExport) {
     val entities = collectExportEntities(journalExport)
     if (entities.experiences.isNotEmpty()) insertExperiences(entities.experiences)
@@ -909,15 +882,6 @@ interface ExperienceDao {
   @Query("SELECT * FROM customsubstance")
   suspend fun getAllCustomSubstancesWithRoaDurations(): List<CustomSubstanceWithDurations>
 
-  @Query("SELECT * FROM customsubstance WHERE name = :name")
-  fun getCustomSubstanceFlow(name: String): Flow<CustomSubstance?>
-
-  @Query("SELECT * FROM customroaduration")
-  suspend fun getAllCustomRoaDurations(): List<CustomRoaDuration>
-
-  @Query("SELECT * FROM customroaduration")
-  fun getAllCustomRoaDurationsFlow(): Flow<List<CustomRoaDuration>>
-
   @Query("SELECT * FROM customroaduration WHERE customSubstanceId = :substanceId")
   suspend fun getCustomRoaDurations(substanceId: Int): List<CustomRoaDuration>
 
@@ -933,19 +897,8 @@ interface ExperienceDao {
   @Query("SELECT * FROM customsubstance WHERE id = :id")
   suspend fun getCustomSubstanceWithDurations(id: Int): CustomSubstanceWithDurations?
 
-  @Transaction
-  @Query("SELECT * FROM ingestion WHERE time > :since")
-  suspend fun getIngestionsWithCompanionsSince(
-      since: Instant
-  ): List<IngestionWithCompanionAndCustomUnit>
-
-  @Query("SELECT * FROM ingestion WHERE experienceId IS NULL ORDER BY time")
-  suspend fun getAllStandaloneIngestions(): List<Ingestion>
-
   @Query("SELECT * FROM customunit WHERE id IN (:ids)")
   suspend fun getCustomUnitsByIds(ids: List<Int>): List<CustomUnit>
-
-  @Query("SELECT * FROM experience") fun getAllExperiencesFlow(): Flow<List<Experience>>
 
   @Transaction
   @Query("SELECT * FROM ingestion")
@@ -989,8 +942,6 @@ interface ExperienceDao {
   @Query("SELECT * FROM customroadose WHERE customSubstanceId = :substanceId")
   fun getCustomRoaDosesFlow(substanceId: Int): Flow<List<CustomRoaDose>>
 
-  @Query("SELECT * FROM customroadose") fun getAllCustomRoaDosesFlow(): Flow<List<CustomRoaDose>>
-
   @Query("SELECT * FROM customroadose WHERE customSubstanceId = :substanceId AND route = :route")
   suspend fun getCustomRoaDose(substanceId: Int, route: AdministrationRoute): CustomRoaDose?
 
@@ -1002,9 +953,6 @@ interface ExperienceDao {
   @Update(onConflict = OnConflictStrategy.REPLACE) suspend fun update(customRoa: CustomRoa)
 
   @Delete suspend fun delete(customRoa: CustomRoa)
-
-  @Query("SELECT * FROM customroa WHERE customSubstanceId = :substanceId")
-  suspend fun getCustomRoas(substanceId: Int): List<CustomRoa>
 
   @Query("SELECT * FROM customroa WHERE customSubstanceId = :substanceId AND route = :route")
   suspend fun getCustomRoa(substanceId: Int, route: AdministrationRoute): CustomRoa?
@@ -1154,14 +1102,6 @@ interface ExperienceDao {
 
   @Query("SELECT * FROM customcategoryassignment WHERE customSubstanceId = :substanceId")
   fun getCustomCategoriesFlow(substanceId: Int): Flow<List<CustomCategoryAssignment>>
-
-  @Query("SELECT * FROM customcategoryassignment")
-  fun getAllCustomCategoryAssignmentsFlow(): Flow<List<CustomCategoryAssignment>>
-
-  @Query(
-      "SELECT customSubstanceId, COUNT(*) as count FROM custominteraction GROUP BY customSubstanceId"
-  )
-  fun getCustomInteractionCountsFlow(): Flow<List<CustomInteractionCount>>
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insert(crossTolerance: CustomCrossTolerance)
