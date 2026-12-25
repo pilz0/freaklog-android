@@ -17,6 +17,7 @@ import android.util.Log
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.edit
 import dagger.hilt.android.qualifiers.ApplicationContext
 import foo.pilz.freaklog.MainActivity
 import foo.pilz.freaklog.R
@@ -46,6 +47,11 @@ constructor(
 
   private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
+  /** Reminder id -> when its regular alarm is due. AlarmManager can't be asked for that. */
+  private val dueTimes by lazy {
+    context.getSharedPreferences("reminder_due_times", Context.MODE_PRIVATE)
+  }
+
   init {
     ensureNotificationChannel(context)
   }
@@ -70,8 +76,10 @@ constructor(
   }
 
   /** Schedules a single one-shot fire at [triggerAtMillis] for the given reminder. */
-  fun scheduleAt(reminder: Reminder, triggerAtMillis: Long) =
-      setAlarm(triggerAtMillis, makeFirePendingIntent(reminder))
+  fun scheduleAt(reminder: Reminder, triggerAtMillis: Long) {
+    dueTimes.edit { putLong(reminder.id.toString(), triggerAtMillis) }
+    setAlarm(triggerAtMillis, makeFirePendingIntent(reminder))
+  }
 
   private fun setAlarm(triggerAtMillis: Long, pendingIntent: PendingIntent) {
     try {
@@ -104,6 +112,7 @@ constructor(
   /** Cancels the regular alarm of [reminderId] (and a pending snooze with [includeSnooze]). */
   fun cancelReminder(reminderId: Int, includeSnooze: Boolean = true) {
     if (reminderId == 0) return
+    dueTimes.edit { remove(reminderId.toString()) }
     listOfNotNull(
             makeFireIntent(reminderId),
             makeFireIntent(reminderId, snooze = true).takeIf { includeSnooze },
@@ -130,7 +139,13 @@ constructor(
   fun snooze(reminder: Reminder, triggerAtMillis: Long) =
       setAlarm(triggerAtMillis, makeFirePendingIntent(reminder, snooze = true))
 
-  /** Reschedules all enabled reminders. Safe to call from app start and after reboot. */
+  /**
+   * Reschedules all enabled reminders. Safe to call from app start and after reboot.
+   *
+   * An alarm that came due without being delivered is set again for its original time, so it fires
+   * right away. Without the exact alarm permission Android may deliver up to an hour late; moving
+   * on to the next occurrence would drop the reminder when the app is opened in between.
+   */
   suspend fun rescheduleAll() {
     val now = System.currentTimeMillis()
     remindersRepository.getAllReminders().forEach { stored ->
@@ -145,7 +160,12 @@ constructor(
           remindersRepository.update(reminder)
         }
       }
-      scheduleReminder(reminder, now)
+      val dueAt = dueTimes.getLong(reminder.id.toString(), 0L)
+      if (reminder.isEnabled && dueAt in (now - MAX_DELIVERY_DELAY_MS)..now) {
+        scheduleAt(reminder, dueAt)
+      } else {
+        scheduleReminder(reminder, now)
+      }
     }
   }
 
@@ -292,6 +312,8 @@ constructor(
     const val EXTRA_REMINDER_ID = "REMINDER_ID"
     /** Stable id for the notification posted by [testNotification]. */
     private const val TEST_NOTIFICATION_ID = -1
+    /** Android delivers inexact alarms within an hour. */
+    private const val MAX_DELIVERY_DELAY_MS = 60L * 60_000L
 
     fun ensureNotificationChannel(context: Context) {
       val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
