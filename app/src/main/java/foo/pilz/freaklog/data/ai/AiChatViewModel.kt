@@ -19,8 +19,10 @@ import foo.pilz.freaklog.data.ai.provider.AiTurnEvent
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +31,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** A single bubble shown in the chat transcript. */
 @Immutable
@@ -143,9 +146,16 @@ constructor(
   private val _uiState = MutableStateFlow(AiChatUiState())
   val uiState: StateFlow<AiChatUiState> = _uiState.asStateFlow()
 
+  /** The screen the assistant was opened from: an experience, or null for the journal. */
+  private var openedForExperienceId: Int? = null
+
+  /** What the current chat is about; differs from the screen after [loadSession]. */
   private var experienceId: Int? = null
   private var initialized = false
   private var currentSessionId: String? = null
+
+  /** `updatedAtEpochMs` of the current session when this ViewModel last saved or restored it. */
+  private var sessionSavedAtMs = 0L
   private var activeSessionConfigKey: String? = null
   private var conversation: AiConversation? = null
   private var activeJob: Job? = null
@@ -205,10 +215,26 @@ constructor(
 
   fun initialize(expId: Int?) {
     if (auth.shouldLock.value) return
-    if (initialized && experienceId == expId && conversation != null && currentSessionId != null) {
+    if (
+        initialized &&
+            openedForExperienceId == expId &&
+            conversation != null &&
+            currentSessionId != null
+    ) {
       if (!_uiState.value.isAssistantBusy) {
         val token = sessionToken
         viewModelScope.launch {
+          // Another screen's assistant may have continued this chat in the meantime. Saving from
+          // here without reloading would overwrite those turns.
+          val saved = currentSessionId?.let { historyStore.getSession(it) }
+          if (saved != null && saved.updatedAtEpochMs > sessionSavedAtMs) {
+            if (
+                token == sessionToken && !auth.shouldLock.value && !_uiState.value.isAssistantBusy
+            ) {
+              restoreSessionLocked(saved, token)
+            }
+            return@launch
+          }
           val latestKey =
               runCatching { repository.currentSessionConfigKey() }.getOrNull() ?: return@launch
           if (
@@ -219,12 +245,13 @@ constructor(
           ) {
             return@launch
           }
-          refreshConversationForCurrentConfig(expId)
+          refreshConversationForCurrentConfig()
         }
       }
       return
     }
     initialized = true
+    openedForExperienceId = expId
     experienceId = expId
     contextJob?.cancel()
     sessionToken++
@@ -254,7 +281,7 @@ constructor(
     }
   }
 
-  private fun refreshConversationForCurrentConfig(expId: Int?) {
+  private fun refreshConversationForCurrentConfig() {
     val existingChat = conversation
     val existingItems = _uiState.value.items
     val savedHistory = existingChat?.messages.orEmpty()
@@ -265,7 +292,7 @@ constructor(
     contextJob = viewModelScope.launch {
       val result =
           repository.createChatSession(
-              experienceId = expId,
+              experienceId = experienceId,
               initialHistory = savedHistory,
               initialLastTurnInHistory = savedLastTurn,
           )
@@ -344,6 +371,7 @@ constructor(
     conversation = null
     activeSessionConfigKey = null
     currentSessionId = UUID.randomUUID().toString()
+    experienceId = openedForExperienceId
     contextJob = viewModelScope.launch {
       _uiState.update {
         it.copy(
@@ -364,6 +392,7 @@ constructor(
   private suspend fun restoreSessionLocked(saved: SavedAiChatSession, token: Int) {
     experienceId = saved.experienceId
     currentSessionId = saved.id
+    sessionSavedAtMs = saved.updatedAtEpochMs
     _uiState.update {
       it.copy(
           items = emptyList(),
@@ -574,25 +603,32 @@ constructor(
             ?: return
     val sessionId = currentSessionId ?: UUID.randomUUID().toString().also { currentSessionId = it }
     val title = firstUser.text.trim().replace('\n', ' ').take(48).ifBlank { "Chat" }
-    val session =
-        SavedAiChatSession(
-            id = sessionId,
-            title = title,
-            experienceId = experienceId,
-            contextLabel = state.contextLabel ?: "Whole journal",
-            profileId = state.activeProfileId,
-            updatedAtEpochMs = System.currentTimeMillis(),
-            items = state.items.map { it.toSaved() },
-            history = chat.messages.map { it.toSaved() },
-            lastTurnInHistory = chat.isLastTurnInHistory,
-        )
-    viewModelScope.launch {
-      try {
-        historyStore.upsert(session)
-      } catch (ce: CancellationException) {
-        throw ce
-      } catch (e: Exception) {
-        Log.w(TAG, "Failed to persist chat session", e)
+    val sessionExperienceId = experienceId
+    val messages = chat.messages
+    val lastTurnInHistory = chat.isLastTurnInHistory
+    val now = System.currentTimeMillis()
+    sessionSavedAtMs = now
+    // Serializing long tool results takes a while, so it stays off the main thread; leaving the
+    // screen right after an answer must not lose it.
+    viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+      withContext(NonCancellable + Dispatchers.Default) {
+        try {
+          historyStore.upsert(
+              SavedAiChatSession(
+                  id = sessionId,
+                  title = title,
+                  experienceId = sessionExperienceId,
+                  contextLabel = state.contextLabel ?: "Whole journal",
+                  profileId = state.activeProfileId,
+                  updatedAtEpochMs = now,
+                  items = state.items.map { it.toSaved() },
+                  history = messages.map { it.toSaved() },
+                  lastTurnInHistory = lastTurnInHistory,
+              )
+          )
+        } catch (e: Exception) {
+          Log.w(TAG, "Failed to persist chat session", e)
+        }
       }
     }
   }

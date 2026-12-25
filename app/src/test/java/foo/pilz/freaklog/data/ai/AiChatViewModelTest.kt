@@ -202,7 +202,7 @@ class AiChatViewModelTest {
         assertThat(last.thinking).isEqualTo("step 1")
         assertThat(last.text).isEqualTo("Final answer")
         assertThat(last.isThinking).isEqualTo(false)
-        io.mockk.coVerify(atLeast = 1) { historyStore.upsert(any()) }
+        io.mockk.coVerify(timeout = 5_000, atLeast = 1) { historyStore.upsert(any()) }
       }
 
   @Test
@@ -255,5 +255,51 @@ class AiChatViewModelTest {
 
         val msgs = vm.uiState.value.items.filterIsInstance<ChatItem.Message>()
         assertThat(msgs.map { it.text }).isEqualTo(listOf("New prompt", "New answer"))
+      }
+
+  private fun savedSession(updatedAt: Long, vararg questions: String) =
+      SavedAiChatSession(
+          id = "sess-9",
+          title = questions.first(),
+          experienceId = 9,
+          updatedAtEpochMs = updatedAt,
+          items =
+              questions.map { SavedChatItem(type = "message", id = it, text = it, isUser = true) },
+          history = questions.map { SavedAiMessage.User(it, turnId = it) },
+      )
+
+  private fun AiChatViewModel.texts() =
+      uiState.value.items.filterIsInstance<ChatItem.Message>().map { it.text }
+
+  @Test
+  fun `reopening the journal assistant keeps a chat loaded from an experience`() =
+      runTest(testDispatcher) {
+        val vm = createViewModel(mockk<AiConversation>(relaxed = true))
+        coEvery { historyStore.getSession("sess-9") } returns savedSession(100L, "q1")
+        vm.loadSession("sess-9")
+        advanceUntilIdle()
+
+        vm.initialize(null)
+        advanceUntilIdle()
+        assertThat(vm.texts()).isEqualTo(listOf("q1"))
+
+        // A new chat belongs to the screen again, here the journal.
+        vm.clearChat()
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.suggestionPrompts).isEqualTo(AiChatUiState.JOURNAL_SUGGESTIONS)
+      }
+
+  @Test
+  fun `reopening reloads a chat that another screen continued`() =
+      runTest(testDispatcher) {
+        val vm = createViewModel(mockk<AiConversation>(relaxed = true))
+        coEvery { historyStore.getSession("sess-9") } returns savedSession(100L, "q1")
+        vm.loadSession("sess-9")
+        advanceUntilIdle()
+
+        coEvery { historyStore.getSession("sess-9") } returns savedSession(200L, "q1", "q2")
+        vm.initialize(null)
+        advanceUntilIdle()
+        assertThat(vm.texts()).isEqualTo(listOf("q1", "q2"))
       }
 }
