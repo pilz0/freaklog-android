@@ -28,13 +28,6 @@ import javax.inject.Singleton
 
 @Singleton
 class FileSystemConnection @Inject constructor(@ApplicationContext private val context: Context) {
-  fun getTextFromUri(uri: Uri): String? =
-      try {
-        getBytesFromUri(uri)?.decodeToString()
-      } catch (_: IllegalArgumentException) {
-        null
-      }
-
   /** @throws IllegalArgumentException if the file exceeds [MAX_FILE_SIZE]. */
   fun getBytesFromUri(uri: Uri): ByteArray? =
       try {
@@ -66,20 +59,11 @@ class FileSystemConnection @Inject constructor(@ApplicationContext private val c
   /** @throws java.io.IOException when the destination cannot be written. */
   fun saveBytesInUri(uri: Uri, bytes: ByteArray) {
     validateExportDestination(uri)
+    // Plain "w" keeps the tail of a longer existing file on Android 10+, which corrupts the export.
     val output =
-        context.contentResolver.openOutputStream(uri) ?: throw java.io.IOException("Failed To Save")
+        context.contentResolver.openOutputStream(uri, "wt")
+            ?: throw java.io.IOException("Failed To Save")
     output.use { it.write(bytes) }
-  }
-
-  /** @throws java.io.IOException when the destination cannot be opened or written. */
-  fun saveTextInUri(uri: Uri, text: String) {
-    validateExportDestination(uri)
-    val output =
-        context.contentResolver.openOutputStream(uri)
-            ?: throw java.io.IOException("Could not open output stream for URI: $uri")
-    output.use { stream ->
-      stream.bufferedWriter().use { it.write(text) }
-    }
   }
 
   companion object {

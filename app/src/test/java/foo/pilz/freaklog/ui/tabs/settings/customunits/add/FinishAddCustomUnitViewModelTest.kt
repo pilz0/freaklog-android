@@ -129,9 +129,11 @@ class FinishAddCustomUnitViewModelTest {
 
           var createdId = -1
           vm.createSaveAndDismissAfter { createdId = it }
+          vm.createSaveAndDismissAfter { createdId = it }
           advanceUntilIdle()
 
           assertEquals(19, createdId)
+          // A double tap creates the unit only once.
           coVerify(exactly = 1) {
             experienceRepo.insert(
                 match<CustomUnit> {

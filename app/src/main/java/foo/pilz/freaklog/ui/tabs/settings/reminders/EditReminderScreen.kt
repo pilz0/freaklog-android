@@ -429,11 +429,11 @@ private fun EndDatePicker(endEpochMillis: Long?, onChange: (Long?) -> Unit) {
     ) {
       val label =
           endEpochMillis?.let {
-            // The cutoff is the start of the day after the chosen end date, so subtract
-            // one day's worth of millis to get the human-meaningful "end day".
+            // The cutoff is the start of the day after the chosen end date, so step back
+            // into that day. A fixed 24 hours would skip a 23-hour day.
             DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US)
                 .withZone(ZoneId.systemDefault())
-                .format(Instant.ofEpochMilli(it - 86_400_000L))
+                .format(Instant.ofEpochMilli(it - 1))
           } ?: "No end"
       Text(label)
     }

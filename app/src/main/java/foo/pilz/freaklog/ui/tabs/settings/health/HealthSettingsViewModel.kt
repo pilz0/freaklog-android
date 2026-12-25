@@ -142,7 +142,7 @@ constructor(
     externalScope.launch {
       userPreferences.saveFhirPatientDetails(value)
       if (!healthConnectSync.syncPatientDetails()) {
-        snackbarHostState.showSnackbar("Saved, but Health Connect couldn't be updated")
+        showMessage("Saved, but Health Connect couldn't be updated")
       }
     }
   }
@@ -170,7 +170,7 @@ constructor(
                       "${result.medicationUpserted} medication entries"
                 }
           }
-      snackbarHostState.showSnackbar(message)
+      showMessage(message)
     }
   }
 

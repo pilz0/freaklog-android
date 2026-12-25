@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,7 +41,7 @@ internal fun FhirPatientDetailsRow(
     details: FhirPatientDetails,
     onSave: (FhirPatientDetails) -> Unit,
 ) {
-  var isEditing by remember { mutableStateOf(false) }
+  var isEditing by rememberSaveable { mutableStateOf(false) }
   Column(
       modifier =
           Modifier.fillMaxWidth()
@@ -75,9 +76,9 @@ private fun FhirPatientDetailsDialog(
     onSave: (FhirPatientDetails) -> Unit,
     onDismiss: () -> Unit,
 ) {
-  var name by remember { mutableStateOf(initial.name) }
-  var birthDate by remember { mutableStateOf(initial.birthDate) }
-  var isPickingDate by remember { mutableStateOf(false) }
+  var name by rememberSaveable { mutableStateOf(initial.name) }
+  var birthDate by rememberSaveable { mutableStateOf(initial.birthDate) }
+  var isPickingDate by rememberSaveable { mutableStateOf(false) }
   AlertDialog(
       onDismissRequest = onDismiss,
       title = { Text("Name and date of birth") },

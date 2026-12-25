@@ -1,7 +1,9 @@
 package foo.pilz.freaklog.ui.tabs.settings.substancegroups.edit
 
+import androidx.lifecycle.SavedStateHandle
 import foo.pilz.freaklog.data.room.experiences.SubstanceGroupRepository
 import foo.pilz.freaklog.data.room.experiences.entities.SubstanceGroup
+import foo.pilz.freaklog.data.room.experiences.relations.SubstanceGroupWithItems
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -44,7 +46,7 @@ class AddSubstanceGroupViewModelTest {
           coEvery { create(any()) } coAnswers { createDeferred.await() }
           every { getWithItemsFlow(any()) } returns flowOf(null)
         }
-    val viewModel = AddSubstanceGroupViewModel(groupRepo)
+    val viewModel = AddSubstanceGroupViewModel(groupRepo, SavedStateHandle())
 
     advanceUntilIdle()
     viewModel.onNameChange("  Weekend Stack  ")
@@ -66,7 +68,7 @@ class AddSubstanceGroupViewModelTest {
           coEvery { create(any()) } coAnswers { createDeferred.await() }
           every { getWithItemsFlow(any()) } returns flowOf(null)
         }
-    val viewModel = AddSubstanceGroupViewModel(groupRepo)
+    val viewModel = AddSubstanceGroupViewModel(groupRepo, SavedStateHandle())
     var doneCount = 0
 
     viewModel.deleteDraft { doneCount++ }
@@ -92,7 +94,7 @@ class AddSubstanceGroupViewModelTest {
           coEvery { create(any()) } coAnswers { createDeferred.await() }
           every { getWithItemsFlow(any()) } returns flowOf(null)
         }
-    val viewModel = AddSubstanceGroupViewModel(groupRepo)
+    val viewModel = AddSubstanceGroupViewModel(groupRepo, SavedStateHandle())
     var doneCount = 0
 
     viewModel.onNameChange("  Saved Group  ")
@@ -105,5 +107,26 @@ class AddSubstanceGroupViewModelTest {
 
     assertEquals(1, doneCount)
     coVerify(atLeast = 1) { groupRepo.update(SubstanceGroup(id = 7, name = "Saved Group")) }
+  }
+
+  @Test
+  fun `restored screen continues with its draft instead of creating another one`() = runTest {
+    val draft = SubstanceGroup(id = 12, name = "Weekend Stack")
+    val groupRepo =
+        mockk<SubstanceGroupRepository>(relaxed = true) {
+          coEvery { create(any()) } returns 12
+          coEvery { getWithItems(12) } returns SubstanceGroupWithItems(draft, emptyList())
+          every { getWithItemsFlow(any()) } returns flowOf(null)
+        }
+    val savedState = SavedStateHandle()
+    AddSubstanceGroupViewModel(groupRepo, savedState)
+    advanceUntilIdle()
+
+    val restored = AddSubstanceGroupViewModel(groupRepo, savedState)
+    advanceUntilIdle()
+
+    assertEquals(12, restored.idFlow.value)
+    assertEquals("Weekend Stack", restored.nameFlow.value)
+    coVerify(exactly = 1) { groupRepo.create(any()) }
   }
 }

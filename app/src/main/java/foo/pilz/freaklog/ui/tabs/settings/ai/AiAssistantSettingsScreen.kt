@@ -52,6 +52,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -413,8 +414,8 @@ private fun WebEngineSelector(
 
 @Composable
 private fun SearxngUrlField(savedUrl: String, onSaveUrl: (String) -> Unit) {
-  var draftUrl by remember { mutableStateOf(savedUrl) }
-  var hasEdited by remember { mutableStateOf(false) }
+  var draftUrl by rememberSaveable { mutableStateOf(savedUrl) }
+  var hasEdited by rememberSaveable { mutableStateOf(false) }
   LaunchedEffect(savedUrl) {
     if (!hasEdited) draftUrl = savedUrl
   }
@@ -594,8 +595,8 @@ private fun PersonalizationSection(
     savedInstructions: String,
     onSaveInstructions: (String) -> Unit,
 ) {
-  var draft by remember { mutableStateOf(savedInstructions) }
-  var hasEdited by remember { mutableStateOf(false) }
+  var draft by rememberSaveable { mutableStateOf(savedInstructions) }
+  var hasEdited by rememberSaveable { mutableStateOf(false) }
   LaunchedEffect(savedInstructions) {
     if (!hasEdited) draft = savedInstructions
   }

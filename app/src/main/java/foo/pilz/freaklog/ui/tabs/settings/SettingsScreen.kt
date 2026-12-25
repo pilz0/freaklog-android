@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
@@ -83,6 +84,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
@@ -97,6 +99,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -828,12 +831,6 @@ fun SettingsCategoryScreen(
           onConfirm = {
             isShowingDeleteDialog = false
             deleteEverything()
-            scope.launch {
-              snackbarHostState.showSnackbar(
-                  message = "Deleted everything",
-                  duration = SnackbarDuration.Short,
-              )
-            }
           },
       )
     }
@@ -875,7 +872,11 @@ internal fun SettingsSwitchRow(
   Row(
       modifier =
           Modifier.fillMaxWidth()
-              .clickable { onCheckedChange(!checked) }
+              .toggleable(
+                  value = checked,
+                  role = Role.Switch,
+                  onValueChange = onCheckedChange,
+              )
               .padding(horizontal = horizontalPadding, vertical = 8.dp),
       horizontalArrangement = Arrangement.spacedBy(12.dp),
       verticalAlignment = Alignment.CenterVertically,
@@ -891,9 +892,11 @@ internal fun SettingsSwitchRow(
       }
     }
     content?.invoke()
+    // The row is the control; the switch only keeps the size it has when it is clickable itself.
     Switch(
         checked = checked,
-        onCheckedChange = onCheckedChange,
+        onCheckedChange = null,
+        modifier = Modifier.minimumInteractiveComponentSize(),
     )
   }
 }
@@ -960,11 +963,18 @@ private fun TabVisibilityRow(
 ) {
   Row(
       verticalAlignment = Alignment.CenterVertically,
-      modifier = Modifier.fillMaxWidth().clickable { onCheckedChange(!checked) },
+      modifier =
+          Modifier.fillMaxWidth()
+              .toggleable(
+                  value = checked,
+                  role = Role.Checkbox,
+                  onValueChange = onCheckedChange,
+              ),
   ) {
     Checkbox(
         checked = checked,
-        onCheckedChange = onCheckedChange,
+        onCheckedChange = null,
+        modifier = Modifier.minimumInteractiveComponentSize(),
     )
     Text(text)
   }

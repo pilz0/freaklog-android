@@ -176,4 +176,25 @@ class WebhookEditorViewModelTest {
           vm.viewModelScope.cancel()
         }
       }
+
+  @Test
+  fun `tapping save twice stores a new webhook once`() =
+      runTest(testDispatcher) {
+        val vm =
+            WebhookEditorViewModel(
+                webhookRepository = webhookRepository,
+                userPreferences = userPreferences,
+                state = SavedStateHandle(mapOf("webhookId" to -1)),
+            )
+        try {
+          advanceUntilIdle()
+          vm.save {}
+          vm.save {}
+          advanceUntilIdle()
+
+          coVerify(exactly = 1) { webhookRepository.upsert(any()) }
+        } finally {
+          vm.viewModelScope.cancel()
+        }
+      }
 }

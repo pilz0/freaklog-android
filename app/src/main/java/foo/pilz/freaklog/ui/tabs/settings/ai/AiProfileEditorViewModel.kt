@@ -152,6 +152,8 @@ constructor(
   }
 
   fun edit(transform: (AiProfileDraft) -> AiProfileDraft) {
+    // A running test would report its result for settings that are no longer shown.
+    if (_state.value.test is ConnectionTest.Running) networkJob?.cancel()
     _state.update { it.copy(draft = transform(it.draft), test = ConnectionTest.Idle) }
   }
 
@@ -223,9 +225,12 @@ constructor(
     }
   }
 
+  private var isSaving = false
+
   fun save(onDone: () -> Unit) {
     val current = _state.value
-    if (!current.canSave) return
+    if (!current.canSave || isSaving) return
+    isSaving = true
     val draft = current.draft
     viewModelScope.launch {
       val profile =

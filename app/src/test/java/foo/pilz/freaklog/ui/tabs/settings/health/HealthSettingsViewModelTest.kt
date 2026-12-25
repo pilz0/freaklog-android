@@ -14,8 +14,10 @@ import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import java.time.LocalDate
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -137,5 +139,19 @@ class HealthSettingsViewModelTest {
     coVerify { prefs.saveHcWriteNutritionEnabled(true) }
     coVerify { prefs.saveHcWriteMedicationsEnabled(false) }
     coVerify { prefs.saveHcWriteRecreationalMedications(true) }
+  }
+
+  @Test
+  fun failedPatientSyncMessageDoesNotOutliveTheScreen() = runTest {
+    val sync = mockk<HealthConnectIngestionSync>(relaxed = true)
+    coEvery { sync.syncPatientDetails() } returns false
+    val appJob = Job()
+
+    HealthSettingsViewModel(prefs, sync, CoroutineScope(testDispatcher + appJob))
+        .saveFhirPatientDetails(FhirPatientDetails(name = "Alex"))
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    coVerify { sync.syncPatientDetails() }
+    assertThat(appJob.children.count()).isEqualTo(0)
   }
 }
