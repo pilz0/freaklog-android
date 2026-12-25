@@ -84,6 +84,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -223,10 +224,14 @@ fun ExperienceScreen(
           bloodPressureDisplay != BloodPressureDisplay.OFF &&
           isBloodPressureAvailable
   val isBloodPressureInSubstanceList = bloodPressureDisplay == BloodPressureDisplay.COMBINED
+  var hasRequestedBloodPressurePermission by rememberSaveable { mutableStateOf(false) }
   var skipNextResumeBpLoad by remember { mutableStateOf(true) }
   LaunchedEffect(isBloodPressureActive, timelineDisplayOption) {
     if (isBloodPressureActive) {
       viewModel.loadBloodPressure(context) {
+        // This effect reruns while the timeline loads; ask only once.
+        if (hasRequestedBloodPressurePermission) return@loadBloodPressure
+        hasRequestedBloodPressurePermission = true
         bloodPressurePermissionLauncher.launch(
             foo.pilz.freaklog.ui.utils.withOptionalHistoryPermission(
                 context,

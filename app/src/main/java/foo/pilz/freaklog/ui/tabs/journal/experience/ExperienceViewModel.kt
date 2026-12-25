@@ -723,6 +723,9 @@ constructor(
           ) {
             isFirstRead = false
             delay(VITALS_REFRESH_INTERVAL.toMillis())
+            // Health Connect refuses background reads, which would blank the vitals, so wait until
+            // the screen is collecting them again.
+            localHeartRateSamples.subscriptionCount.first { it > 0 }
             true
           } else {
             false
@@ -829,16 +832,18 @@ constructor(
     viewModelScope.launch { userPreferences.saveBloodPressureDisplay(value) }
   }
 
-  private fun bloodPressureWindow(): Pair<Instant, Instant>? {
+  private suspend fun bloodPressureWindow(): Pair<Instant, Instant>? {
     val shown = (timelineDisplayOptionFlow.value as? TimelineDisplayOption.Shown)?.allTimelinesModel
     if (shown != null) {
       return shown.startTime to shown.startTime.plusSeconds(shown.widthInSeconds.toLong())
     }
+    // Read from the database: with the timeline hidden this runs before the state flows have data.
     val times =
-        ingestionsWithCompanionsFlow.value.flatMap {
+        experienceRepo.getIngestionsWithCompanions(experienceId).flatMap {
           listOfNotNull(it.ingestion.time, it.ingestion.endTime)
         }
-    val first = times.minOrNull() ?: experienceFlow.value?.sortDate ?: return null
+    val first =
+        times.minOrNull() ?: experienceRepo.getExperience(experienceId)?.sortDate ?: return null
     val last = times.maxOrNull() ?: first
     val start = first.minusSeconds(30 * 60L)
     val end = maxOf(last.plusSeconds(6 * 3600L), start.plusSeconds(60L))
