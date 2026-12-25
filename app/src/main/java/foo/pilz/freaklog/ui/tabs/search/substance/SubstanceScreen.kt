@@ -574,7 +574,7 @@ fun SubstanceScreen(
           }
         }
       }
-      if (substance.generalRisks != null && substance.longtermRisks != null) {
+      if (substance.generalRisks != null) {
         SectionWithTitle(title = "Risks") {
           Column {
             Text(
@@ -584,6 +584,8 @@ fun SubstanceScreen(
             Spacer(modifier = Modifier.height(8.dp))
           }
         }
+      }
+      if (substance.longtermRisks != null) {
         SectionWithTitle(title = "Long-term") {
           Column {
             Text(

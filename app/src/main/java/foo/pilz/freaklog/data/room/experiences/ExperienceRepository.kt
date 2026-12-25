@@ -420,6 +420,7 @@ constructor(
   suspend fun getLatestIngestionOfEverySubstanceSinceDate(instant: Instant): List<Ingestion> =
       experienceDao.getLatestIngestionOfEverySubstanceSinceDate(instant)
 
+  /** The user's own ingestions; those logged for another consumer are left out. */
   suspend fun getIngestionsSince(substanceNames: List<String>, since: Instant): List<Ingestion> {
     val normalized = substanceNames.map { it.trim().lowercase(java.util.Locale.ROOT) }.distinct()
     if (normalized.isEmpty()) return emptyList()
@@ -432,8 +433,12 @@ constructor(
         .sortedByDescending { it.time }
   }
 
+  /** The user's own latest ingestion that is not in the future. */
   suspend fun getLastIngestion(substanceName: String): Ingestion? =
-      experienceDao.getLastIngestion(substanceName.trim().lowercase(java.util.Locale.ROOT))
+      experienceDao.getLastIngestion(
+          substanceName.trim().lowercase(java.util.Locale.ROOT),
+          until = Instant.now(),
+      )
 
   suspend fun getAllExperiencesWithIngestionsTimedNotesAndRatingsSorted():
       List<ExperienceWithIngestionsTimedNotesAndRatings> =

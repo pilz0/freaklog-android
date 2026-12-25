@@ -159,7 +159,7 @@ interface ExperienceDao {
   fun getSortedIngestionsFlow(substanceName: String, limit: Int): Flow<List<Ingestion>>
 
   @Query(
-      "SELECT substanceName, time FROM ingestion WHERE time > :since ORDER BY time DESC LIMIT :limit"
+      "SELECT substanceName, time FROM ingestion WHERE time > :since AND consumerName IS NULL ORDER BY time DESC LIMIT :limit"
   )
   fun getIngestionTimesSinceFlow(since: Instant, limit: Int): Flow<List<IngestionNameAndTime>>
 
@@ -742,12 +742,14 @@ interface ExperienceDao {
   fun getTimedNotesFlowSorted(experienceId: Int): Flow<List<TimedNote>>
 
   @Query(
-      "SELECT * FROM ingestion WHERE LOWER(TRIM(substanceName)) = :substanceName ORDER BY time DESC LIMIT 1"
+      "SELECT * FROM ingestion WHERE LOWER(TRIM(substanceName)) = :substanceName " +
+          "AND consumerName IS NULL AND time <= :until ORDER BY time DESC LIMIT 1"
   )
-  suspend fun getLastIngestion(substanceName: String): Ingestion?
+  suspend fun getLastIngestion(substanceName: String, until: Instant): Ingestion?
 
   @Query(
-      "SELECT * FROM ingestion WHERE LOWER(TRIM(substanceName)) IN (:substanceNames) AND time > :since ORDER BY time DESC"
+      "SELECT * FROM ingestion WHERE LOWER(TRIM(substanceName)) IN (:substanceNames) " +
+          "AND consumerName IS NULL AND time > :since ORDER BY time DESC"
   )
   suspend fun getIngestionsSince(substanceNames: List<String>, since: Instant): List<Ingestion>
 
@@ -1036,8 +1038,10 @@ interface ExperienceDao {
   @Query("UPDATE customunit SET substanceName = :new WHERE substanceName = :old")
   suspend fun renameInCustomUnits(old: String, new: String)
 
+  /** Merges with the row of a substance that already lists [new] with the same severity. */
   @Query(
-      "UPDATE custominteraction SET targetName = :new WHERE targetName = :old AND targetType = 'SUBSTANCE'"
+      "UPDATE OR REPLACE custominteraction SET targetName = :new " +
+          "WHERE targetName = :old AND targetType = 'SUBSTANCE'"
   )
   suspend fun renameInCustomInteractionTargets(old: String, new: String)
 
@@ -1081,6 +1085,20 @@ interface ExperienceDao {
     renameInSubstanceGroupItems(old, new)
     renameInRecipeComponents(old, new)
     renameInReminders(old, new)
+    return true
+  }
+
+  /**
+   * Renames a custom substance that is still being created. Nothing refers to it yet, so existing
+   * references to a name typed on the way to the final one (custom units, interactions, …) stay
+   * with that name. Returns false, changing nothing, when [new] is already taken.
+   */
+  @Transaction
+  suspend fun renameCustomSubstanceDraft(old: String, new: String): Boolean {
+    if (old == new || new.isBlank()) return true
+    if (isSubstanceNameInUse(new)) return false
+    renameCustomSubstanceRow(old, new)
+    renameSubstanceCompanion(old, new)
     return true
   }
 

@@ -196,8 +196,8 @@ class SubstanceDosageStatsHelperTest {
             locale = Locale.GERMANY,
         )
 
-    assertThat(us.buckets.last().label).isEqualTo("4/22")
-    assertThat(germany.buckets.last().label).isEqualTo("22.04")
+    assertThat(us.buckets.last().label).isEqualTo("4/23")
+    assertThat(germany.buckets.last().label).isEqualTo("23.04")
   }
 
   @Test
@@ -211,7 +211,7 @@ class SubstanceDosageStatsHelperTest {
             locale = Locale.US,
         )
 
-    assertThat(model.buckets.last().label).isEqualTo("4/28")
+    assertThat(model.buckets.last().label).isEqualTo("4/29")
     assertThat(model.buckets.last().endDateText).isNull()
     assertThat(model.buckets.last().ingestionCount).isEqualTo(1)
   }
@@ -273,8 +273,8 @@ class SubstanceDosageStatsHelperTest {
             RouteCount(AdministrationRoute.INSUFFLATED, 2),
             RouteCount(AdministrationRoute.ORAL, 2),
         )
-    assertThat(model.buckets.last().fullDateText).isEqualTo("22 Apr 2026")
-    assertThat(model.buckets.last().endDateText).isEqualTo("28 Apr 2026")
+    assertThat(model.buckets.last().fullDateText).isEqualTo("23 Apr 2026")
+    assertThat(model.buckets.last().endDateText).isEqualTo("29 Apr 2026")
     assertThat(model.buckets.last().ingestionCount).isEqualTo(4)
   }
 
@@ -284,12 +284,32 @@ class SubstanceDosageStatsHelperTest {
         SubstanceDosageStatsHelper.build(
             ingestions = emptyList(),
             range = DosageTimeRange.MONTHS_12,
-            now = Instant.parse("2026-03-31T12:00:00Z"),
+            now = Instant.parse("2026-03-30T12:00:00Z"),
             zone = zone,
             locale = Locale.US,
         )
     assertThat(model.buckets.size).isEqualTo(12)
     assertThat(model.buckets[10].fullDateText).isEqualTo("31 Jan 2026")
     assertThat(model.buckets[9].fullDateText).isEqualTo("31 Dec 2025")
+  }
+
+  @Test
+  fun `daily buckets cover whole calendar days`() {
+    val model =
+        SubstanceDosageStatsHelper.build(
+            ingestions =
+                listOf(
+                    ingestion(1, "2026-04-29T00:30:00Z", 50.0),
+                    ingestion(2, "2026-04-28T00:30:00Z", 30.0),
+                    ingestion(3, "2026-04-28T23:30:00Z", 40.0),
+                ),
+            range = DosageTimeRange.DAYS_30,
+            now = now,
+            zone = zone,
+            locale = Locale.US,
+        )
+
+    assertThat(model.buckets.takeLast(2).map { it.label to it.totalDose })
+        .containsExactly("4/28" to 70.0, "4/29" to 50.0)
   }
 }

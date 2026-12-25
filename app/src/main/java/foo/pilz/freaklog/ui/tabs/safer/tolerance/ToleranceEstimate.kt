@@ -18,6 +18,8 @@ data class ToleranceEstimate(
     val crossToleranceContributors: List<String>,
     val zeroDays: Float = 0f,
     val halfLifeDays: Float = 0f,
+    /** Latest ingestion counted in [toleranceLevel], cross-tolerant substances included. */
+    val lastContributingTime: Instant? = lastIngestionTime,
 ) {
   val label: String
     get() =
@@ -34,12 +36,12 @@ data class ToleranceEstimate(
 
   /** Days remaining until tolerance reaches baseline (0), or 0 if already cleared. */
   fun daysUntilClear(now: Instant = Instant.now()): Int {
-    val elapsedDays = elapsedDaysSinceLastUse(now) ?: return 0
+    val elapsedDays = elapsedDaysSinceLastContribution(now) ?: return 0
     return (zeroDays - elapsedDays).coerceAtLeast(0f).toInt()
   }
 
-  private fun elapsedDaysSinceLastUse(now: Instant): Float? {
-    val lastUse = lastIngestionTime ?: return null
+  private fun elapsedDaysSinceLastContribution(now: Instant): Float? {
+    val lastUse = lastContributingTime ?: return null
     return Duration.between(lastUse, now).seconds / 86400f
   }
 }

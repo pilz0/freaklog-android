@@ -26,6 +26,8 @@ class ToleranceTextParserTest {
         21f,
         ToleranceTextParser.parseDurationText("within several weeks of continuous use"),
     )
+    assertEquals(10.5f, ToleranceTextParser.parseDurationText("1,5 weeks"))
+    assertEquals(2f, ToleranceTextParser.parseDurationText("1,5–2,5 days"))
     assertNull(ToleranceTextParser.parseDurationText(null))
     assertNull(ToleranceTextParser.parseDurationText("something completely unknown xyz"))
   }

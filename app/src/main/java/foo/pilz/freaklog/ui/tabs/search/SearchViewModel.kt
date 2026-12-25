@@ -92,11 +92,8 @@ class SearchViewModel(
 
   private val isShowingCustomSubstancesFlow = MutableStateFlow(false)
 
-  private val substanceModelCache =
-      java.util.concurrent.ConcurrentHashMap<
-          foo.pilz.freaklog.data.substances.classes.SubstanceWithCategories,
-          SubstanceModel,
-      >()
+  /** Keyed by name: hashing whole substances on every keystroke is slow. */
+  private val substanceModelCache = java.util.concurrent.ConcurrentHashMap<String, SubstanceModel>()
 
   val chipCategoriesFlow: StateFlow<List<CategoryChipModel>> =
       combine(
@@ -148,7 +145,9 @@ class SearchViewModel(
                     filterCategories = filters,
                     recentlyUsedSubstanceNamesSorted = recents,
                 )
-                .map { item -> substanceModelCache.getOrPut(item) { item.toSubstanceModel() } }
+                .map { item ->
+                  substanceModelCache.getOrPut(item.substance.name) { item.toSubstanceModel() }
+                }
           }
           .flowOn(defaultDispatcher)
           .stateIn(

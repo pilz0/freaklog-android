@@ -1,5 +1,6 @@
 package foo.pilz.freaklog.ui.tabs.search.custom
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.IosShare
@@ -20,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import foo.pilz.freaklog.ui.components.DeleteConfirmDialog
 
@@ -37,6 +39,8 @@ fun EditCustomSubstanceScreen(
   var isShowingDeleteDialog by remember { mutableStateOf(false) }
   val substance = viewModel.substanceFlow.collectAsStateWithLifecycle().value
   val name by viewModel.nameFlow.collectAsStateWithLifecycle()
+
+  CommitNameOnLeave(viewModel)
 
   Scaffold(
       topBar = {
@@ -111,6 +115,18 @@ fun EditCustomSubstanceScreen(
           viewModel.deleteCustomSubstance(navigateBack)
         },
     )
+  }
+}
+
+/**
+ * Back, opening a sub-editor and going to the background all stop the screen. Rotating it does too,
+ * but then the user is still typing.
+ */
+@Composable
+private fun CommitNameOnLeave(viewModel: EditCustomSubstanceViewModel) {
+  val activity = LocalActivity.current
+  LifecycleStartEffect(viewModel) {
+    onStopOrDispose { if (activity?.isChangingConfigurations != true) viewModel.commitName() }
   }
 }
 

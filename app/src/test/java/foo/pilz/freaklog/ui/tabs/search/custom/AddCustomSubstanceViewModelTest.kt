@@ -9,6 +9,10 @@ import assertk.assertions.isEqualTo
 import foo.pilz.freaklog.data.room.AppDatabase
 import foo.pilz.freaklog.data.room.experiences.CustomSubstanceRepository
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
+import foo.pilz.freaklog.data.room.experiences.entities.CustomInteraction
+import foo.pilz.freaklog.data.room.experiences.entities.CustomInteractionSeverity
+import foo.pilz.freaklog.data.room.experiences.entities.CustomInteractionTargetType
+import foo.pilz.freaklog.data.room.experiences.entities.CustomSubstance
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -151,5 +155,33 @@ class AddCustomSubstanceViewModelTest {
     withTimeout(5_000) { saved.await() }
     assertThat(doneCount).isEqualTo(1)
     assertThat(customRepo.getWithEverything(id)?.substance?.name).isEqualTo("Flushed")
+  }
+
+  @Test
+  fun typingThroughAnotherSubstancesNameKeepsItsReferences() = runBlocking {
+    val dao = db.experienceDao()
+    val otherId =
+        dao.insert(CustomSubstance(name = "Other", units = "mg", description = "")).toInt()
+    dao.insert(
+        CustomInteraction(
+            customSubstanceId = otherId,
+            targetName = "MDMA",
+            targetType = CustomInteractionTargetType.SUBSTANCE,
+            severity = CustomInteractionSeverity.DANGEROUS,
+        )
+    )
+    val (customRepo, viewModel) = createViewModel()
+    val id = withTimeout(5_000) { viewModel.idFlow.first { it != null }!! }
+
+    for (typed in listOf("MDMA", "MDMA crystals")) {
+      viewModel.onNameChange(typed)
+      val saved = CompletableDeferred<Unit>()
+      viewModel.save { saved.complete(Unit) }
+      withTimeout(5_000) { saved.await() }
+      assertThat(customRepo.getWithEverything(id)?.substance?.name).isEqualTo(typed)
+    }
+
+    val targets = customRepo.getWithEverything(otherId)?.interactions?.map { it.targetName }
+    assertThat(targets).isEqualTo(listOf("MDMA"))
   }
 }

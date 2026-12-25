@@ -13,6 +13,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -56,6 +57,15 @@ class EditCustomSubstanceViewModelTest {
     Dispatchers.resetMain()
   }
 
+  private fun createViewModel(externalScope: CoroutineScope) =
+      EditCustomSubstanceViewModel(
+          experienceRepo = experienceRepo,
+          customRepo = customRepo,
+          state = SavedStateHandle(mapOf("customSubstanceId" to 4)),
+          healthConnectIngestionSync = mockk(relaxed = true),
+          externalScope = externalScope,
+      )
+
   @Test
   fun `hydrates once falls back to description and persists rename units summary and category`() =
       runTest(testDispatcher) {
@@ -77,16 +87,13 @@ class EditCustomSubstanceViewModelTest {
         coEvery { experienceRepo.getSubstanceCompanion("NewFree") } returns
             SubstanceCompanion("NewFree", AdaptiveColor.BLUE)
         coEvery { customRepo.renameCustom("Old", "Taken") } returns false
-        coEvery { customRepo.renameCustom("Old", "NewFree") } returns true
+        coEvery { customRepo.renameCustom("Old", "NewFree") } answers
+            {
+              stored = stored.copy(name = "NewFree")
+              true
+            }
 
-        val vm =
-            EditCustomSubstanceViewModel(
-                experienceRepo = experienceRepo,
-                customRepo = customRepo,
-                state = SavedStateHandle(mapOf("customSubstanceId" to 4)),
-                healthConnectIngestionSync = mockk(relaxed = true),
-                externalScope = this,
-            )
+        val vm = createViewModel(externalScope = this)
         try {
           advanceUntilIdle()
           assertEquals("Old", vm.nameFlow.value)
@@ -101,7 +108,9 @@ class EditCustomSubstanceViewModelTest {
 
           // Collision keeps current name.
           vm.onNameChange("Taken")
+          vm.commitName()
           advanceUntilIdle()
+          assertEquals("Old", stored.name)
           coVerify {
             experienceRepo.update(
                 match<CustomSubstance> { it.name == "Old" && it.description == "" }
@@ -110,6 +119,7 @@ class EditCustomSubstanceViewModelTest {
 
           // Free name renames + units update propagates + blank summary stores null.
           vm.onNameChange("NewFree")
+          vm.commitName()
           advanceUntilIdle()
           vm.onUnitsChange("g")
           advanceUntilIdle()

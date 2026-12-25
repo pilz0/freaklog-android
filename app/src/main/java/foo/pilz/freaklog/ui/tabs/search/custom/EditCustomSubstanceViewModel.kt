@@ -19,6 +19,7 @@ import foo.pilz.freaklog.ui.utils.stateInVm
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -58,21 +59,46 @@ constructor(
     viewModelScope.launch {
       substanceFlow.collect { sub ->
         if (sub != null && !hasHydrated) {
-          nameFlow.value = sub.substance.name
+          // Loaded first, so that no edit of a filled field comes before hasHydrated and is
+          // dropped.
+          val category = experienceRepo.getSubstanceCompanion(sub.substance.name)?.defaultCategory
+          hasHydrated = true
+          categoryFlow.value = category
           unitsFlow.value = sub.substance.units
           summaryFlow.value =
               sub.substance.summary ?: sub.substance.description.takeIf { it.isNotBlank() } ?: ""
-          categoryFlow.value =
-              experienceRepo.getSubstanceCompanion(sub.substance.name)?.defaultCategory
-          hasHydrated = true
+          nameFlow.value = sub.substance.name
         }
       }
     }
   }
 
+  /** Only shown until [commitName]: a rename moves every reference to the substance. */
   fun onNameChange(value: String) {
     nameFlow.value = value
-    persistSubstance()
+  }
+
+  /**
+   * Renames the substance to the typed name; called when the user leaves the editor. Renaming on
+   * every keystroke took over the references of each name typed on the way to the final one.
+   */
+  fun commitName(): Job = externalScope.launch { commitNameLocked() }
+
+  override fun onCleared() {
+    commitName()
+  }
+
+  private suspend fun commitNameLocked() {
+    if (!hasHydrated) return
+    val renamedTo = persistLock.withLock {
+      if (isDeleting) return@withLock null
+      val oldName = customRepo.getWithEverything(id)?.substance?.name ?: return@withLock null
+      val newName = nameFlow.value
+      if (newName == oldName || newName.isBlank()) return@withLock null
+      // A name that is already taken keeps the old one.
+      newName.takeIf { customRepo.renameCustom(oldName, newName) }
+    }
+    if (renamedTo != null) resyncSubstanceIngestions(renamedTo)
   }
 
   fun onUnitsChange(value: String) {
@@ -98,32 +124,22 @@ constructor(
   private suspend fun persistSubstanceLocked() {
     if (!hasHydrated || isDeleting) return
     // One save at a time, from the row as stored: concurrent saves from fast typing read a stale
-    // copy and lost the last characters of a rename or reverted other fields.
-    val renamedTo = persistLock.withLock {
-      if (isDeleting) return@withLock null
-      val current = customRepo.getWithEverything(id)?.substance ?: return@withLock null
-      val newName = nameFlow.value
+    // copy and reverted other fields.
+    persistLock.withLock {
+      if (isDeleting) return@withLock
+      val current = customRepo.getWithEverything(id)?.substance ?: return@withLock
       val newUnits = unitsFlow.value
-      // A name that is already taken keeps the old one until the user types a free name.
-      val renamed =
-          current.name != newName &&
-              newName.isNotBlank() &&
-              customRepo.renameCustom(current.name, newName)
-      val name = if (renamed) newName else current.name
       if (current.units != newUnits) {
         customRepo.setAllRoaDoseUnits(current.id, newUnits)
       }
       val updated =
           current.copy(
-              name = name,
               units = newUnits,
               description = "",
               summary = summaryFlow.value.ifBlank { null },
           )
       experienceRepo.update(updated)
-      if (renamed) name else null
     }
-    if (renamedTo != null) resyncSubstanceIngestions(renamedTo)
   }
 
   private fun persistCategory() {
@@ -160,6 +176,7 @@ constructor(
   fun save(onDone: () -> Unit = {}) {
     viewModelScope.launch {
       persistSubstanceLocked()
+      commitName().join()
       persistCategoryLocked()
       withContext(Dispatchers.Main) { onDone() }
     }
@@ -167,6 +184,7 @@ constructor(
 
   fun share(context: Context) {
     viewModelScope.launch {
+      commitName().join()
       val current = customRepo.getWithEverything(id) ?: return@launch
       shareCustomSubstance(context, current)
     }
