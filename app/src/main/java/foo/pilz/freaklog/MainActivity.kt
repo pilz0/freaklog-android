@@ -51,6 +51,7 @@ class MainActivity : FragmentActivity() {
     const val ACTION_ADD_INGESTION = ".ADD_INGESTION"
     const val ACTION_JOURNAL_SCREEN = ".JOURNAL_SCREEN"
     const val ACTION_OPEN_EXPERIENCE = ".OPEN_EXPERIENCE"
+    private const val STATE_HAS_PENDING_NAVIGATION = "has_pending_navigation"
   }
 
   private var shouldNavigateToAddIngestion by mutableStateOf(false)
@@ -65,7 +66,8 @@ class MainActivity : FragmentActivity() {
       @Suppress("DEPRECATION") window.setDecorFitsSystemWindows(false)
     }
 
-    handleIntent(intent)
+    val hadPendingNavigation = savedInstanceState?.getBoolean(STATE_HAS_PENDING_NAVIGATION)
+    if (shouldHandleLaunchIntent(hadPendingNavigation, intent?.flags ?: 0)) handleIntent(intent)
 
     if (savedInstanceState == null) {
       // Update all widgets on launch
@@ -124,6 +126,16 @@ class MainActivity : FragmentActivity() {
     biometricAuthManager.onAppResumed()
   }
 
+  override fun onSaveInstanceState(outState: Bundle) {
+    super.onSaveInstanceState(outState)
+    outState.putBoolean(
+        STATE_HAS_PENDING_NAVIGATION,
+        shouldNavigateToAddIngestion ||
+            shouldNavigateToJournalScreen ||
+            shouldNavigateToExperienceId != null,
+    )
+  }
+
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
@@ -168,3 +180,14 @@ class MainActivity : FragmentActivity() {
     shouldNavigateToExperienceId = null
   }
 }
+
+/**
+ * Whether the intent [MainActivity] was created with still has to be routed. The system hands the
+ * same intent to every recreated activity (rotation, theme switch, process death), so it only
+ * counts again when its navigation was still pending, e.g. behind the lock screen. An activity
+ * started afresh from Recents gets the old intent too, marked by a flag.
+ *
+ * @param hadPendingNavigation saved by the previous instance, null when there was none.
+ */
+internal fun shouldHandleLaunchIntent(hadPendingNavigation: Boolean?, intentFlags: Int): Boolean =
+    hadPendingNavigation ?: (intentFlags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0)
