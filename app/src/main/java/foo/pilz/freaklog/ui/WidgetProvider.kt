@@ -184,19 +184,17 @@ class MyAppWidget : GlanceAppWidget() {
             .userPreferences()
     val themeFlow = preferences.widgetThemeFlow
     val theme = themeFlow.first()
-    if (preferences.isLockEnabledFlow.first()) {
-      provideContent {
-        WidgetGlanceTheme(context, themeFlow, theme) { LockedTimelineWidget(context) }
-      }
-    }
+    val lockFlow = preferences.isLockEnabledFlow
+    val isLocked = lockFlow.first()
     provideContent {
       WidgetGlanceTheme(context, themeFlow, theme) {
-        val prefs = currentState<Preferences>()
-        TimelineWidgetBody(
-            context = context,
-            size = LocalSize.current,
-            prefs = prefs,
-        )
+        WidgetLockGate(lockFlow, isLocked, locked = { LockedTimelineWidget(context) }) {
+          TimelineWidgetBody(
+              context = context,
+              size = LocalSize.current,
+              prefs = currentState<Preferences>(),
+          )
+        }
       }
     }
   }

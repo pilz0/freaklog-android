@@ -6,6 +6,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.updateAppWidgetState
@@ -13,11 +16,27 @@ import androidx.glance.state.PreferencesGlanceStateDefinition
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 object WidgetPrivacy {
   val mutex = Mutex()
+}
+
+/**
+ * Shows [locked] while app lock is on. Collects [lockFlow] because a running Glance session
+ * recomposes instead of starting over, so a lock changed during a session would go unnoticed.
+ */
+@Composable
+internal fun WidgetLockGate(
+    lockFlow: Flow<Boolean>,
+    initiallyLocked: Boolean,
+    locked: @Composable () -> Unit,
+    content: @Composable () -> Unit,
+) {
+  val isLocked by produceState(initiallyLocked, lockFlow) { lockFlow.collect { value = it } }
+  if (isLocked) locked() else content()
 }
 
 /**
