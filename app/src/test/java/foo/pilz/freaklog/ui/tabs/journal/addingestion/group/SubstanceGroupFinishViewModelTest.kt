@@ -103,8 +103,6 @@ class SubstanceGroupFinishViewModelTest {
             ingestionId = 20L,
         )
     coEvery { experienceRepo.insertIngestionAndCompanion(any(), any()) } returns 21L
-    every { userPreferences.lastIngestionTimeOfExperienceFlow } returns flowOf(null)
-    every { userPreferences.clonedIngestionTimeFlow } returns flowOf(null)
     every { userPreferences.activeNotificationExperienceIdFlow } returns flowOf(null)
     every { userPreferences.isTimelineNotificationAutoStartEnabledFlow } returns flowOf(false)
     every { webhookRepository.getEnabledFlow() } returns flowOf(emptyList())

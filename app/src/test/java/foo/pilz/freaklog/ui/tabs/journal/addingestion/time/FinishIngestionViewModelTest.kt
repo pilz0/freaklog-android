@@ -63,8 +63,6 @@ class FinishIngestionViewModelTest {
     coEvery {
       experienceRepo.getSortedExperiencesWithIngestionsWithSortDateBetween(any(), any())
     } returns emptyList()
-    every { userPreferences.lastIngestionTimeOfExperienceFlow } returns flowOf(null)
-    every { userPreferences.clonedIngestionTimeFlow } returns flowOf(null)
     every { webhookRepository.getEnabledFlow() } returns flowOf(emptyList())
     every { substanceRepository.getSubstance(any()) } returns null
     viewModel = createViewModel()

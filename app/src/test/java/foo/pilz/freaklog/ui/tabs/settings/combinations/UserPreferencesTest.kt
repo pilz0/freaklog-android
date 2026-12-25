@@ -5,11 +5,9 @@ import app.cash.turbine.test
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
-import assertk.assertions.isNull
 import assertk.assertions.isTrue
 import foo.pilz.freaklog.data.health.FhirPatientDetails
 import java.io.File
-import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -59,30 +57,5 @@ class UserPreferencesTest {
 
     prefs.saveFhirPatientDetails(FhirPatientDetails())
     assertThat(prefs.fhirPatientDetailsFlow.first()).isEqualTo(FhirPatientDetails())
-  }
-
-  @Test
-  fun `atomic ingestion time helpers update and clear both timestamp keys`() = runTest {
-    val prefs = createPreferences()
-    val first = Instant.ofEpochSecond(1_700_000_000L)
-    val cloned = Instant.ofEpochSecond(1_700_001_000L)
-
-    prefs.saveClonedIngestionTime(cloned)
-    prefs.saveLastIngestionTimeAndClearCloned(first)
-
-    prefs.lastIngestionTimeOfExperienceFlow.test {
-      assertThat(awaitItem()).isEqualTo(first)
-      cancelAndIgnoreRemainingEvents()
-    }
-    prefs.clonedIngestionTimeFlow.test {
-      assertThat(awaitItem()).isNull()
-      cancelAndIgnoreRemainingEvents()
-    }
-
-    prefs.resetAddIngestionTimes()
-    prefs.lastIngestionTimeOfExperienceFlow.test {
-      assertThat(awaitItem()).isNull()
-      cancelAndIgnoreRemainingEvents()
-    }
   }
 }
