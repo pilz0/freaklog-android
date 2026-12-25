@@ -69,20 +69,20 @@ constructor(
 
   fun resolveReplace() {
     val payload = _pendingCollision.value ?: return
+    _pendingCollision.value = null
     viewModelScope.launch {
       resolveCollisionReplace(payload, customRepo)
       _snackbar.value = "Imported ${payload.name}"
-      _pendingCollision.value = null
     }
   }
 
   fun resolveKeepBoth() {
     val payload = _pendingCollision.value ?: return
+    _pendingCollision.value = null
     viewModelScope.launch {
       val existingNames = allCustomSubstancesFlow.firstOrNull().orEmpty().map { it.name }.toSet()
       val newName = resolveCollisionKeepBoth(payload, existingNames, customRepo)
       _snackbar.value = "Imported $newName"
-      _pendingCollision.value = null
     }
   }
 

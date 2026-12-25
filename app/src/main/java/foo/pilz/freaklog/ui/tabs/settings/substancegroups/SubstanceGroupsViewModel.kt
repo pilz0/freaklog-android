@@ -78,15 +78,16 @@ constructor(
 
   fun resolveReplace() {
     val payload = _pendingCollision.value ?: return
+    _pendingCollision.value = null
     viewModelScope.launch {
       resolveGroupCollisionReplace(payload, groupRepo, customSubstanceRepo, experienceRepo)
       _snackbar.value = "Imported ${payload.name}"
-      _pendingCollision.value = null
     }
   }
 
   fun resolveKeepBoth() {
     val payload = _pendingCollision.value ?: return
+    _pendingCollision.value = null
     viewModelScope.launch {
       val existingNames = allGroupsFlow.firstOrNull().orEmpty().map { it.group.name }.toSet()
       val newName =
@@ -98,7 +99,6 @@ constructor(
               experienceRepo,
           )
       _snackbar.value = "Imported $newName"
-      _pendingCollision.value = null
     }
   }
 
