@@ -44,14 +44,15 @@ constructor(
     private val userPreferences: UserPreferences,
 ) : ViewModel() {
 
-  val isAcceptedFlow: StateFlow<Boolean> =
+  /** Null until the saved answer is read, so neither the journal nor the conditions flash up. */
+  val isAcceptedFlow: StateFlow<Boolean?> =
       dataStore.data
           .map { preferences ->
             preferences[ARE_CONDITIONS_ACCEPTED] ?: false
           }
           .distinctUntilChanged()
           .stateIn(
-              initialValue = true,
+              initialValue = null,
               scope = viewModelScope,
               started = SharingStarted.WhileSubscribed(5000),
           )

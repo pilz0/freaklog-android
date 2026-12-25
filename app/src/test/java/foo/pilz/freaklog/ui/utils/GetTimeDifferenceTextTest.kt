@@ -1,6 +1,7 @@
 package foo.pilz.freaklog.ui.utils
 
 import java.time.Instant
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -80,5 +81,31 @@ class GetTimeDifferenceTextTest {
     val result = getTimeDifferenceText(from, to)
     assertTrue(result.contains("minutes"))
     assertTrue(result.contains("180"))
+  }
+
+  @Test
+  fun minutesCountElapsedTimeAcrossClockChanges() {
+    val previous = TimeZone.getDefault()
+    TimeZone.setDefault(TimeZone.getTimeZone("Europe/Berlin"))
+    try {
+      // 01:50 CET to 03:05 CEST: the clock jumps an hour ahead at 02:00.
+      assertEquals(
+          "15 minutes",
+          getTimeDifferenceText(
+              Instant.parse("2024-03-31T00:50:00Z"),
+              Instant.parse("2024-03-31T01:05:00Z"),
+          ),
+      )
+      // 02:50 CEST to 02:10 CET: the clock falls back an hour at 03:00.
+      assertEquals(
+          "20 minutes",
+          getTimeDifferenceText(
+              Instant.parse("2024-10-27T00:50:00Z"),
+              Instant.parse("2024-10-27T01:10:00Z"),
+          ),
+      )
+    } finally {
+      TimeZone.setDefault(previous)
+    }
   }
 }

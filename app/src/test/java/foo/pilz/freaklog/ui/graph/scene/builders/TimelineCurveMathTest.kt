@@ -585,4 +585,31 @@ class TimelineCurveMathTest {
     assertEquals(420f, points[points.indexOfFirst { it.height > 0f } + 1].seconds, 1e-3f)
     assertEquals(900f, curve.endSeconds, 1e-3f)
   }
+
+  private val noComeupShape =
+      TimelineShape.Full(
+          onset = FullDurationRange(0f, 0f),
+          comeup = FullDurationRange(0f, 0f),
+          peak = FullDurationRange(1800f, 1800f),
+          offset = FullDurationRange(1800f, 1800f),
+      )
+
+  @Test
+  fun rangedIngestionWithoutComeupIsNotFlat() {
+    val curve = buildRawCurve(noComeupShape, listOf(RawIngestion(0f, 1200f, 0.5f, 1f)))
+    assertEquals(1f, curve.nonNormalisedHeight, 0.01f)
+  }
+
+  @Test
+  fun redoseWithoutComeupDoesNotRaiseTheCurveBeforeItIsTaken() {
+    val curve =
+        buildRawCurve(
+            noComeupShape,
+            listOf(RawIngestion(0f, null, 0.5f, 1f), RawIngestion(7200f, null, 0.5f, 1f)),
+        )
+    // The first dose is over after an hour; the line has to stay down until the second one.
+    val points = curve.segments.single().points
+    assertEquals(0f, points.last { it.seconds <= 7200f }.height, 1e-3f)
+    assertEquals(1f, points.first { it.seconds > 7200f }.height, 1e-3f)
+  }
 }

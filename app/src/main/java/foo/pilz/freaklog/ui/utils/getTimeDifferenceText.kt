@@ -62,10 +62,7 @@ fun getTimeDifferenceText(fromInstant: Instant, toInstant: Instant): String {
     val hoursRounded = (duration.toMinutes() / 60.0 + 0.5).toInt()
     "$hoursRounded hours"
   } else {
-    ChronoUnit.MINUTES.between(
-            fromInstant.getLocalDateTime(),
-            toInstant.getLocalDateTime(),
-        )
-        .toString() + " minutes"
+    // Elapsed time, not wall-clock time: a clock change in between must not shift it by an hour.
+    "${diff.toMinutes()} minutes"
   }
 }
