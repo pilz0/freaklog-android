@@ -287,6 +287,23 @@ class FinishIngestionViewModelTest {
     assertThat(dismissals).isEqualTo(0)
   }
 
+  @Test
+  fun `consumer name is saved without surrounding spaces`() {
+    stubSaving()
+    viewModel.consumerName = "Bob "
+
+    viewModel.onDoneClicked {}
+    dispatcher.scheduler.advanceUntilIdle()
+
+    coVerify(exactly = 1) {
+      experienceRepo.insertNewExperienceWithIngestionAndCompanion(
+          ingestion = match { it.consumerName == "Bob" },
+          experience = any(),
+          substanceCompanion = any(),
+      )
+    }
+  }
+
   private fun assertPreset(preset: IngestionTimePreset, expected: String) {
     viewModel.applyTimePreset(preset, now)
     dispatcher.scheduler.runCurrent()

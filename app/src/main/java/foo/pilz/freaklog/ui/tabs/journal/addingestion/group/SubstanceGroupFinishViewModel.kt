@@ -498,7 +498,7 @@ constructor(
           experienceId = experienceId,
           notes = note.ifBlank { null },
           stomachFullness = null,
-          consumerName = consumerName.ifBlank { null },
+          consumerName = consumerName.trim().ifBlank { null },
           customUnitId = item.customUnitId,
           saltForm = item.saltForm?.trim()?.ifBlank { null },
           category = ingestionCategory,

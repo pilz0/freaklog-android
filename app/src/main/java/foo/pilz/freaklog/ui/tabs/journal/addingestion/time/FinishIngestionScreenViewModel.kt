@@ -568,13 +568,13 @@ constructor(
         notes = note,
         stomachFullness = null, // todo: allow to add real stomach fullness
         consumerName =
-            consumerName.ifBlank {
+            consumerName.trim().ifBlank {
               null
             },
         customUnitId = customUnitId,
         administrationSite = administrationSite.ifBlank { null },
         formulationName = selectedFormulationName,
-        saltForm = saltForm.ifBlank { null },
+        saltForm = saltForm.trim().ifBlank { null },
         category = ingestionCategory,
     )
   }
