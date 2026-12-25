@@ -22,6 +22,8 @@ import android.content.Context
 import androidx.room.withTransaction
 import dagger.hilt.android.qualifiers.ApplicationContext
 import foo.pilz.freaklog.data.export.JournalExport
+import foo.pilz.freaklog.data.export.SubstanceGroupSerializable
+import foo.pilz.freaklog.data.export.toSerializable
 import foo.pilz.freaklog.data.room.AppDatabase
 import foo.pilz.freaklog.data.room.experiences.entities.CustomRoa
 import foo.pilz.freaklog.data.room.experiences.entities.CustomRoaDose
@@ -148,25 +150,30 @@ constructor(
   suspend fun insertEverything(journalExport: JournalExport) {
     db.withTransaction {
       experienceDao.insertEverything(journalExport)
-      journalExport.reminders.forEach { reminderDao.insert(it) }
-      journalExport.webhooks.forEach { webhookDao.insert(it.toEntity()) }
-      val validCustomUnitIds = journalExport.customUnits.map { it.id }.filter { it > 0 }.toSet()
-      journalExport.substanceGroups.forEach { group ->
-        experienceDao.insertSubstanceGroupWithItems(
-            group = SubstanceGroup(name = group.name),
-            items =
-                group.items.map { item ->
-                  item.copy(customUnitId = item.customUnitId?.takeIf { it in validCustomUnitIds })
-                },
-        )
-      }
-      insertRecipes(journalExport, validCustomUnitIds)
-      // The substance rows were just inserted with new ids; attach each one's details by name.
-      val customSubstanceIdByName =
-          experienceDao.getAllCustomSubstances().associate { it.name to it.id }
-      insertCustomSubstanceDetails(journalExport, customSubstanceIdByName)
+      insertPresetsAndSettings(journalExport)
     }
     notifyJournalChanged()
+  }
+
+  /** The parts of an import that [ExperienceDao] does not write itself. */
+  private suspend fun insertPresetsAndSettings(journalExport: JournalExport) {
+    journalExport.reminders.forEach { reminderDao.insert(it) }
+    journalExport.webhooks.forEach { webhookDao.insert(it.toEntity()) }
+    val validCustomUnitIds = journalExport.customUnits.map { it.id }.filter { it > 0 }.toSet()
+    journalExport.substanceGroups.forEach { group ->
+      experienceDao.insertSubstanceGroupWithItems(
+          group = SubstanceGroup(name = group.name),
+          items =
+              group.items.map { item ->
+                item.copy(customUnitId = item.customUnitId?.takeIf { it in validCustomUnitIds })
+              },
+      )
+    }
+    insertRecipes(journalExport, validCustomUnitIds)
+    // The substance rows were just inserted with new ids; attach each one's details by name.
+    val customSubstanceIdByName =
+        experienceDao.getAllCustomSubstances().associate { it.name to it.id }
+    insertCustomSubstanceDetails(journalExport, customSubstanceIdByName)
   }
 
   private suspend fun insertCustomSubstanceDetails(
@@ -204,35 +211,73 @@ constructor(
     }
   }
 
+  /**
+   * Replaces the journal with [journalExport]. Exports never contain sprays, and filtered and older
+   * ones contain no reminders, webhooks, groups or recipes. They look the same as an export of an
+   * app that has none, so whatever the file has no rows for is kept.
+   */
   suspend fun replaceEverything(journalExport: JournalExport) {
     db.withTransaction {
-      experienceDao.replaceEverything(journalExport)
-      reminderDao.deleteAll()
-      journalExport.reminders.forEach { reminderDao.insert(it) }
+      val export = withKeptPresets(journalExport)
+      experienceDao.replaceEverything(export)
       ingestionWebhookMessageDao.deleteAll()
       db.timedNoteWebhookMessageDao().deleteAll()
-      db.bloodPressureWebhookMessageDao().deleteAll()
-      webhookDao.deleteAll()
+      if (export.reminders.isNotEmpty()) reminderDao.deleteAll()
+      if (export.webhooks.isNotEmpty()) webhookDao.deleteAll()
       db.customRecipeDao().deleteAllComponents()
       db.customRecipeDao().deleteAllRecipes()
-      db.sprayDao().deleteAll()
-      journalExport.webhooks.forEach { webhookDao.insert(it.toEntity()) }
-      val validCustomUnitIds = journalExport.customUnits.map { it.id }.filter { it > 0 }.toSet()
-      journalExport.substanceGroups.forEach { group ->
-        experienceDao.insertSubstanceGroupWithItems(
-            group = SubstanceGroup(name = group.name),
-            items =
-                group.items.map { item ->
-                  item.copy(customUnitId = item.customUnitId?.takeIf { it in validCustomUnitIds })
-                },
-        )
-      }
-      insertRecipes(journalExport, validCustomUnitIds)
-      val customSubstanceIdByName =
-          experienceDao.getAllCustomSubstances().associate { it.name to it.id }
-      insertCustomSubstanceDetails(journalExport, customSubstanceIdByName)
+      insertPresetsAndSettings(export)
     }
     notifyJournalChanged()
+  }
+
+  /** Fills in the current groups and recipes when [export] has none. */
+  private suspend fun withKeptPresets(export: JournalExport): JournalExport {
+    // The file brings its own custom units, so an id may now mean a different one.
+    val fileUnits = export.customUnits.associateBy { it.id }
+    val unchangedUnitIds =
+        getAllCustomUnitsSorted()
+            .filter { unit ->
+              fileUnits[unit.id]?.let {
+                it.substanceName == unit.substanceName &&
+                    it.dose == unit.dose &&
+                    it.unit == unit.unit &&
+                    it.originalUnit == unit.originalUnit
+              } == true
+            }
+            .map { it.id }
+    return export.copy(
+        substanceGroups =
+            export.substanceGroups.ifEmpty {
+              getAllSubstanceGroupsWithItems().map { group ->
+                SubstanceGroupSerializable(
+                    name = group.group.name,
+                    items =
+                        group.sortedItems.map { item ->
+                          item.copy(
+                              id = 0,
+                              customUnitId = item.customUnitId?.takeIf { it in unchangedUnitIds },
+                          )
+                        },
+                )
+              }
+            },
+        customRecipes =
+            export.customRecipes.ifEmpty {
+              getAllCustomRecipesWithComponents().map { recipe ->
+                val kept = recipe.toSerializable()
+                kept.copy(
+                    components =
+                        kept.components.map { component ->
+                          component.copy(
+                              customUnitId =
+                                  component.customUnitId?.takeIf { it in unchangedUnitIds }
+                          )
+                        }
+                )
+              }
+            },
+    )
   }
 
   suspend fun insertIngestionAndCompanion(

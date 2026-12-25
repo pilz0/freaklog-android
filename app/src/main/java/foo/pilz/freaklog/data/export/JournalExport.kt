@@ -26,9 +26,11 @@ import foo.pilz.freaklog.data.room.experiences.entities.SubstanceCompanion
 import foo.pilz.freaklog.data.room.reminders.entities.Reminder
 import foo.pilz.freaklog.data.room.webhooks.entities.Webhook
 import foo.pilz.freaklog.data.substances.AdministrationRoute
+import foo.pilz.freaklog.scheduled.ReminderSchedule
 import foo.pilz.freaklog.ui.tabs.settings.ShulginRatingOptionSerializer
 import java.time.Instant
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 @Serializable
 data class JournalExport(
@@ -52,6 +54,33 @@ data class JournalExport(
         emptyList(),
     val substanceGroups: List<SubstanceGroupSerializable> = emptyList(),
 )
+
+private val importJson = Json { ignoreUnknownKeys = true }
+
+private val removedRoute = Regex(""""administrationRoute"\s*:\s*"(MEDIKINET|KINECTEEN)"""")
+
+/** Decodes a journal export of any app version, including those the current model has outgrown. */
+fun decodeJournalExport(text: String): JournalExport {
+  // Versions 11.12 to 11.20 had two routes that are formulations now. Same mapping as the database
+  // migration 18 -> 19.
+  val migrated =
+      removedRoute.replace(text.removePrefix("\uFEFF")) {
+        """"administrationRoute":"ORAL","formulationName":"${it.groupValues[1].lowercase()}""""
+      }
+  val export = importJson.decodeFromString<JournalExport>(migrated)
+  return export.copy(reminders = export.reminders.map { it.withLegacySchedule() })
+}
+
+/**
+ * Reminders exported before schema version 17 only repeat in intervals and name no schedule type.
+ * The default type would never fire without times. See `AppDatabase.ReminderV16To17`.
+ */
+private fun Reminder.withLegacySchedule(): Reminder =
+    if (scheduleType == ReminderSchedule.SCHEDULE_TYPE_DAILY_AT_TIMES && timesOfDay.isBlank()) {
+      copy(scheduleType = ReminderSchedule.SCHEDULE_TYPE_INTERVAL)
+    } else {
+      this
+    }
 
 @Serializable
 data class SubstanceGroupSerializable(

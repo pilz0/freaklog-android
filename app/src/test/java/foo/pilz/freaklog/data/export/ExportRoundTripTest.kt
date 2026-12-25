@@ -24,17 +24,22 @@ import androidx.test.core.app.ApplicationProvider
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
+import assertk.assertions.isNotNull
 import foo.pilz.freaklog.data.room.AppDatabase
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.data.room.experiences.entities.CustomCategoryAssignment
 import foo.pilz.freaklog.data.room.experiences.entities.CustomRecipe
 import foo.pilz.freaklog.data.room.experiences.entities.CustomRecipeComponent
 import foo.pilz.freaklog.data.room.experiences.entities.CustomSubstance
+import foo.pilz.freaklog.data.room.experiences.entities.CustomUnit
+import foo.pilz.freaklog.data.room.experiences.entities.Spray
 import foo.pilz.freaklog.data.room.experiences.entities.SubstanceGroup
 import foo.pilz.freaklog.data.room.experiences.entities.SubstanceGroupItem
+import foo.pilz.freaklog.data.room.reminders.entities.Reminder
 import foo.pilz.freaklog.data.room.webhooks.WebhookRepository
 import foo.pilz.freaklog.data.room.webhooks.entities.Webhook
 import foo.pilz.freaklog.data.substances.AdministrationRoute
+import foo.pilz.freaklog.scheduled.ReminderSchedule
 import foo.pilz.freaklog.testing.EntityBuilders
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -290,5 +295,176 @@ class ExportRoundTripTest {
     val legacyRestored = dao.getSubstanceGroupsWithItems().single().sortedItems.single()
     assertThat(legacyRestored.substanceName).isEqualTo("Caffeine")
     assertThat(legacyRestored.saltForm).isEqualTo(null)
+  }
+
+  @Test
+  fun importKeepsWhatTheFileDoesNotContain() = runTest {
+    val dao = db.experienceDao()
+    val webhookRepo = WebhookRepository(db.webhookDao())
+    val unitId =
+        dao.insert(
+                CustomUnit(
+                    substanceName = "Caffeine",
+                    name = "Tablet",
+                    administrationRoute = AdministrationRoute.ORAL,
+                    dose = 80.0,
+                    estimatedDoseStandardDeviation = null,
+                    isEstimate = false,
+                    isArchived = false,
+                    unit = "tablet",
+                    originalUnit = "mg",
+                    note = "",
+                )
+            )
+            .toInt()
+    dao.insertSubstanceGroupWithItems(
+        SubstanceGroup(name = "Morning"),
+        listOf(
+            SubstanceGroupItem(
+                sortOrder = 0,
+                substanceName = "Caffeine",
+                administrationRoute = AdministrationRoute.ORAL,
+                dose = 2.0,
+                customUnitId = unitId,
+            )
+        ),
+    )
+    db.customRecipeDao()
+        .insertRecipeWithComponents(
+            CustomRecipe(name = "Mix"),
+            listOf(
+                CustomRecipeComponent(
+                    customRecipeId = 0,
+                    substanceName = "Caffeine",
+                    dose = 2.0,
+                    isDoseAnEstimate = false,
+                    estimatedDoseStandardDeviation = null,
+                    units = null,
+                    administrationRoute = AdministrationRoute.ORAL,
+                    customUnitId = unitId,
+                )
+            ),
+        )
+    db.sprayDao().insert(Spray(name = "Nasal", contentInMl = 10.0, numSprays = 100.0))
+    db.reminderDao().insert(Reminder(title = "Pill", hour = 8, minute = 0, isEnabled = true))
+    webhookRepo.insert(
+        Webhook(name = "Friends", url = "https://discord.com/api/webhooks/1/s", displayName = "A")
+    )
+
+    val sprays = db.sprayDao().getAllSprays()
+    val reminders = db.reminderDao().getAllReminders()
+    val webhooks = webhookRepo.getAll()
+    suspend fun groupUnitIds() =
+        dao.getSubstanceGroupsWithItems().single().sortedItems.map { it.customUnitId }
+    suspend fun recipeUnitIds() =
+        repository.getAllCustomRecipesWithComponents().single().components.map { it.customUnitId }
+
+    val filteredJson =
+        buildJournalExportJson(repository, webhookRepo, ExportFilter(includeNotes = false))
+    repository.replaceEverything(decodeJournalExport(filteredJson))
+
+    assertThat(db.sprayDao().getAllSprays()).isEqualTo(sprays)
+    assertThat(db.reminderDao().getAllReminders()).isEqualTo(reminders)
+    assertThat(webhookRepo.getAll()).isEqualTo(webhooks)
+    assertThat(groupUnitIds()).containsExactly(unitId)
+    assertThat(recipeUnitIds()).containsExactly(unitId)
+
+    // The same unit id from another device must not change what a kept preset means.
+    val otherUnit = decodeJournalExport(filteredJson).customUnits.single().copy(dose = 200.0)
+    repository.replaceEverything(JournalExport(customUnits = listOf(otherUnit)))
+
+    assertThat(db.sprayDao().getAllSprays()).isEqualTo(sprays)
+    assertThat(groupUnitIds()).containsExactly(null)
+    assertThat(recipeUnitIds()).containsExactly(null)
+
+    // A full export still replaces them, and never touches the sprays.
+    val fullJson = buildJournalExportJson(repository, webhookRepo)
+    db.reminderDao().insert(Reminder(title = "Later", hour = 9, minute = 0, isEnabled = true))
+    repository.replaceEverything(decodeJournalExport(fullJson))
+    assertThat(db.reminderDao().getAllReminders().map { it.title }).containsExactly("Pill")
+    assertThat(db.sprayDao().getAllSprays()).isEqualTo(sprays)
+  }
+
+  @Test
+  fun exportsWithRemovedRoutesAreImportedAsOralFormulations() {
+    val export =
+        decodeJournalExport(
+            """
+            {
+              "experiences": [
+                {
+                  "title": "Old",
+                  "text": "literally \"administrationRoute\":\"MEDIKINET\"",
+                  "sortDate": 1760000000000,
+                  "ingestions": [
+                    {
+                      "substanceName": "Methylphenidate",
+                      "time": 1760000000000,
+                      "endTime": null,
+                      "administrationRoute":"MEDIKINET",
+                      "isDoseAnEstimate": false
+                    },
+                    {
+                      "substanceName": "Methylphenidate",
+                      "time": 1760000000000,
+                      "endTime": null,
+                      "administrationRoute" : "KINECTEEN",
+                      "isDoseAnEstimate": false
+                    }
+                  ]
+                }
+              ],
+              "customUnits": [
+                {
+                  "substanceName": "Methylphenidate",
+                  "name": "Capsule",
+                  "administrationRoute": "MEDIKINET",
+                  "isEstimate": false,
+                  "isArchived": false,
+                  "unit": "capsule",
+                  "unitPlural": null,
+                  "originalUnit": "mg",
+                  "note": ""
+                }
+              ]
+            }
+            """
+                .trimIndent()
+        )
+
+    val experience = export.experiences.single()
+    assertThat(experience.text).isEqualTo("literally \"administrationRoute\":\"MEDIKINET\"")
+    assertThat(experience.ingestions.map { it.administrationRoute to it.formulationName })
+        .containsExactly(
+            AdministrationRoute.ORAL to "medikinet",
+            AdministrationRoute.ORAL to "kinecteen",
+        )
+    assertThat(export.customUnits.single().administrationRoute).isEqualTo(AdministrationRoute.ORAL)
+  }
+
+  @Test
+  fun remindersFromBeforeScheduleTypesStillFireAfterAnImport() {
+    val export =
+        decodeJournalExport(
+            "\uFEFF" +
+                """
+                {
+                  "reminders": [
+                    {"title": "Old", "hour": 8, "minute": 0, "isEnabled": true, "intervalValue": 2},
+                    {"title": "New", "hour": 0, "minute": 0, "isEnabled": true, "timesOfDay": "08:00"}
+                  ]
+                }
+                """
+                    .trimIndent()
+        )
+
+    assertThat(export.reminders.map { it.scheduleType })
+        .containsExactly(
+            ReminderSchedule.SCHEDULE_TYPE_INTERVAL,
+            ReminderSchedule.SCHEDULE_TYPE_DAILY_AT_TIMES,
+        )
+    export.reminders.forEach {
+      assertThat(ReminderSchedule.nextFireAt(it, fromMillis = 1_760_000_000_000L)).isNotNull()
+    }
   }
 }

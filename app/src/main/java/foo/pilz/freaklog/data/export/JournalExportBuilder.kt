@@ -208,7 +208,7 @@ private fun foo.pilz.freaklog.data.room.experiences.relations.ExperienceWithInge
             },
     )
 
-private fun CustomRecipeWithComponents.toSerializable() =
+internal fun CustomRecipeWithComponents.toSerializable() =
     CustomRecipeSerializable(
         id = recipe.id,
         name = recipe.name,
