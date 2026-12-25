@@ -86,7 +86,8 @@ fun MainScreen(
     shouldNavigateToExperienceId: Int? = null,
     onExperienceNavigated: () -> Unit = {},
 ) {
-  if (viewModel.isAcceptedFlow.collectAsStateWithLifecycle().value) {
+  val isAccepted = viewModel.isAcceptedFlow.collectAsStateWithLifecycle().value ?: return
+  if (isAccepted) {
     val navController = rememberNavController()
     val isHapticEnabled = viewModel.isHapticFeedbackEnabledFlow.collectAsStateWithLifecycle().value
 
