@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -144,7 +145,7 @@ class ExperienceVitalsTest {
 
           val screen = backgroundScope.launch { vm.heartRateSamplesFlow.collect {} }
           awaitReal { while (reads.get() < 2) delay(10) }
-          screen.cancel()
+          screen.cancelAndJoin()
         } finally {
           vm.viewModelScope.cancel()
         }

@@ -1,5 +1,6 @@
 package foo.pilz.freaklog.data.ai
 
+import androidx.lifecycle.viewModelScope
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isTrue
@@ -24,6 +25,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -41,6 +43,7 @@ class AiChatViewModelTest {
   private val profileStore = mockk<AiProfileStore>()
   private val historyStore = mockk<AiChatHistoryStore>()
   private val auth = mockk<BiometricAuthManager>()
+  private val viewModels = mutableListOf<AiChatViewModel>()
 
   private val shouldLockFlow = MutableStateFlow(false)
   private val profilesFlow = MutableStateFlow<List<AiProfile>>(emptyList())
@@ -74,6 +77,18 @@ class AiChatViewModelTest {
 
   @After
   fun tearDown() {
+    // Saves and session summaries run on Dispatchers.Default and come back to Main. Without
+    // waiting for them, they fail in whichever test runs next.
+    viewModels.forEach { vm ->
+      val job = vm.viewModelScope.coroutineContext.job
+      job.cancel()
+      repeat(5_000) {
+        if (job.isCompleted) return@forEach
+        testDispatcher.scheduler.advanceUntilIdle()
+        Thread.sleep(1)
+      }
+      error("The ViewModel's coroutines did not finish")
+    }
     Dispatchers.resetMain()
   }
 
@@ -82,7 +97,7 @@ class AiChatViewModelTest {
         AiChatSessionResult.Ready(conversation, testProfile, "Context", "cfg-1")
     coEvery { repository.currentSessionConfigKey() } returns "cfg-1"
 
-    val vm = AiChatViewModel(repository, profileStore, historyStore, auth)
+    val vm = AiChatViewModel(repository, profileStore, historyStore, auth).also(viewModels::add)
     testDispatcher.scheduler.advanceUntilIdle()
     vm.initialize(null)
     testDispatcher.scheduler.advanceUntilIdle()
@@ -238,7 +253,7 @@ class AiChatViewModelTest {
             AiChatSessionResult.Ready(conversation, testProfile, "This experience: Trip", "cfg-1")
         coEvery { repository.currentSessionConfigKey() } returns "cfg-1"
 
-        val vm = AiChatViewModel(repository, profileStore, historyStore, auth)
+        val vm = AiChatViewModel(repository, profileStore, historyStore, auth).also(viewModels::add)
         testDispatcher.scheduler.advanceUntilIdle()
         vm.initialize(9)
         advanceUntilIdle()

@@ -3,6 +3,7 @@ package foo.pilz.freaklog.ui.tabs.journal.experience.notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
 import foo.pilz.freaklog.R
@@ -68,7 +69,7 @@ class TimelineNotificationServiceTest {
     service.onStartCommand(intent, 0, 1)
     verify(exactly = 1) { TimelineUpdateWorker.cancel(any()) }
 
-    service.onTimeout(1, 1)
+    service.onTimeout(1, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
     assertTrue(shadowOf(service).isStoppedBySelf)
     service.onDestroy()
     verify(exactly = 1) { TimelineUpdateWorker.schedule(any(), 5) }
