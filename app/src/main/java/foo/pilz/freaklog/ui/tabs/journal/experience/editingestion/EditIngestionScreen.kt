@@ -18,7 +18,9 @@
 
 package foo.pilz.freaklog.ui.tabs.journal.experience.editingestion
 
+import android.content.Context
 import android.content.res.Configuration
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -76,6 +78,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -109,6 +112,7 @@ fun EditIngestionScreen(
     navigateToAddIngestion: (experienceId: Int?, clonedIngestionTimeEpochMilli: Long?) -> Unit,
     navigateBack: () -> Unit,
 ) {
+  val context = LocalContext.current
   EditIngestionScreen(
       doseUi =
           EditIngestionDoseUi(
@@ -128,7 +132,7 @@ fun EditIngestionScreen(
               onUnitsChange = { viewModel.units = it },
               customUnit = viewModel.customUnit,
               onCustomUnitChange = viewModel::onChangeCustomUnit,
-              otherCustomUnits = viewModel.otherCustomUnits.collectAsStateWithLifecycle().value,
+              otherCustomUnits = otherCustomUnits(viewModel),
           ),
       timingUi =
           EditIngestionTimingUi(
@@ -176,7 +180,7 @@ fun EditIngestionScreen(
                   viewModel.hasEnabledWebhooksFlow.collectAsStateWithLifecycle().value,
           ),
       deleteIngestion = { viewModel.deleteIngestion(onDeleted = navigateBack) },
-      onDone = { viewModel.onDoneClicked(onSaved = navigateBack) },
+      onDone = { saveOrWarn(viewModel, context, onSaved = navigateBack) },
   )
   if (viewModel.isShowingLimitWarning) {
     foo.pilz.freaklog.ui.tabs.settings.intakelimits.IntakeLimitWarningDialog(
@@ -184,6 +188,20 @@ fun EditIngestionScreen(
         onConfirm = viewModel::confirmLimitWarningAndSave,
         onDismiss = viewModel::dismissLimitWarning,
     )
+  }
+}
+
+@Composable
+private fun otherCustomUnits(viewModel: EditIngestionViewModel): List<CustomUnit> =
+    viewModel.matchingCustomUnits.collectAsStateWithLifecycle().value.filter {
+      it.id != viewModel.customUnit?.id
+    }
+
+private fun saveOrWarn(viewModel: EditIngestionViewModel, context: Context, onSaved: () -> Unit) {
+  if (viewModel.isDoseInputReadable) {
+    viewModel.onDoneClicked(onSaved = onSaved)
+  } else {
+    Toast.makeText(context, "Enter a valid dose", Toast.LENGTH_SHORT).show()
   }
 }
 

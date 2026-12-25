@@ -30,13 +30,12 @@ import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.data.room.experiences.entities.ShulginRating
 import foo.pilz.freaklog.data.room.experiences.entities.ShulginRatingOption
 import foo.pilz.freaklog.ui.main.navigation.graphs.EditRatingRoute
-import foo.pilz.freaklog.ui.utils.getInstant
+import foo.pilz.freaklog.ui.tabs.journal.experience.getInstantKeeping
 import foo.pilz.freaklog.ui.utils.getLocalDateTime
 import java.time.LocalDateTime
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -102,7 +101,7 @@ constructor(
     isBusy = true
     viewModelScope.launch {
       try {
-        val selectedInstant = localDateTimeFlow.firstOrNull()?.getInstant() ?: return@launch
+        val selectedInstant = localDateTimeFlow.value.getInstantKeeping(currentRating.time)
         currentRating.time = if (isOverallRatingFlow.value) null else selectedInstant
         currentRating.option = selectedRatingOption
         experienceRepo.update(currentRating)

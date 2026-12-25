@@ -21,7 +21,6 @@ import foo.pilz.freaklog.data.webhook.WebhookResult
 import foo.pilz.freaklog.data.webhook.WebhookService
 import foo.pilz.freaklog.testing.EntityBuilders
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.time.IngestionTimePickerOption
-import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import foo.pilz.freaklog.ui.utils.getLocalDateTime
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -29,6 +28,7 @@ import io.mockk.every
 import io.mockk.mockk
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import java.util.TimeZone
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -62,7 +62,6 @@ class EditIngestionViewModelTest {
 
   private val testDispatcher = StandardTestDispatcher()
   private val experienceRepo = mockk<ExperienceRepository>()
-  private val userPreferences = mockk<UserPreferences>()
   private val webhookService = mockk<WebhookService>()
   private val webhookRepository = mockk<WebhookRepository>()
   private val webhookMessageRepo = mockk<IngestionWebhookMessageRepository>()
@@ -83,7 +82,6 @@ class EditIngestionViewModelTest {
         emptyList()
     coEvery { webhookMessageRepo.getByIngestion(any()) } returns emptyList()
     coEvery { webhookSender.deleteWithMessages(any()) } returns Unit
-    coEvery { userPreferences.saveClonedIngestionTime(any()) } returns Unit
   }
 
   @After
@@ -112,7 +110,6 @@ class EditIngestionViewModelTest {
   ): EditIngestionViewModel =
       EditIngestionViewModel(
           experienceRepo = experienceRepo,
-          userPreferences = userPreferences,
           webhookService = webhookService,
           webhookRepository = webhookRepository,
           ingestionWebhookMessageRepository = webhookMessageRepo,
@@ -179,7 +176,7 @@ class EditIngestionViewModelTest {
         try {
           advanceUntilIdle()
           assertNull(vm.ingestion)
-          vm.onDoneTap { doneCount++ }
+          vm.onDoneClicked { doneCount++ }
           advanceUntilIdle()
           vm.deleteIngestion { doneCount++ }
           advanceUntilIdle()
@@ -263,7 +260,7 @@ class EditIngestionViewModelTest {
   }
 
   @Test
-  fun `onDoneTap evaluates expressions clears unknown or blank fields and updates webhooks`() =
+  fun `onDoneClicked evaluates expressions clears unknown or blank fields and updates webhooks`() =
       runTest(testDispatcher) {
         val ing =
             EntityBuilders.ingestion(
@@ -297,7 +294,7 @@ class EditIngestionViewModelTest {
           vm.onChangeSaltForm("  ")
           vm.onChangeIsEstimate(false)
           var saved = false
-          vm.onDoneTap { saved = true }
+          vm.onDoneClicked { saved = true }
           advanceUntilIdle()
 
           assertTrue(saved)
@@ -334,7 +331,7 @@ class EditIngestionViewModelTest {
 
           vm.toggleIsKnown()
           assertFalse(vm.isKnown)
-          vm.onDoneTap()
+          vm.onDoneClicked {}
           advanceUntilIdle()
           coVerify { experienceRepo.update(match<Ingestion> { it.dose == null }) }
         } finally {
@@ -402,7 +399,7 @@ class EditIngestionViewModelTest {
       }
 
   @Test
-  fun `delete clone otherCustomUnits and relevantExperiences behave correctly`() =
+  fun `delete matchingCustomUnits and relevantExperiences behave correctly`() =
       runTest(testDispatcher) {
         val ing =
             EntityBuilders.ingestion(id = 7, substanceName = "MDMA", time = t0, customUnitId = 10)
@@ -434,9 +431,9 @@ class EditIngestionViewModelTest {
 
         val vm = createVm(7)
         try {
-          val others =
+          val units =
               withContext(Dispatchers.Default) {
-                withTimeout(5_000) { vm.otherCustomUnits.first { it.isNotEmpty() } }
+                withTimeout(5_000) { vm.matchingCustomUnits.first { it.isNotEmpty() } }
               }
           val experiences =
               withContext(Dispatchers.Default) {
@@ -446,7 +443,7 @@ class EditIngestionViewModelTest {
               withContext(Dispatchers.Default) {
                 withTimeout(5_000) { vm.sortedConsumerNamesFlow.first { it.isNotEmpty() } }
               }
-          assertEquals(listOf(matchingOther), others)
+          assertEquals(listOf(matchingOther, sameUnit), units)
           assertEquals(
               listOf(ExperienceOption(1, "Party"), ExperienceOption(2, "Home")),
               experiences,
@@ -455,11 +452,9 @@ class EditIngestionViewModelTest {
 
           var deleted = false
           vm.deleteIngestion { deleted = true }
-          vm.saveClonedIngestionTime()
           advanceUntilIdle()
           assertTrue(deleted)
           coVerify(exactly = 1) { webhookSender.deleteWithMessages(ing) }
-          coVerify(exactly = 1) { userPreferences.saveClonedIngestionTime(t0) }
         } finally {
           vm.viewModelScope.cancel()
         }
@@ -487,7 +482,7 @@ class EditIngestionViewModelTest {
           assertTrue(vm.isNewExperience)
 
           var saved = false
-          vm.onDoneTap { saved = true }
+          vm.onDoneClicked { saved = true }
           advanceUntilIdle()
 
           assertTrue(saved)
@@ -507,4 +502,64 @@ class EditIngestionViewModelTest {
           vm.viewModelScope.cancel()
         }
       }
+
+  @Test
+  fun `unreadable dose text blocks saving instead of clearing the dose`() =
+      runTest(testDispatcher) {
+        val ing = EntityBuilders.ingestion(id = 7, substanceName = "MDMA", time = t0, dose = 100.0)
+        every { experienceRepo.getIngestionFlow(7) } returns
+            flowOf(IngestionWithCompanionAndCustomUnit(ing, null, null))
+        val vm = createVm(7)
+        try {
+          advanceUntilIdle()
+          var savedCount = 0
+          vm.onDoseChange("5 mg")
+          vm.onDoneClicked { savedCount++ }
+          advanceUntilIdle()
+          assertFalse(vm.isDoseInputReadable)
+          assertEquals(0, savedCount)
+          coVerify(exactly = 0) { experienceRepo.update(any<Ingestion>()) }
+
+          vm.onDoseChange("")
+          vm.onDoneClicked { savedCount++ }
+          advanceUntilIdle()
+          assertEquals(1, savedCount)
+          coVerify(exactly = 1) { experienceRepo.update(match<Ingestion> { it.dose == null }) }
+        } finally {
+          vm.viewModelScope.cancel()
+        }
+      }
+
+  @Test
+  fun `editing the note keeps a time in the repeated hour`() {
+    val zone = TimeZone.getDefault()
+    TimeZone.setDefault(TimeZone.getTimeZone("Europe/Berlin"))
+    try {
+      runTest(testDispatcher) {
+        // 02:30 for the second time, after clocks went back at 01:00 UTC.
+        val start = Instant.parse("2025-10-26T01:30:00Z")
+        val end = start.plusSeconds(600)
+        val ing =
+            EntityBuilders.ingestion(id = 7, substanceName = "MDMA", time = start, endTime = end)
+        every { experienceRepo.getIngestionFlow(7) } returns
+            flowOf(IngestionWithCompanionAndCustomUnit(ing, null, null))
+        val vm = createVm(7)
+        try {
+          advanceUntilIdle()
+          vm.note = "warm"
+          vm.onDoneClicked {}
+          advanceUntilIdle()
+          coVerify(exactly = 1) {
+            experienceRepo.update(
+                match<Ingestion> { it.notes == "warm" && it.time == start && it.endTime == end }
+            )
+          }
+        } finally {
+          vm.viewModelScope.cancel()
+        }
+      }
+    } finally {
+      TimeZone.setDefault(zone)
+    }
+  }
 }

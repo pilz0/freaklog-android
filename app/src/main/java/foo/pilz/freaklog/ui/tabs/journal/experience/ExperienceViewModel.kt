@@ -29,6 +29,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.data.room.experiences.entities.AdaptiveColor
+import foo.pilz.freaklog.data.room.experiences.entities.BloodPressureReading as LegacyBloodPressureReading
 import foo.pilz.freaklog.data.room.experiences.relations.ExperienceWithIngestionsTimedNotesAndRatings
 import foo.pilz.freaklog.data.room.experiences.relations.IngestionWithCompanionAndCustomUnit
 import foo.pilz.freaklog.data.substances.classes.Substance
@@ -429,7 +430,6 @@ constructor(
               return@mapNotNull ConsumerWithIngestions(
                   consumerName = consumerName,
                   ingestionElements = ingestionElements,
-                  dataForEffectLines = dataForEffectLines,
                   timelineDisplayOption = timelineDisplayOption,
               )
             }
@@ -480,34 +480,6 @@ constructor(
               scope = viewModelScope,
               started = SharingStarted.WhileSubscribed(5000),
           )
-
-  private fun getIngestionElements(
-      sortedIngestionsWith: List<IngestionWithAssociatedData>
-  ): List<IngestionElement> {
-    return sortedIngestionsWith.map { ingestionWith ->
-      val numDots =
-          if (ingestionWith.ingestionWithCompanionAndCustomUnit.customUnit != null) {
-            ingestionWith.roaDose?.getNumDots(
-                ingestionDose =
-                    ingestionWith.ingestionWithCompanionAndCustomUnit.customUnitDose
-                        ?.calculatedDose,
-                ingestionUnits =
-                    ingestionWith.ingestionWithCompanionAndCustomUnit.customUnit?.originalUnit,
-            )
-          } else {
-            ingestionWith.roaDose?.getNumDots(
-                ingestionWith.ingestionWithCompanionAndCustomUnit.ingestion.dose,
-                ingestionUnits = ingestionWith.ingestionWithCompanionAndCustomUnit.ingestion.units,
-            )
-          }
-      IngestionElement(
-          ingestionWithCompanionAndCustomUnit = ingestionWith.ingestionWithCompanionAndCustomUnit,
-          roaDuration = ingestionWith.roaDuration,
-          numDots = numDots,
-          roaDose = ingestionWith.roaDose,
-      )
-    }
-  }
 
   val interactionsFlow =
       sortedIngestionsWithCompanionsFlow
@@ -723,6 +695,9 @@ constructor(
           ) {
             isFirstRead = false
             delay(VITALS_REFRESH_INTERVAL.toMillis())
+            // Health Connect refuses background reads, which would blank the vitals, so wait until
+            // the screen is collecting them again.
+            localHeartRateSamples.subscriptionCount.first { it > 0 }
             true
           } else {
             false
@@ -805,16 +780,7 @@ constructor(
               healthConnectBloodPressureReadings,
               experienceRepo.getBloodPressureReadingsFlow(experienceId),
           ) { fromHealthConnect, legacy ->
-            val legacyReadings = legacy.map {
-              BloodPressureReading(
-                  id = LEGACY_BLOOD_PRESSURE_ID_PREFIX + it.id,
-                  time = it.time,
-                  systolic = it.systolic.toDouble(),
-                  diastolic = it.diastolic.toDouble(),
-                  isEditable = false,
-              )
-            }
-            (fromHealthConnect + legacyReadings).sortedBy { it.time }
+            (fromHealthConnect + legacy.map { it.toReading() }).sortedBy { it.time }
           }
           .flowOn(Dispatchers.Default)
           .stateInVm(viewModelScope, emptyList())
@@ -829,16 +795,18 @@ constructor(
     viewModelScope.launch { userPreferences.saveBloodPressureDisplay(value) }
   }
 
-  private fun bloodPressureWindow(): Pair<Instant, Instant>? {
+  private suspend fun bloodPressureWindow(): Pair<Instant, Instant>? {
     val shown = (timelineDisplayOptionFlow.value as? TimelineDisplayOption.Shown)?.allTimelinesModel
     if (shown != null) {
       return shown.startTime to shown.startTime.plusSeconds(shown.widthInSeconds.toLong())
     }
+    // Read from the database: with the timeline hidden this runs before the state flows have data.
     val times =
-        ingestionsWithCompanionsFlow.value.flatMap {
+        experienceRepo.getIngestionsWithCompanions(experienceId).flatMap {
           listOfNotNull(it.ingestion.time, it.ingestion.endTime)
         }
-    val first = times.minOrNull() ?: experienceFlow.value?.sortDate ?: return null
+    val first =
+        times.minOrNull() ?: experienceRepo.getExperience(experienceId)?.sortDate ?: return null
     val last = times.maxOrNull() ?: first
     val start = first.minusSeconds(30 * 60L)
     val end = maxOf(last.plusSeconds(6 * 3600L), start.plusSeconds(60L))
@@ -936,16 +904,6 @@ constructor(
     }
   }
 
-  fun saveLastIngestionTimeOfExperience() = viewModelScope.launch {
-    val lastIngestionTime =
-        ingestionElementsFlow.value.maxOfOrNull {
-          it.ingestionWithCompanionAndCustomUnit.ingestion.time
-        }
-    if (lastIngestionTime != null) {
-      userPreferences.saveLastIngestionTimeAndClearCloned(lastIngestionTime)
-    }
-  }
-
   val timelineDisplayOptionFlow =
       combine(
               dataForEffectTimelinesFlow,
@@ -1010,6 +968,35 @@ constructor(
           )
 
   companion object {
+
+    internal fun getIngestionElements(
+        sortedIngestionsWith: List<IngestionWithAssociatedData>
+    ): List<IngestionElement> {
+      return sortedIngestionsWith.map { ingestionWith ->
+        val numDots =
+            if (ingestionWith.ingestionWithCompanionAndCustomUnit.customUnit != null) {
+              ingestionWith.roaDose?.getNumDots(
+                  ingestionDose =
+                      ingestionWith.ingestionWithCompanionAndCustomUnit.customUnitDose
+                          ?.calculatedDose,
+                  ingestionUnits =
+                      ingestionWith.ingestionWithCompanionAndCustomUnit.customUnit?.originalUnit,
+              )
+            } else {
+              ingestionWith.roaDose?.getNumDots(
+                  ingestionWith.ingestionWithCompanionAndCustomUnit.ingestion.dose,
+                  ingestionUnits =
+                      ingestionWith.ingestionWithCompanionAndCustomUnit.ingestion.units,
+              )
+            }
+        IngestionElement(
+            ingestionWithCompanionAndCustomUnit = ingestionWith.ingestionWithCompanionAndCustomUnit,
+            roaDuration = ingestionWith.roaDuration,
+            numDots = numDots,
+            roaDose = ingestionWith.roaDose,
+        )
+      }
+    }
 
     fun getDataForEffectTimelines(
         ingestionElements: List<IngestionElement>,
@@ -1275,3 +1262,13 @@ data class IngestionWithAssociatedData(
 )
 
 const val LEGACY_BLOOD_PRESSURE_ID_PREFIX = "journal:"
+
+/** Rows older app versions stored in the journal database; they can't be edited. */
+internal fun LegacyBloodPressureReading.toReading() =
+    BloodPressureReading(
+        id = LEGACY_BLOOD_PRESSURE_ID_PREFIX + id,
+        time = time,
+        systolic = systolic.toDouble(),
+        diastolic = diastolic.toDouble(),
+        isEditable = false,
+    )

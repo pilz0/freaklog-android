@@ -190,7 +190,6 @@ class OneExperienceScreenPreviewProvider : PreviewParameterProvider<OneExperienc
                       ),
                   ),
               consumersWithIngestions = emptyList(),
-              dataForEffectLines = emptyList(),
           )
       )
 

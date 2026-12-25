@@ -8,6 +8,7 @@ import foo.pilz.freaklog.data.room.experiences.CustomSubstanceProfiles
 import foo.pilz.freaklog.data.room.experiences.ExperienceDao
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.data.room.experiences.entities.AdaptiveColor
+import foo.pilz.freaklog.data.room.experiences.entities.BloodPressureReading
 import foo.pilz.freaklog.data.room.experiences.entities.ShulginRating
 import foo.pilz.freaklog.data.room.experiences.entities.ShulginRatingOption
 import foo.pilz.freaklog.data.room.experiences.entities.SubstanceCompanion
@@ -45,8 +46,10 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -256,6 +259,44 @@ class TimelineScreenViewModelTest {
           assertTrue(hidden is TimelineDisplayOption.NotWorthDrawing)
         } finally {
           vm.viewModelScope.cancel()
+        }
+      }
+
+  @Test
+  fun `journal blood pressure readings only show on the own timeline`() =
+      runTest(testDispatcher) {
+        val time = Instant.parse("2026-01-01T12:00:00Z")
+        every { experienceRepo.getIngestionsWithCompanionsFlow(7) } returns flowOf(emptyList())
+        every { experienceRepo.getBloodPressureReadingsFlow(7) } returns
+            flowOf(
+                listOf(
+                    BloodPressureReading(
+                        id = 1,
+                        time = time,
+                        systolic = 120,
+                        diastolic = 80,
+                        experienceId = 7,
+                    )
+                )
+            )
+        val mine = createVm(YOU)
+        val guest = createVm("Alex")
+        try {
+          val own =
+              withContext(Dispatchers.Default) {
+                withTimeout(5_000) { mine.bloodPressureReadingsFlow.first { it.isNotEmpty() } }
+              }
+          assertEquals(listOf(time), own.map { it.time })
+          val shown =
+              withContext(Dispatchers.Default) {
+                withTimeoutOrNull(500) {
+                  guest.bloodPressureReadingsFlow.first { it.isNotEmpty() }
+                }
+              }
+          assertNull(shown)
+        } finally {
+          mine.viewModelScope.cancel()
+          guest.viewModelScope.cancel()
         }
       }
 }

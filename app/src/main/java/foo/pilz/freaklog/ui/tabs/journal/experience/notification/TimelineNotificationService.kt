@@ -33,7 +33,6 @@ class TimelineNotificationService : Service() {
   companion object {
     const val EXTRA_EXPERIENCE_ID = "experience_id"
     const val ACTION_STOP = "foo.pilz.freaklog.STOP_TIMELINE_NOTIFICATION"
-    const val ACTION_REFRESH = "foo.pilz.freaklog.REFRESH_TIMELINE_NOTIFICATION"
     const val GLOBAL_TIMELINE_ID = -2
 
     fun start(context: Context, experienceId: Int) {
@@ -52,14 +51,6 @@ class TimelineNotificationService : Service() {
       context.startService(intent)
     }
 
-    fun refresh(context: Context) {
-      val intent =
-          Intent(context, TimelineNotificationService::class.java).apply {
-            action = ACTION_REFRESH
-          }
-      context.startService(intent)
-    }
-
     suspend fun refreshOrAutoStart(
         context: Context,
         userPreferences: UserPreferences,
@@ -72,7 +63,13 @@ class TimelineNotificationService : Service() {
                     NotificationManagerCompat.from(context).areNotificationsEnabled()
               }
       if (activeId != null) {
-        start(context, activeId)
+        try {
+          start(context, activeId)
+        } catch (e: IllegalStateException) {
+          // Android refuses the start when the app went to the background while saving. Callers
+          // still have webhooks and syncs to run after this.
+          android.util.Log.w("TimelineNotification", "Couldn't start the live notification", e)
+        }
       }
     }
   }
@@ -97,32 +94,14 @@ class TimelineNotificationService : Service() {
       return START_NOT_STICKY
     }
 
-    if (intent?.action == ACTION_REFRESH) {
-      if (experienceId != -1) {
-        serviceScope.launch {
-          val renderer =
-              TimelineNotificationRenderer(
-                  this@TimelineNotificationService,
-                  experienceRepo,
-                  substanceRepo,
-                  userPreferences,
-                  customProfiles,
-              )
-          val result = renderer.render(experienceId) ?: return@launch
-          val manager = getSystemService(NotificationManager::class.java)
-          if (!userPreferences.isLockEnabledFlow.first()) {
-            manager.notify(TimelineNotificationChannel.NOTIFICATION_ID, result.notification)
-          }
-        }
-      }
-      return START_NOT_STICKY
-    }
-
     experienceId = intent?.getIntExtra(EXTRA_EXPERIENCE_ID, -1) ?: -1
     if (experienceId == -1) {
       stopSelf()
       return START_NOT_STICKY
     }
+    isExplicitStop = false
+    // A worker left over from a timed-out run would post its experience over this one.
+    TimelineUpdateWorker.cancel(this)
 
     val initialNotification =
         NotificationCompat.Builder(this, TimelineNotificationChannel.CHANNEL_ID)
@@ -186,6 +165,17 @@ class TimelineNotificationService : Service() {
     }
     TimelineUpdateWorker.cancel(this)
     stopForeground(STOP_FOREGROUND_REMOVE)
+    // Notifications posted by TimelineUpdateWorker don't belong to the foreground service.
+    getSystemService(NotificationManager::class.java)
+        .cancel(TimelineNotificationChannel.NOTIFICATION_ID)
+    stopSelf()
+  }
+
+  /**
+   * Android 15+ gives dataSync services 6 hours a day and crashes the app if they don't stop then.
+   * [onDestroy] hands the notification over to [TimelineUpdateWorker].
+   */
+  override fun onTimeout(startId: Int, fgsType: Int) {
     stopSelf()
   }
 

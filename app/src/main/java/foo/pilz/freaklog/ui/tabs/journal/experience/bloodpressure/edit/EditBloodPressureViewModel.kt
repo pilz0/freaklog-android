@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.records.BloodPressureRecord
-import androidx.health.connect.client.records.metadata.Metadata
 import androidx.health.connect.client.units.Pressure
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -21,8 +20,8 @@ import foo.pilz.freaklog.di.ApplicationScope
 import foo.pilz.freaklog.ui.main.navigation.graphs.EditBloodPressureRoute
 import foo.pilz.freaklog.ui.tabs.journal.experience.bloodpressure.bloodPressureFieldErrors
 import foo.pilz.freaklog.ui.tabs.journal.experience.bloodpressure.isBloodPressureInputValid
+import foo.pilz.freaklog.ui.tabs.journal.experience.getInstantKeeping
 import foo.pilz.freaklog.ui.tabs.search.substance.roa.toPreservedString
-import foo.pilz.freaklog.ui.utils.getInstant
 import foo.pilz.freaklog.ui.utils.getLocalDateTime
 import java.time.LocalDateTime
 import javax.inject.Inject
@@ -71,10 +70,7 @@ internal constructor(
   val isInputValid
     get() = isBloodPressureInputValid(systolic, diastolic)
 
-  private var metadata: Metadata? = null
-  private var bodyPosition: Int = BloodPressureRecord.BODY_POSITION_UNKNOWN
-  private var measurementLocation: Int = BloodPressureRecord.MEASUREMENT_LOCATION_UNKNOWN
-  private var originalZoneOffset: java.time.ZoneOffset? = null
+  private var originalRecord: BloodPressureRecord? = null
   private var isBusy = false
 
   init {
@@ -82,10 +78,7 @@ internal constructor(
       try {
         val client = clientProvider(context)
         val record = client.readRecord(BloodPressureRecord::class, recordId).record
-        metadata = record.metadata
-        bodyPosition = record.bodyPosition
-        measurementLocation = record.measurementLocation
-        originalZoneOffset = record.zoneOffset
+        originalRecord = record
         systolic = record.systolic.inMillimetersOfMercury.toPreservedString()
         diastolic = record.diastolic.inMillimetersOfMercury.toPreservedString()
         localDateTimeFlow.emit(record.time.getLocalDateTime())
@@ -119,22 +112,22 @@ internal constructor(
   fun onDoneTap(onDone: () -> Unit = {}) {
     if (!isInputValid || isBusy) return
 
-    val metadata = metadata ?: return
+    val original = originalRecord ?: return
     val systolicValue = systolic.trim().replace(',', '.').toDoubleOrNull() ?: return
     val diastolicValue = diastolic.trim().replace(',', '.').toDoubleOrNull() ?: return
     isBusy = true
 
-    val time = localDateTimeFlow.value.getInstant()
+    val time = localDateTimeFlow.value.getInstantKeeping(original.time)
     val record =
         BloodPressureRecord(
             time = time,
             zoneOffset =
-                originalZoneOffset ?: java.time.ZoneId.systemDefault().rules.getOffset(time),
-            metadata = metadata,
+                original.zoneOffset ?: java.time.ZoneId.systemDefault().rules.getOffset(time),
+            metadata = original.metadata,
             systolic = Pressure.millimetersOfMercury(systolicValue),
             diastolic = Pressure.millimetersOfMercury(diastolicValue),
-            bodyPosition = bodyPosition,
-            measurementLocation = measurementLocation,
+            bodyPosition = original.bodyPosition,
+            measurementLocation = original.measurementLocation,
         )
     viewModelScope.launch {
       try {

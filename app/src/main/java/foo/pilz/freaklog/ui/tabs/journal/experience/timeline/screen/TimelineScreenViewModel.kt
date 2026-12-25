@@ -27,18 +27,15 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import foo.pilz.freaklog.data.room.experiences.CustomSubstanceProfiles
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
-import foo.pilz.freaklog.data.room.experiences.relations.IngestionWithCompanionAndCustomUnit
-import foo.pilz.freaklog.data.substances.classes.roa.RoaDose
-import foo.pilz.freaklog.data.substances.classes.roa.RoaDuration
 import foo.pilz.freaklog.data.substances.repositories.SubstanceRepository
 import foo.pilz.freaklog.ui.YOU
 import foo.pilz.freaklog.ui.main.navigation.graphs.TimelineScreenRoute
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.time.HOUR_LIMIT_TO_SEPARATE_INGESTIONS
 import foo.pilz.freaklog.ui.tabs.journal.experience.ExperienceViewModel
+import foo.pilz.freaklog.ui.tabs.journal.experience.IngestionWithAssociatedData
 import foo.pilz.freaklog.ui.tabs.journal.experience.TimelineDisplayOption
 import foo.pilz.freaklog.ui.tabs.journal.experience.components.SavedTimeDisplayOption
 import foo.pilz.freaklog.ui.tabs.journal.experience.components.TimeDisplayOption
-import foo.pilz.freaklog.ui.tabs.journal.experience.models.IngestionElement
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.AllTimelinesModel
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.BloodPressureHealthConnect
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.BloodPressureReading
@@ -48,6 +45,7 @@ import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.HeartRateHealthConn
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.SleepHealthConnect
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.VITALS_REFRESH_INTERVAL
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.VitalsHealthConnect
+import foo.pilz.freaklog.ui.tabs.journal.experience.toReading
 import foo.pilz.freaklog.ui.tabs.settings.combinations.BloodPressureDisplay
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import foo.pilz.freaklog.ui.utils.isHealthConnectAvailable
@@ -66,6 +64,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
@@ -169,12 +168,6 @@ constructor(
         ingestionsWithCompanions.sortedBy { it.ingestion.time }
       }
 
-  private data class IngestionWithAssociatedData(
-      val ingestionWithCompanionAndCustomUnit: IngestionWithCompanionAndCustomUnit,
-      val roaDuration: RoaDuration?,
-      val roaDose: RoaDose?,
-  )
-
   private val ingestionsWithAssociatedDataFlow: Flow<List<IngestionWithAssociatedData>> =
       combine(
           sortedIngestionsWithCompanionsFlow,
@@ -204,7 +197,8 @@ constructor(
 
   private val dataForEffectLinesFlow =
       ingestionsWithAssociatedDataFlow.map { ingestionWithAssociatedData ->
-        val ingestionElements = getIngestionElements(ingestionWithAssociatedData)
+        val ingestionElements =
+            ExperienceViewModel.getIngestionElements(ingestionWithAssociatedData)
         val substances = ingestionElements.mapNotNull {
           substanceRepo.getSubstance(it.ingestionWithCompanionAndCustomUnit.ingestion.substanceName)
         }
@@ -269,34 +263,6 @@ constructor(
               scope = viewModelScope,
               started = SharingStarted.WhileSubscribed(5000),
           )
-
-  private fun getIngestionElements(
-      sortedIngestionsWith: List<IngestionWithAssociatedData>
-  ): List<IngestionElement> {
-    return sortedIngestionsWith.map { ingestionWith ->
-      val customUnit = ingestionWith.ingestionWithCompanionAndCustomUnit.customUnit
-      val numDots =
-          if (customUnit != null) {
-            ingestionWith.roaDose?.getNumDots(
-                ingestionDose =
-                    ingestionWith.ingestionWithCompanionAndCustomUnit.customUnitDose
-                        ?.calculatedDose,
-                ingestionUnits = customUnit.originalUnit,
-            )
-          } else {
-            ingestionWith.roaDose?.getNumDots(
-                ingestionDose = ingestionWith.ingestionWithCompanionAndCustomUnit.ingestion.dose,
-                ingestionUnits = ingestionWith.ingestionWithCompanionAndCustomUnit.ingestion.units,
-            )
-          }
-      IngestionElement(
-          ingestionWithCompanionAndCustomUnit = ingestionWith.ingestionWithCompanionAndCustomUnit,
-          roaDuration = ingestionWith.roaDuration,
-          numDots = numDots,
-          roaDose = ingestionWith.roaDose,
-      )
-    }
-  }
 
   /** Reads once per timeline, then every few minutes while the experience is still ongoing. */
   @OptIn(ExperimentalCoroutinesApi::class)
@@ -382,20 +348,11 @@ constructor(
   val bloodPressureReadingsFlow: StateFlow<List<BloodPressureReading>> =
       combine(
               healthConnectBloodPressureReadingsFlow,
-              experienceRepo.getBloodPressureReadingsFlow(experienceID),
+              // Vitals are the user's own, so they don't belong on someone else's timeline.
+              if (consumerName == YOU) experienceRepo.getBloodPressureReadingsFlow(experienceID)
+              else flowOf(emptyList()),
           ) { fromHealthConnect, legacy ->
-            val legacyReadings = legacy.map {
-              BloodPressureReading(
-                  id =
-                      foo.pilz.freaklog.ui.tabs.journal.experience.LEGACY_BLOOD_PRESSURE_ID_PREFIX +
-                          it.id,
-                  time = it.time,
-                  systolic = it.systolic.toDouble(),
-                  diastolic = it.diastolic.toDouble(),
-                  isEditable = false,
-              )
-            }
-            (fromHealthConnect + legacyReadings).sortedBy { it.time }
+            (fromHealthConnect + legacy.map { it.toReading() }).sortedBy { it.time }
           }
           .flowOn(Dispatchers.Default)
           .stateInVm(viewModelScope, emptyList())

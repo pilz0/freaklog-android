@@ -33,13 +33,12 @@ import foo.pilz.freaklog.data.room.experiences.entities.Experience
 import foo.pilz.freaklog.data.room.experiences.entities.Ingestion
 import foo.pilz.freaklog.data.room.webhooks.IngestionWebhookMessageRepository
 import foo.pilz.freaklog.data.room.webhooks.WebhookRepository
-import foo.pilz.freaklog.data.room.webhooks.entities.IngestionWebhookMessage
 import foo.pilz.freaklog.data.room.webhooks.entities.Webhook
 import foo.pilz.freaklog.di.ApplicationScope
 import foo.pilz.freaklog.ui.main.navigation.graphs.EditIngestionRoute
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.time.IngestionTimePickerOption
+import foo.pilz.freaklog.ui.tabs.journal.experience.getInstantKeeping
 import foo.pilz.freaklog.ui.tabs.search.substance.roa.toPreservedString
-import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import foo.pilz.freaklog.ui.utils.evaluateNumericExpression
 import foo.pilz.freaklog.ui.utils.getInstant
 import foo.pilz.freaklog.ui.utils.getLocalDateTime
@@ -67,7 +66,6 @@ class EditIngestionViewModel
 @Inject
 constructor(
     private val experienceRepo: ExperienceRepository,
-    private val userPreferences: UserPreferences,
     private val webhookService: foo.pilz.freaklog.data.webhook.WebhookService,
     private val webhookRepository: WebhookRepository,
     private val ingestionWebhookMessageRepository: IngestionWebhookMessageRepository,
@@ -109,15 +107,15 @@ constructor(
   var customUnit: CustomUnit? by mutableStateOf(null)
   var ingestionCategory: foo.pilz.freaklog.data.substances.classes.IngestionCategory? by
       mutableStateOf(null)
-  val otherCustomUnits =
+  /** Includes the selected unit, so that the original one stays available after switching. */
+  val matchingCustomUnits =
       experienceRepo
           .getAllCustomUnitsFlow()
           .combine(ingestionFlow) { customUnits, ing ->
             if (ing == null) return@combine emptyList()
             customUnits.filter { customUnit ->
               customUnit.administrationRoute == ing.administrationRoute &&
-                  customUnit.substanceName == ing.substanceName &&
-                  customUnit.id != ing.customUnitId
+                  customUnit.substanceName == ing.substanceName
             }
           }
           .stateIn(
@@ -248,11 +246,6 @@ constructor(
     isEstimate = newIsEstimate
   }
 
-  fun saveClonedIngestionTime(onSaved: () -> Unit = {}) = viewModelScope.launch {
-    userPreferences.saveClonedIngestionTime(ingestion?.time)
-    withContext(Dispatchers.Main) { onSaved() }
-  }
-
   val relevantExperiences: StateFlow<List<ExperienceOption>> =
       localDateTimeStartFlow
           .map {
@@ -283,6 +276,19 @@ constructor(
       )
     private set
 
+  /**
+   * False while a dose field holds text that isn't a number: saving would silently drop the dose.
+   * Empty fields count as unknown.
+   */
+  val isDoseInputReadable: Boolean
+    get() =
+        !isKnown ||
+            (isBlankOrNumeric(dose) &&
+                (!isEstimate || isBlankOrNumeric(estimatedDoseStandardDeviation)))
+
+  private fun isBlankOrNumeric(text: String) =
+      text.isBlank() || evaluateNumericExpression(text) != null
+
   private var isBusy = false
   private var pendingSave: (() -> Unit)? = null
 
@@ -291,7 +297,7 @@ constructor(
    * first.
    */
   fun onDoneClicked(onSaved: () -> Unit) {
-    if (isBusy) return
+    if (isBusy || !isDoseInputReadable) return
     isBusy = true
     viewModelScope.launch {
       try {
@@ -344,27 +350,12 @@ constructor(
     pendingSave = null
   }
 
-  fun onDoneTap(onDone: () -> Unit = {}) {
-    if (isBusy) return
-    isBusy = true
-    viewModelScope.launch {
-      try {
-        performSave()
-        withContext(Dispatchers.Main) { onDone() }
-      } finally {
-        isBusy = false
-      }
-    }
-  }
-
   private suspend fun performSave() {
-    val selectedStartInstant = localDateTimeStartFlow.firstOrNull()?.getInstant() ?: return
-    val selectedEndInstant = localDateTimeEndFlow.firstOrNull()?.getInstant()
-    val timePickerOption = ingestionTimePickerOptionFlow.first()
+    val selectedStartInstant = localDateTimeStartFlow.value.getInstantKeeping(ingestion?.time)
+    val selectedEndInstant = localDateTimeEndFlow.value.getInstantKeeping(ingestion?.endTime)
+    val timePickerOption = ingestionTimePickerOptionFlow.value
     val endTime =
-        if (
-            timePickerOption == IngestionTimePickerOption.TIME_RANGE && selectedEndInstant != null
-        ) {
+        if (timePickerOption == IngestionTimePickerOption.TIME_RANGE) {
           maxOf(selectedStartInstant, selectedEndInstant)
         } else {
           null
@@ -490,80 +481,9 @@ constructor(
   }
 
   fun resendWebhook() {
-    viewModelScope.launch {
-      val currentIngestion = ingestion?.copy() ?: return@launch
-
-      // Launch in external scope to ensure it completes even if screen closes
-      externalScope.launch {
-        val enabled = webhookRepository.getEnabled()
-        if (enabled.isEmpty()) return@launch
-
-        val (displayDose, displayUnits) =
-            try {
-              experienceRepo.getWebhookDisplayValues(currentIngestion)
-            } catch (ce: CancellationException) {
-              throw ce
-            } catch (e: Exception) {
-              android.util.Log.w(
-                  TAG_EDIT,
-                  "Failed to compute webhook display values: ${e.message}",
-                  e,
-              )
-              Pair(currentIngestion.dose, currentIngestion.units)
-            }
-        val route = currentIngestion.administrationRoute.displayText
-
-        for (webhook in enabled) {
-          val template =
-              webhook.template.ifBlank {
-                foo.pilz.freaklog.data.webhook.WebhookService.DEFAULT_TEMPLATE
-              }
-          val user = webhook.displayName.ifBlank { "User" }
-          try {
-            val result =
-                webhookService.sendWebhook(
-                    url = webhook.url,
-                    user = user,
-                    substance = currentIngestion.substanceName,
-                    dose = displayDose,
-                    units = displayUnits,
-                    isEstimate = currentIngestion.isDoseAnEstimate,
-                    route = route,
-                    site = currentIngestion.administrationSite,
-                    note = currentIngestion.notes,
-                    template = template,
-                    isHyperlinked = webhook.isHyperlinked,
-                    formulation = currentIngestion.formulationName,
-                    saltForm = currentIngestion.saltForm,
-                )
-            if (result.success && result.messageId != null) {
-              ingestionWebhookMessageRepository.insertForDestination(
-                  IngestionWebhookMessage(
-                      ingestionId = currentIngestion.id,
-                      webhookId = webhook.id,
-                      messageId = result.messageId,
-                  ),
-                  webhook.url,
-              )
-            } else {
-              android.util.Log.w(
-                  TAG_EDIT,
-                  "Webhook resend failed for \"${webhook.name}\": " +
-                      (result.error?.message ?: "Unknown error"),
-              )
-            }
-          } catch (ce: CancellationException) {
-            throw ce
-          } catch (e: Exception) {
-            android.util.Log.w(
-                TAG_EDIT,
-                "Resend exception for \"${webhook.name}\": ${e.message}",
-                e,
-            )
-          }
-        }
-      }
-    }
+    val currentIngestion = ingestion?.copy() ?: return
+    // External scope: must complete even if the screen closes.
+    externalScope.launch { ingestionWebhookSender.send(listOf(currentIngestion), emptyMap()) }
   }
 }
 

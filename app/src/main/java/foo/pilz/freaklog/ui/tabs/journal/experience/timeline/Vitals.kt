@@ -203,45 +203,29 @@ internal fun downsampleVitals(
   val startEpoch = start.epochSecond
   val maxBucket = max(0, ((end.epochSecond - startEpoch) / bucketSeconds).toInt())
   val bucketCount = maxBucket + 1
-  if (bucketCount <= MAX_POINTS * 2) {
-    val timeSums = LongArray(bucketCount)
-    val valueSums = DoubleArray(bucketCount)
-    val counts = IntArray(bucketCount)
-    for (sample in samples) {
-      val rawIndex = ((sample.time.epochSecond - startEpoch) / bucketSeconds).toInt()
-      val idx = rawIndex.coerceIn(0, maxBucket)
-      timeSums[idx] += sample.time.epochSecond
-      valueSums[idx] += sample.value
-      counts[idx]++
-    }
-    val result = ArrayList<VitalSample>(bucketCount)
-    for (idx in 0 until bucketCount) {
-      val count = counts[idx]
-      if (count > 0) {
-        result.add(
-            VitalSample(
-                time = Instant.ofEpochSecond((timeSums[idx].toDouble() / count).roundToLong()),
-                value = valueSums[idx] / count,
-            )
-        )
-      }
-    }
-    return result
-  }
-  val buckets = java.util.TreeMap<Long, DoubleArray>()
+  val timeSums = LongArray(bucketCount)
+  val valueSums = DoubleArray(bucketCount)
+  val counts = IntArray(bucketCount)
   for (sample in samples) {
-    val key = Duration.between(start, sample.time).seconds / bucketSeconds
-    val acc = buckets.getOrPut(key) { DoubleArray(3) }
-    acc[0] += sample.time.epochSecond.toDouble()
-    acc[1] += sample.value
-    acc[2] += 1.0
+    val rawIndex = ((sample.time.epochSecond - startEpoch) / bucketSeconds).toInt()
+    val idx = rawIndex.coerceIn(0, maxBucket)
+    timeSums[idx] += sample.time.epochSecond
+    valueSums[idx] += sample.value
+    counts[idx]++
   }
-  return buckets.values.map { acc ->
-    VitalSample(
-        time = Instant.ofEpochSecond((acc[0] / acc[2]).roundToLong()),
-        value = acc[1] / acc[2],
-    )
+  val result = ArrayList<VitalSample>(bucketCount)
+  for (idx in 0 until bucketCount) {
+    val count = counts[idx]
+    if (count > 0) {
+      result.add(
+          VitalSample(
+              time = Instant.ofEpochSecond((timeSums[idx].toDouble() / count).roundToLong()),
+              value = valueSums[idx] / count,
+          )
+      )
+    }
   }
+  return result
 }
 
 private val MAX_GAP: Duration = Duration.ofMinutes(5)
