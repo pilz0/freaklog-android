@@ -5,6 +5,7 @@ import foo.pilz.freaklog.data.room.experiences.entities.Ingestion
 import foo.pilz.freaklog.data.substances.classes.roa.DoseUnits
 import foo.pilz.freaklog.ui.tabs.stats.RouteCount
 import java.time.Instant
+import java.time.LocalDate
 import java.time.Period
 import java.time.ZoneId
 import java.time.chrono.IsoChronology
@@ -51,10 +52,12 @@ object SubstanceDosageStatsHelper {
       preferredUnit: String? = null,
       locale: Locale = Locale.getDefault(),
   ): SubstanceDosageStatsModel {
+    // Buckets end at midnight so that each one covers whole days, the last one ending today.
+    val endDate = now.atZone(zone).toLocalDate().plusDays(1)
     val rangeStart =
         when (range) {
           DosageTimeRange.ALL -> ingestions.minOfOrNull { it.time } ?: now
-          else -> now.atZone(zone).minus(range.period ?: Period.ZERO).toInstant()
+          else -> endDate.minus(range.period ?: Period.ZERO).atStartOfDay(zone).toInstant()
         }
     val visible = ingestions.filter { it.time >= rangeStart && it.time < now }.sortedBy { it.time }
     // Doses converted to their family's base unit (mg / ml), custom units resolved first.
@@ -68,7 +71,7 @@ object SubstanceDosageStatsHelper {
             ?: (null to 1.0)
     val unitsUsed = unit?.let(::listOf) ?: baseUnits
     val doses = baseDoses.map { dose -> dose?.second?.takeIf { unit != null }?.div(divisor) }
-    val buckets = buildBuckets(visible, doses, range, rangeStart, now, zone, unit, locale)
+    val buckets = buildBuckets(visible, doses, range, rangeStart, endDate, zone, unit, locale)
     val sessions = visible.map { it.experienceId }.toSet()
     val knownDoses = doses.filterNotNull()
     val totalKnownDose = unit?.let { knownDoses.sum() }
@@ -125,23 +128,22 @@ object SubstanceDosageStatsHelper {
       doses: List<Double?>,
       range: DosageTimeRange,
       start: Instant,
-      end: Instant,
+      endDate: LocalDate,
       zone: ZoneId,
       singleUnit: String?,
       locale: Locale,
   ): List<DosageBucket> {
-    val config = bucketConfig(range, start, end, zone, locale)
-    val count = bucketCount(range, start, end, zone, config.step)
+    val config = bucketConfig(range, start, endDate, zone, locale)
+    val count = bucketCount(range, start, endDate, zone, config.step)
     val labelFormat = formatterFor(config.labelPattern, locale)
     val fullDateFormat = formatterFor("dd MMM yyyy", locale)
     val buckets = ArrayDeque<DosageBucket>()
-    val anchorEnd = end.atZone(zone)
     var ingestionIndex = ingestions.lastIndex
     for (i in 0 until count) {
-      val bucketEnd = anchorEnd.minus(config.step.multipliedBy(i))
-      val bucketStart = anchorEnd.minus(config.step.multipliedBy(i + 1))
-      val bucketStartInstant = bucketStart.toInstant()
-      val bucketEndInstant = bucketEnd.toInstant()
+      val bucketEnd = endDate.minus(config.step.multipliedBy(i))
+      val bucketStart = endDate.minus(config.step.multipliedBy(i + 1))
+      val bucketStartInstant = bucketStart.atStartOfDay(zone).toInstant()
+      val bucketEndInstant = bucketEnd.atStartOfDay(zone).toInstant()
       val sessionIds = mutableSetOf<Int>()
       var bucketKnownDose = 0.0
       var bucketIngestionCount = 0
@@ -182,7 +184,7 @@ object SubstanceDosageStatsHelper {
   private fun bucketConfig(
       range: DosageTimeRange,
       start: Instant,
-      end: Instant,
+      endDate: LocalDate,
       zone: ZoneId,
       locale: Locale,
   ): BucketConfig =
@@ -191,8 +193,9 @@ object SubstanceDosageStatsHelper {
         DosageTimeRange.WEEKS_26 -> BucketConfig(Period.ofWeeks(1), dayMonthPattern(locale))
         DosageTimeRange.MONTHS_12 -> BucketConfig(Period.ofMonths(1), "MMM")
         DosageTimeRange.ALL -> {
-          val days = ChronoUnit.DAYS.between(start.atZone(zone), end.atZone(zone)).coerceAtLeast(1)
-          val months = ChronoUnit.MONTHS.between(start.atZone(zone), end.atZone(zone))
+          val startDate = start.atZone(zone).toLocalDate()
+          val days = ChronoUnit.DAYS.between(startDate, endDate).coerceAtLeast(1)
+          val months = ChronoUnit.MONTHS.between(startDate, endDate)
           when {
             days <= 60 -> BucketConfig(Period.ofDays(1), dayMonthPattern(locale))
             months <= 18 -> BucketConfig(Period.ofWeeks(1), dayMonthPattern(locale))
@@ -216,7 +219,7 @@ object SubstanceDosageStatsHelper {
   private fun bucketCount(
       range: DosageTimeRange,
       start: Instant,
-      end: Instant,
+      endDate: LocalDate,
       zone: ZoneId,
       step: Period,
   ): Int =
@@ -225,10 +228,13 @@ object SubstanceDosageStatsHelper {
         DosageTimeRange.WEEKS_26 -> 26
         DosageTimeRange.MONTHS_12 -> 12
         DosageTimeRange.ALL -> {
-          val anchorEnd = end.atZone(zone)
           var count = 0
           while (
-              anchorEnd.minus(step.multipliedBy(count)).toInstant().isAfter(start) && count < 200
+              endDate
+                  .minus(step.multipliedBy(count))
+                  .atStartOfDay(zone)
+                  .toInstant()
+                  .isAfter(start) && count < 200
           ) {
             count++
           }
