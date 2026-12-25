@@ -25,7 +25,7 @@ import androidx.compose.runtime.Composable
 fun OptionalDosageUnitDisclaimer(substanceName: String) {
   when (substanceName) {
     "Alcohol" -> {
-      Text(text = "The dosages are given in mg of pure Ethanol.")
+      Text(text = "The dosages are given in g of pure Ethanol.")
     }
   }
 }
