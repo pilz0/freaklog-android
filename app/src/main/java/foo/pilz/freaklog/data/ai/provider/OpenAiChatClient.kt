@@ -30,9 +30,7 @@ class OpenAiChatClient(private val endpoint: AiEndpoint) : AiChatClient {
     var finishReason: String? = null
     AiHttp.postSse(AiHttp.join(endpoint.baseUrl, "chat/completions"), headers(), buildBody(request))
         .collect { event ->
-          val data = event.data.trim()
-          if (data == "[DONE]" || data.isEmpty()) return@collect
-          val chunk = AiHttp.parseJsonObject(data)
+          val chunk = AiHttp.parseJsonObject(event.data)
           // LiteLLM and others send explicit nulls ("error": null); Android's optString turns them
           // into "null".
           chunk
@@ -56,8 +54,18 @@ class OpenAiChatClient(private val endpoint: AiEndpoint) : AiChatClient {
             emit(AiStreamEvent.TextDelta(content))
           }
           AiJson.objects(delta.optJSONArray("tool_calls")).forEachIndexed { position, fragment ->
-            val pending = calls.getOrPut(fragment.optInt("index", position)) { PendingCall() }
-            fragment.stringOrNull("id")?.let { pending.id = it }
+            val id = fragment.stringOrNull("id")
+            val knownId = calls[position]?.id
+            // Gemini's OpenAI endpoint streams parallel calls in separate chunks without an index;
+            // there a new id means a new call.
+            val index =
+                when {
+                  fragment.has("index") -> fragment.optInt("index", position)
+                  id != null && knownId != null && id != knownId -> calls.lastKey() + 1
+                  else -> position
+                }
+            val pending = calls.getOrPut(index) { PendingCall() }
+            id?.let { pending.id = it }
             val function = fragment.optJSONObject("function") ?: return@forEachIndexed
             function.stringOrNull("name")?.let { pending.name = it }
             when (val arguments = function.opt("arguments")) {
@@ -118,6 +126,7 @@ class OpenAiChatClient(private val endpoint: AiEndpoint) : AiChatClient {
         if (!isReasoning) request.temperature?.let { put("temperature", it) }
         val messages =
             JSONArray().put(JSONObject().put("role", "system").put("content", request.system))
+        val echoReasoning = needsReasoningEcho()
         var assistantIdx = 0
         var lastToolCallIds: List<String> = emptyList()
         request.messages.forEach { message ->
@@ -133,7 +142,10 @@ class OpenAiChatClient(private val endpoint: AiEndpoint) : AiChatClient {
                     call.id?.takeIf { it.isNotBlank() } ?: "call_${currentIdx}_$callIdx"
                   }
               lastToolCallIds = resolvedIds
-              toMessages(message, currentIdx, resolvedIds).forEach { messages.put(it) }
+              toMessages(message, currentIdx, resolvedIds).forEach {
+                if (echoReasoning) it.put("reasoning_content", message.thinking)
+                messages.put(it)
+              }
             }
             is AiMessage.ToolResults -> {
               toMessages(message, assistantIdx, lastToolCallIds).forEach { messages.put(it) }
@@ -164,9 +176,18 @@ class OpenAiChatClient(private val endpoint: AiEndpoint) : AiChatClient {
         }
       }
 
+  private fun isHost(host: String): Boolean =
+      runCatching { URI(endpoint.baseUrl.trim()).host }.getOrNull().equals(host, ignoreCase = true)
+
+  /**
+   * DeepSeek's thinking mode answers HTTP 400 when a request with tools leaves out the
+   * `reasoning_content` of earlier replies. Strict servers such as Mistral reject the unknown
+   * field, so only DeepSeek gets it.
+   */
+  private fun needsReasoningEcho(): Boolean = isHost("api.deepseek.com")
+
   private fun isOfficialReasoningModel(model: String): Boolean {
-    val host = runCatching { URI(endpoint.baseUrl.trim()).host }.getOrNull() ?: return false
-    if (!host.equals("api.openai.com", ignoreCase = true)) return false
+    if (!isHost("api.openai.com")) return false
     val m = model.trim().lowercase(Locale.ROOT)
     return m.startsWith("o1") || m.startsWith("o3") || m.startsWith("o4") || m.startsWith("gpt-5")
   }

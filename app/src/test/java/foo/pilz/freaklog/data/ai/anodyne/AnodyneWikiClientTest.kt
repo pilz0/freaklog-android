@@ -307,4 +307,10 @@ class AnodyneWikiClientTest {
       // Expected bounded-recursion rejection.
     }
   }
+
+  @Test
+  fun cleanKeepsDosesBetweenComparisonSigns() {
+    assertThat(AnodyneWikiClient.clean("Light <10 mg, <b>strong</b> >50 mg<br/>"))
+        .isEqualTo("Light <10 mg, strong >50 mg")
+  }
 }

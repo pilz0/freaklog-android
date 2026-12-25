@@ -78,7 +78,7 @@ class AiChatViewModelTest {
   }
 
   private fun createViewModel(conversation: AiConversation): AiChatViewModel {
-    coEvery { repository.createChatSession(any(), any(), any()) } returns
+    coEvery { repository.createChatSession(any(), any()) } returns
         AiChatSessionResult.Ready(conversation, testProfile, "Context", "cfg-1")
     coEvery { repository.currentSessionConfigKey() } returns "cfg-1"
 
@@ -113,7 +113,6 @@ class AiChatViewModelTest {
       runTest(testDispatcher) {
         val conversation = mockk<AiConversation>()
         every { conversation.messages } returns emptyList()
-        every { conversation.isLastTurnInHistory } returns false
         // First turn fails before any text
         every { conversation.send("Hello", any()) } returns
             flow { throw AiException("Network error") }
@@ -143,7 +142,6 @@ class AiChatViewModelTest {
       runTest(testDispatcher) {
         val conversation = mockk<AiConversation>()
         every { conversation.messages } returns emptyList()
-        every { conversation.isLastTurnInHistory } returns true
         // First turn succeeds with text
         every { conversation.send("Turn 1", any()) } returns
             flowOf(AiTurnEvent.TextDelta("Answer 1"), AiTurnEvent.Completed("Answer 1"))
@@ -165,7 +163,6 @@ class AiChatViewModelTest {
       runTest(testDispatcher) {
         val conversation = mockk<AiConversation>()
         every { conversation.messages } returns emptyList()
-        every { conversation.isLastTurnInHistory } returns true
         val call = AiToolCall("call1", "tool", emptyMap())
         every { conversation.send("Use tool", any()) } returns
             flowOf(
@@ -202,7 +199,7 @@ class AiChatViewModelTest {
         assertThat(last.thinking).isEqualTo("step 1")
         assertThat(last.text).isEqualTo("Final answer")
         assertThat(last.isThinking).isEqualTo(false)
-        io.mockk.coVerify(atLeast = 1) { historyStore.upsert(any()) }
+        io.mockk.coVerify(timeout = 5_000, atLeast = 1) { historyStore.upsert(any()) }
       }
 
   @Test
@@ -231,14 +228,13 @@ class AiChatViewModelTest {
                         ),
                     ),
                 history = listOf(SavedAiMessage.User("Old prompt", turnId = "u1")),
-                lastTurnInHistory = true,
             )
         coEvery { historyStore.latestForExperience(9) } returns saved
         val conversation = mockk<AiConversation>(relaxed = true)
         every { conversation.rollbackFromAnyTurn(listOf("u1"), 0) } returns "Old prompt"
         every { conversation.send("New prompt", any()) } returns
             flowOf(AiTurnEvent.TextDelta("New answer"), AiTurnEvent.Completed("New answer"))
-        coEvery { repository.createChatSession(9, any(), any()) } returns
+        coEvery { repository.createChatSession(9, any()) } returns
             AiChatSessionResult.Ready(conversation, testProfile, "This experience: Trip", "cfg-1")
         coEvery { repository.currentSessionConfigKey() } returns "cfg-1"
 
@@ -255,5 +251,51 @@ class AiChatViewModelTest {
 
         val msgs = vm.uiState.value.items.filterIsInstance<ChatItem.Message>()
         assertThat(msgs.map { it.text }).isEqualTo(listOf("New prompt", "New answer"))
+      }
+
+  private fun savedSession(updatedAt: Long, vararg questions: String) =
+      SavedAiChatSession(
+          id = "sess-9",
+          title = questions.first(),
+          experienceId = 9,
+          updatedAtEpochMs = updatedAt,
+          items =
+              questions.map { SavedChatItem(type = "message", id = it, text = it, isUser = true) },
+          history = questions.map { SavedAiMessage.User(it, turnId = it) },
+      )
+
+  private fun AiChatViewModel.texts() =
+      uiState.value.items.filterIsInstance<ChatItem.Message>().map { it.text }
+
+  @Test
+  fun `reopening the journal assistant keeps a chat loaded from an experience`() =
+      runTest(testDispatcher) {
+        val vm = createViewModel(mockk<AiConversation>(relaxed = true))
+        coEvery { historyStore.getSession("sess-9") } returns savedSession(100L, "q1")
+        vm.loadSession("sess-9")
+        advanceUntilIdle()
+
+        vm.initialize(null)
+        advanceUntilIdle()
+        assertThat(vm.texts()).isEqualTo(listOf("q1"))
+
+        // A new chat belongs to the screen again, here the journal.
+        vm.clearChat()
+        advanceUntilIdle()
+        assertThat(vm.uiState.value.suggestionPrompts).isEqualTo(AiChatUiState.JOURNAL_SUGGESTIONS)
+      }
+
+  @Test
+  fun `reopening reloads a chat that another screen continued`() =
+      runTest(testDispatcher) {
+        val vm = createViewModel(mockk<AiConversation>(relaxed = true))
+        coEvery { historyStore.getSession("sess-9") } returns savedSession(100L, "q1")
+        vm.loadSession("sess-9")
+        advanceUntilIdle()
+
+        coEvery { historyStore.getSession("sess-9") } returns savedSession(200L, "q1", "q2")
+        vm.initialize(null)
+        advanceUntilIdle()
+        assertThat(vm.texts()).isEqualTo(listOf("q1", "q2"))
       }
 }

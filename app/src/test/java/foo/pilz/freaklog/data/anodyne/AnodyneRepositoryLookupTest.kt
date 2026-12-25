@@ -15,6 +15,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -142,5 +143,33 @@ class AnodyneRepositoryLookupTest {
     assertThat(repository.lookup("β-PVP").getOrNull()?.title).isEqualTo("β-PVP")
     assertThat(repository.cachedLookup("α-PVP")?.title).isEqualTo("α-PVP")
     assertThat(repository.cachedLookup("β-PVP")?.title).isEqualTo("β-PVP")
+  }
+
+  @Test
+  fun userNotesAreNotCachedWhenTheConnectionDrops() = runBlocking {
+    var online = false
+    server.dispatcher =
+        object : Dispatcher() {
+          private fun json(body: String) =
+              MockResponse().setHeader("Content-Type", "application/json").setBody(body)
+
+          override fun dispatch(request: RecordedRequest): MockResponse =
+              when (request.path) {
+                "/api/index/user" -> json("""{"Entries":[{"Title":"Alice"},{"Title":"Bob"}]}""")
+                "/api/user/Alice" ->
+                    json("""{"Title":"Alice","Substances":[{"Name":"LSD","Notes":"Clear"}]}""")
+                else ->
+                    if (online) {
+                      json("""{"Title":"Bob","Substances":[{"Name":"LSD","Notes":"Strong"}]}""")
+                    } else {
+                      MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                    }
+              }
+        }
+    assertThat(repository.getUserNotes(listOf("LSD")).isFailure).isTrue()
+
+    online = true
+    assertThat(repository.getUserNotes(listOf("LSD")).getOrNull()?.map { it.user })
+        .isEqualTo(listOf("Alice", "Bob"))
   }
 }

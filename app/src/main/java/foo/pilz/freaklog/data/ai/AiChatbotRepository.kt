@@ -113,7 +113,6 @@ constructor(
   suspend fun createChatSession(
       experienceId: Int?,
       initialHistory: List<AiMessage> = emptyList(),
-      initialLastTurnInHistory: Boolean? = null,
   ): AiChatSessionResult {
     val enabled = userPreferences.aiAssistantEnabledFlow.firstOrNull() ?: false
     if (!enabled) {
@@ -161,11 +160,7 @@ constructor(
               maxOutputTokens = profile.maxOutputTokens,
               executeTool = { call -> tools.execute(call.name, call.args) },
               temperature = profile.temperature,
-              initialState =
-                  foo.pilz.freaklog.data.ai.provider.AiConversationState(
-                      history = initialHistory,
-                      lastTurnInHistory = initialLastTurnInHistory,
-                  ),
+              initialHistory = initialHistory,
           )
       val label =
           context?.details?.experience?.title?.let { "This experience: $it" } ?: "Whole journal"

@@ -96,8 +96,11 @@ class AnodyneWikiClient @Inject constructor() {
           append(text, start, text.length)
           break
         }
-        append(text, start, opening)
-        start = closing + 1
+        // "light <10 mg, strong >50 mg" has no tag; dropping that text would change the dose.
+        val next = text[opening + 1]
+        val isTag = next in 'a'..'z' || next in 'A'..'Z' || next == '/' || next == '!'
+        append(text, start, if (isTag) opening else opening + 1)
+        start = if (isTag) closing + 1 else opening + 1
       }
     }
 

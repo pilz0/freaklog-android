@@ -16,6 +16,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filterNot
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
@@ -42,7 +43,9 @@ object AiHttp {
 
   /**
    * POSTs [body] and streams the response as server-sent events. A plain JSON response (a server
-   * that ignored `stream: true`) arrives as a single event with a null name.
+   * that ignored `stream: true`) arrives as a single event with a null name. Blank events and the
+   * `[DONE]` marker are dropped: OpenAI-style servers send it, and so does vLLM's Anthropic
+   * endpoint.
    */
   fun postSse(url: String, headers: Map<String, String>, body: JSONObject): Flow<SseEvent> =
       flow {
@@ -68,6 +71,7 @@ object AiHttp {
               }
             }
           }
+          .filterNot { it.data.isBlank() || it.data.trim() == "[DONE]" }
           .flowOn(Dispatchers.IO)
 
   const val MAX_JSON_NESTING_DEPTH = 64
@@ -177,14 +181,12 @@ object AiHttp {
   private fun send(conn: HttpURLConnection, body: JSONObject) {
     conn.doOutput = true
     conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-    mapNetworkErrors(conn) {
-      OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
-    }
+    OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body.toString()) }
   }
 
   /** Returns the body of a 2xx response or throws a readable [AiException]. */
   private fun responseStream(conn: HttpURLConnection): InputStream {
-    val code = mapNetworkErrors(conn) { conn.responseCode }
+    val code = conn.responseCode
     if (code in 200..299) return conn.inputStream
     val body =
         try {
@@ -240,14 +242,6 @@ object AiHttp {
     }
   }
 
-  internal inline fun <T> mapNetworkErrors(conn: HttpURLConnection, block: () -> T): T {
-    try {
-      return block()
-    } catch (e: IOException) {
-      throw describeNetworkError(e, conn.url.host)
-    }
-  }
-
   private fun describeNetworkError(e: IOException, host: String): IOException =
       when (e) {
         is AiException -> e
@@ -279,7 +273,8 @@ object AiHttp {
 
   /**
    * Runs a blocking [block] on [conn] and disconnects the connection as soon as the calling
-   * coroutine is cancelled, so a read that is stuck waiting for tokens returns immediately.
+   * coroutine is cancelled, so a read that is stuck waiting for tokens returns immediately. Network
+   * errors at any point, also in the middle of a stream, become readable [AiException]s.
    */
   internal suspend fun <T> withDisconnectOnCancel(
       conn: HttpURLConnection,
@@ -302,7 +297,7 @@ object AiHttp {
       conn.disconnect()
       // A read aborted by disconnect() surfaces as an IOException; report the cancellation instead.
       coroutineContext.ensureActive()
-      throw e
+      throw describeNetworkError(e, conn.url.host)
     } finally {
       watcher.cancel()
     }

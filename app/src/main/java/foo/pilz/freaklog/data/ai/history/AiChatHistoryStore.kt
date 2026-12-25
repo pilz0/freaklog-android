@@ -15,6 +15,7 @@ import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,7 +38,6 @@ data class SavedAiChatSession(
     val updatedAtEpochMs: Long,
     val items: List<SavedChatItem>,
     val history: List<SavedAiMessage>,
-    val lastTurnInHistory: Boolean? = null,
 )
 
 @Serializable
@@ -270,13 +270,15 @@ internal constructor(
 
   suspend fun clearAll() {
     mutex.withLock {
-      withContext(Dispatchers.IO) {
-        if (file.exists()) file.delete()
-        val tmp = File(file.parentFile, "${file.name}.tmp")
-        if (tmp.exists()) tmp.delete()
+      withContext(NonCancellable + Dispatchers.IO) {
+        file.delete()
+        // The temporary file and unreadable histories that were set aside.
+        file.parentFile
+            ?.listFiles { sibling -> sibling.name.startsWith("${file.name}.") }
+            ?.forEach { it.delete() }
+        loaded = true
+        sessionsState.value = emptyList()
       }
-      loaded = true
-      sessionsState.value = emptyList()
     }
   }
 
@@ -296,7 +298,10 @@ internal constructor(
           if (raw.isBlank()) return@withContext LoadOutcome.Loaded(emptyList())
           val decrypted =
               cipher.decrypt(raw)
-                  ?: return@withContext LoadOutcome.Unreadable("Failed to decrypt chat history")
+                  ?: return@withContext LoadOutcome.Unreadable(
+                      "Failed to decrypt chat history",
+                      isPermanent = cipher.isPermanentlyUnreadable(raw),
+                  )
           try {
             LoadOutcome.Loaded(
                 json
@@ -305,9 +310,9 @@ internal constructor(
                     .take(MAX_SESSIONS)
             )
           } catch (e: SerializationException) {
-            LoadOutcome.Unreadable("Failed to parse chat history", e)
+            LoadOutcome.Unreadable("Failed to parse chat history", e, isPermanent = true)
           } catch (e: IllegalArgumentException) {
-            LoadOutcome.Unreadable("Failed to decode chat history", e)
+            LoadOutcome.Unreadable("Failed to decode chat history", e, isPermanent = true)
           }
         }
     return when (result) {
@@ -317,7 +322,10 @@ internal constructor(
         result.sessions
       }
       is LoadOutcome.Unreadable -> {
-        if (throwOnUnreadable) throw IOException(result.message, result.cause)
+        if (throwOnUnreadable) {
+          if (!result.isPermanent) throw IOException(result.message, result.cause)
+          setUnreadableFileAside()
+        }
         emptyList()
       }
     }
@@ -326,11 +334,27 @@ internal constructor(
   private sealed interface LoadOutcome {
     data class Loaded(val sessions: List<SavedAiChatSession>) : LoadOutcome
 
-    data class Unreadable(val message: String, val cause: Throwable? = null) : LoadOutcome
+    data class Unreadable(
+        val message: String,
+        val cause: Throwable? = null,
+        val isPermanent: Boolean = false,
+    ) : LoadOutcome
   }
 
-  private suspend fun writeLocked(sessions: List<SavedAiChatSession>) {
+  /** Otherwise no chat could ever be saved again. The old file is kept until [clearAll]. */
+  private suspend fun setUnreadableFileAside() {
     withContext(Dispatchers.IO) {
+      val aside = File(file.parentFile, "${file.name}.unreadable-${System.currentTimeMillis()}")
+      if (!file.renameTo(aside)) throw IOException("Failed to set unreadable chat history aside")
+    }
+  }
+
+  /**
+   * Not cancellable: if leaving the screen stopped this between the file and [sessionsState], the
+   * next write would start from the stale list and drop the chat that was just saved.
+   */
+  private suspend fun writeLocked(sessions: List<SavedAiChatSession>) {
+    withContext(NonCancellable + Dispatchers.IO) {
       val encoded = cipher.encrypt(json.encodeToString(sessions))
       file.parentFile?.mkdirs()
       val tmp = File(file.parentFile, "${file.name}.tmp")
@@ -339,9 +363,9 @@ internal constructor(
         tmp.copyTo(file, overwrite = true)
         tmp.delete()
       }
+      loaded = true
+      sessionsState.value = sessions
     }
-    loaded = true
-    sessionsState.value = sessions
   }
 
   private fun trimSessionAtTurnBoundary(session: SavedAiChatSession): SavedAiChatSession {
@@ -353,7 +377,6 @@ internal constructor(
             ?: return session.copy(
                 history = emptyList(),
                 items = emptyList(),
-                lastTurnInHistory = false,
             )
     val droppedUserCount = history.take(boundary).count { it is SavedAiMessage.User }
     val keptHistory = history.subList(boundary, history.size)
@@ -366,8 +389,6 @@ internal constructor(
     return session.copy(
         items = keptItems,
         history = keptHistory,
-        lastTurnInHistory =
-            session.lastTurnInHistory ?: keptHistory.any { it is SavedAiMessage.User },
     )
   }
 

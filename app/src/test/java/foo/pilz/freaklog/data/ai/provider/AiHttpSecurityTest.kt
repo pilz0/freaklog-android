@@ -10,6 +10,9 @@ import assertk.assertions.messageContains
 import foo.pilz.freaklog.data.ai.profiles.isInsecureRemoteUrl
 import java.io.BufferedReader
 import java.io.StringReader
+import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.net.URL
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
@@ -111,5 +114,14 @@ class AiHttpSecurityTest {
       AiHttp.validateJsonNesting(excessivelyNested, maxDepth = 64)
     }
     assertThat(AiJson.parseArguments(excessivelyNested).length()).isEqualTo(0)
+  }
+
+  @Test
+  fun timeoutInTheMiddleOfAStreamIsReadable() = runBlocking {
+    val conn = URL("https://provider.example/v1").openConnection() as HttpURLConnection
+    assertFailure {
+          AiHttp.withDisconnectOnCancel(conn) { throw SocketTimeoutException("timeout") }
+        }
+        .messageContains("provider.example didn't answer in time")
   }
 }

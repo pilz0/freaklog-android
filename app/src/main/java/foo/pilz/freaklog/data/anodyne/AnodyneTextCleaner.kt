@@ -6,7 +6,9 @@ object AnodyneTextCleaner {
   /** `{xeff 'name'}` or `{wkp 'article' 'shown text'}`: the wiki shows the last argument. */
   private val MACRO_WITH_TEXT = Regex("""\{(\w+)((?:\s+'[^']*')+)\s*\}""")
   private val MACRO_ARG = Regex("""'([^']*)'""")
-  private val HTML_TAG_PATTERN = Regex("""<[^>]+>""")
+
+  /** Only real tags: in "light <10 mg, strong >50 mg" the text between the signs must stay. */
+  private val HTML_TAG_PATTERN = Regex("""<[a-zA-Z/!][^>]*>""")
   private val WHITESPACE = Regex("""\s+""")
   private val SUBSCRIPT_MAP =
       mapOf(

@@ -325,13 +325,15 @@ class AnthropicMessagesClient(private val endpoint: AiEndpoint) : AiChatClient {
   /**
    * Builds the assistant message from the streamed blocks. After a server-side fallback, the
    * declined attempt's thinking and tool_use blocks before the last `fallback` marker are not
-   * echoed back; its text is kept.
+   * echoed back; its text is kept. Blank text blocks (models send them before tool calls) are
+   * dropped, because the API rejects them in the next request.
    */
   private fun toAssistant(all: List<JSONObject>): AiMessage.Assistant {
     val boundary = all.indexOfLast { it.optString("type") == "fallback" }
     val kept = all.filterIndexed { index, block ->
       val type = block.optString("type")
-      type in ECHO_TYPES && (index > boundary || type == "text")
+      if (type == "text") block.optString("text").isNotBlank()
+      else type in ECHO_TYPES && index > boundary
     }
     val text =
         kept.filter { it.optString("type") == "text" }.joinToString("") { it.optString("text") }

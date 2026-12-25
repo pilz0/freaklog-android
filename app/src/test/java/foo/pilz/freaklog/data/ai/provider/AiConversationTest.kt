@@ -189,24 +189,13 @@ class AiConversationTest {
   }
 
   @Test
-  fun rollbackLastTurnReturnsTheUserText() = runTest {
-    val client = ScriptedClient(text("one"), text("two"))
-    val chat = conversation(client)
-    chat.send("first").toList()
-    chat.send("second").toList()
-    assertThat(chat.rollbackLastTurn()).isEqualTo("second")
-    assertThat(chat.messages).containsExactly(AiMessage.User("first"), AiMessage.Assistant("one"))
-  }
-
-  @Test
-  fun retryAfterAFailureBeforeAnyTextKeepsTheEarlierTurn() = runTest {
+  fun failureBeforeAnyTextKeepsTheEarlierTurn() = runTest {
     // The second reply ends without a Completed event, so the turn fails before any text.
     val client = ScriptedClient(text("first answer"), emptyList())
     val chat = conversation(client)
     chat.send("first").toList()
     assertFailure { chat.send("second").toList() }.isInstanceOf(AiException::class)
 
-    assertThat(chat.rollbackLastTurn()).isNull()
     assertThat(chat.messages)
         .containsExactly(AiMessage.User("first"), AiMessage.Assistant("first answer"))
   }
@@ -324,16 +313,29 @@ class AiConversationTest {
   }
 
   @Test
-  fun rollbackToUserMessageRemovesThatTurnAndFollowingHistory() = runTest {
+  fun rollbackRemovesThatTurnAndFollowingHistory() = runTest {
     val client = ScriptedClient(text("first reply"), text("second reply"), text("third reply"))
     val chat = conversation(client)
+    // The same question three times: only the ids tell the turns apart.
+    chat.send("q", turnId = "t1").toList()
+    chat.send("q", turnId = "t2").toList()
+    chat.send("q", turnId = "t3").toList()
+
+    assertThat(chat.rollbackToTurn("unknown", 0)).isNull()
+    assertThat(chat.rollbackToTurn("t2", 0)).isEqualTo("q")
+    assertThat(chat.messages)
+        .containsExactly(AiMessage.User("q", "t1"), AiMessage.Assistant("first reply"))
+  }
+
+  @Test
+  fun rollbackFallsBackToThePositionForHistoryWithoutIds() = runTest {
+    val chat = conversation(ScriptedClient(text("first reply"), text("second reply")))
     chat.send("q1").toList()
     chat.send("q2").toList()
-    chat.send("q3").toList()
 
-    assertThat(chat.rollbackToUserMessage(1)).isEqualTo("q2")
+    assertThat(chat.rollbackToTurn("t2", 5)).isNull()
+    assertThat(chat.rollbackToTurn("t2", 1)).isEqualTo("q2")
     assertThat(chat.messages)
         .containsExactly(AiMessage.User("q1"), AiMessage.Assistant("first reply"))
-    assertThat(chat.rollbackToUserMessage(5)).isNull()
   }
 }

@@ -78,4 +78,12 @@ class AnodyneTextCleanerTest {
         ),
     )
   }
+
+  @Test
+  fun cleanKeepsDosesBetweenComparisonSigns() {
+    assertEquals(
+        "Light <10 mg, strong >50 mg",
+        AnodyneTextCleaner.clean("Light <10 mg, <b>strong</b> >50 mg<br/>"),
+    )
+  }
 }
