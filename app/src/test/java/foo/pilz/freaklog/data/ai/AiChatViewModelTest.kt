@@ -78,7 +78,7 @@ class AiChatViewModelTest {
   }
 
   private fun createViewModel(conversation: AiConversation): AiChatViewModel {
-    coEvery { repository.createChatSession(any(), any(), any()) } returns
+    coEvery { repository.createChatSession(any(), any()) } returns
         AiChatSessionResult.Ready(conversation, testProfile, "Context", "cfg-1")
     coEvery { repository.currentSessionConfigKey() } returns "cfg-1"
 
@@ -113,7 +113,6 @@ class AiChatViewModelTest {
       runTest(testDispatcher) {
         val conversation = mockk<AiConversation>()
         every { conversation.messages } returns emptyList()
-        every { conversation.isLastTurnInHistory } returns false
         // First turn fails before any text
         every { conversation.send("Hello", any()) } returns
             flow { throw AiException("Network error") }
@@ -143,7 +142,6 @@ class AiChatViewModelTest {
       runTest(testDispatcher) {
         val conversation = mockk<AiConversation>()
         every { conversation.messages } returns emptyList()
-        every { conversation.isLastTurnInHistory } returns true
         // First turn succeeds with text
         every { conversation.send("Turn 1", any()) } returns
             flowOf(AiTurnEvent.TextDelta("Answer 1"), AiTurnEvent.Completed("Answer 1"))
@@ -165,7 +163,6 @@ class AiChatViewModelTest {
       runTest(testDispatcher) {
         val conversation = mockk<AiConversation>()
         every { conversation.messages } returns emptyList()
-        every { conversation.isLastTurnInHistory } returns true
         val call = AiToolCall("call1", "tool", emptyMap())
         every { conversation.send("Use tool", any()) } returns
             flowOf(
@@ -231,14 +228,13 @@ class AiChatViewModelTest {
                         ),
                     ),
                 history = listOf(SavedAiMessage.User("Old prompt", turnId = "u1")),
-                lastTurnInHistory = true,
             )
         coEvery { historyStore.latestForExperience(9) } returns saved
         val conversation = mockk<AiConversation>(relaxed = true)
         every { conversation.rollbackFromAnyTurn(listOf("u1"), 0) } returns "Old prompt"
         every { conversation.send("New prompt", any()) } returns
             flowOf(AiTurnEvent.TextDelta("New answer"), AiTurnEvent.Completed("New answer"))
-        coEvery { repository.createChatSession(9, any(), any()) } returns
+        coEvery { repository.createChatSession(9, any()) } returns
             AiChatSessionResult.Ready(conversation, testProfile, "This experience: Trip", "cfg-1")
         coEvery { repository.currentSessionConfigKey() } returns "cfg-1"
 

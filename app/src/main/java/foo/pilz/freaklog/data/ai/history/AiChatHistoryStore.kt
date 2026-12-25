@@ -38,7 +38,6 @@ data class SavedAiChatSession(
     val updatedAtEpochMs: Long,
     val items: List<SavedChatItem>,
     val history: List<SavedAiMessage>,
-    val lastTurnInHistory: Boolean? = null,
 )
 
 @Serializable
@@ -358,7 +357,6 @@ internal constructor(
             ?: return session.copy(
                 history = emptyList(),
                 items = emptyList(),
-                lastTurnInHistory = false,
             )
     val droppedUserCount = history.take(boundary).count { it is SavedAiMessage.User }
     val keptHistory = history.subList(boundary, history.size)
@@ -371,8 +369,6 @@ internal constructor(
     return session.copy(
         items = keptItems,
         history = keptHistory,
-        lastTurnInHistory =
-            session.lastTurnInHistory ?: keptHistory.any { it is SavedAiMessage.User },
     )
   }
 

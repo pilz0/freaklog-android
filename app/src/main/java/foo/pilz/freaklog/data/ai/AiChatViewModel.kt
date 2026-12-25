@@ -285,7 +285,6 @@ constructor(
     val existingChat = conversation
     val existingItems = _uiState.value.items
     val savedHistory = existingChat?.messages.orEmpty()
-    val savedLastTurn = existingChat?.isLastTurnInHistory
     contextJob?.cancel()
     sessionToken++
     val token = sessionToken
@@ -294,7 +293,6 @@ constructor(
           repository.createChatSession(
               experienceId = experienceId,
               initialHistory = savedHistory,
-              initialLastTurnInHistory = savedLastTurn,
           )
       if (token != sessionToken || auth.shouldLock.value || _uiState.value.isAssistantBusy) {
         return@launch
@@ -404,18 +402,10 @@ constructor(
       )
     }
     val restoredHistory = saved.history.map { it.toAiMessage() }
-    val inferredLastTurn =
-        saved.lastTurnInHistory
-            ?: (restoredHistory.any { it is foo.pilz.freaklog.data.ai.provider.AiMessage.User } &&
-                saved.items.count { it.isUser } ==
-                    restoredHistory.count {
-                      it is foo.pilz.freaklog.data.ai.provider.AiMessage.User
-                    })
     val result =
         repository.createChatSession(
             experienceId = saved.experienceId,
             initialHistory = restoredHistory,
-            initialLastTurnInHistory = inferredLastTurn,
         )
     if (token != sessionToken || auth.shouldLock.value) return
     applySessionResult(result, restoredItems = saved.items.map { it.toChatItem() })
@@ -605,7 +595,6 @@ constructor(
     val title = firstUser.text.trim().replace('\n', ' ').take(48).ifBlank { "Chat" }
     val sessionExperienceId = experienceId
     val messages = chat.messages
-    val lastTurnInHistory = chat.isLastTurnInHistory
     val now = System.currentTimeMillis()
     sessionSavedAtMs = now
     // Serializing long tool results takes a while, so it stays off the main thread; leaving the
@@ -623,7 +612,6 @@ constructor(
                   updatedAtEpochMs = now,
                   items = state.items.map { it.toSaved() },
                   history = messages.map { it.toSaved() },
-                  lastTurnInHistory = lastTurnInHistory,
               )
           )
         } catch (e: Exception) {
