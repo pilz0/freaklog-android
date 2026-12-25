@@ -55,6 +55,10 @@ class CustomSubstanceRepository @Inject constructor(private val dao: ExperienceD
   suspend fun renameCustom(oldName: String, newName: String): Boolean =
       dao.renameCustomSubstance(oldName, newName)
 
+  /** False when [newName] is already taken; see [ExperienceDao.renameCustomSubstanceDraft]. */
+  suspend fun renameDraft(oldName: String, newName: String): Boolean =
+      dao.renameCustomSubstanceDraft(oldName, newName)
+
   suspend fun setAllRoaDoseUnits(substanceId: Int, units: String) =
       dao.setAllCustomRoaDoseUnits(substanceId, units)
 

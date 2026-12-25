@@ -1136,6 +1136,20 @@ interface ExperienceDao {
     return true
   }
 
+  /**
+   * Renames a custom substance that is still being created. Nothing refers to it yet, so existing
+   * references to a name typed on the way to the final one (custom units, interactions, …) stay
+   * with that name. Returns false, changing nothing, when [new] is already taken.
+   */
+  @Transaction
+  suspend fun renameCustomSubstanceDraft(old: String, new: String): Boolean {
+    if (old == new || new.isBlank()) return true
+    if (isSubstanceNameInUse(new)) return false
+    renameCustomSubstanceRow(old, new)
+    renameSubstanceCompanion(old, new)
+    return true
+  }
+
   @Query("UPDATE customroadose SET units = :new WHERE customSubstanceId = :substanceId")
   suspend fun setAllCustomRoaDoseUnits(substanceId: Int, new: String)
 

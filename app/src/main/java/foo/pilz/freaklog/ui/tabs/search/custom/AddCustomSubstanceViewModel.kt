@@ -104,7 +104,7 @@ constructor(
       // A name that is already taken keeps the old one until the user types a free name.
       val name =
           if (current.name != newName && newName.isNotBlank()) {
-            if (customRepo.renameCustom(current.name, newName)) newName else current.name
+            if (customRepo.renameDraft(current.name, newName)) newName else current.name
           } else {
             current.name
           }
