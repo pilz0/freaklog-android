@@ -406,34 +406,36 @@ fun CustomDurationEditorScreen(
                         end = spacing.sm,
                     ),
             )
+            // Copied tiers keep the unit of their source
+            val doseUnit = roaDose.units?.ifBlank { null } ?: substanceUnit
             key(copyCount) {
               Row() {
                 DosageClassificationInput(
                     doseClass = DoseClass.LIGHT,
                     value = roaDose.lightMin,
                     onValueChange = { onDoseChange(roaDose.copy(lightMin = it)) },
-                    unit = substanceUnit,
+                    unit = doseUnit,
                     modifier = Modifier.weight(1.0f),
                 )
                 DosageClassificationInput(
                     doseClass = DoseClass.COMMON,
                     value = roaDose.commonMin,
                     onValueChange = { onDoseChange(roaDose.copy(commonMin = it)) },
-                    unit = substanceUnit,
+                    unit = doseUnit,
                     modifier = Modifier.weight(1.0f),
                 )
                 DosageClassificationInput(
                     doseClass = DoseClass.STRONG,
                     value = roaDose.strongMin,
                     onValueChange = { onDoseChange(roaDose.copy(strongMin = it)) },
-                    unit = substanceUnit,
+                    unit = doseUnit,
                     modifier = Modifier.weight(1.0f),
                 )
                 DosageClassificationInput(
                     doseClass = DoseClass.HEAVY,
                     value = roaDose.heavyMin,
                     onValueChange = { onDoseChange(roaDose.copy(heavyMin = it)) },
-                    unit = substanceUnit,
+                    unit = doseUnit,
                     modifier = Modifier.weight(1.0f),
                 )
               }
@@ -538,6 +540,9 @@ fun DurationInputRow(
       if (targetState) {
         OutlinedButton(
             onClick = {
+              minInput = ""
+              maxInput = ""
+              inputUnit = DurationUnits.MINUTES
               onDurationChange(
                   DurationRange(
                       null,
@@ -597,16 +602,18 @@ fun DurationInputRow(
             ) {
               OutlinedTextField(
                   value = minInput,
-                  onValueChange = {
-                    minInput = it
+                  onValueChange = { text ->
+                    minInput = text.replace(',', '.')
                     try {
-                      if (it.isEmpty()) {
+                      if (minInput.isEmpty()) {
                         duration?.let { current ->
                           onDurationChange(current.copy(min = null, max = null))
                         }
-                      } else if (validateNumberField(it)) {
+                      } else if (validateNumberField(minInput)) {
                         duration?.let { current ->
-                          onDurationChange(current.copy(min = it.toFloat()))
+                          // Clearing min also cleared max, which is still shown in its field
+                          val max = current.max ?: maxInput.toFloatOrNull()?.takeIf(::isValidNumber)
+                          onDurationChange(current.copy(min = minInput.toFloat(), max = max))
                         }
                       }
                     } catch (_: java.lang.NumberFormatException) {}
@@ -620,14 +627,14 @@ fun DurationInputRow(
               Text(" - ", modifier = Modifier.padding(horizontal = spacing.xs))
               OutlinedTextField(
                   value = maxInput,
-                  onValueChange = {
-                    maxInput = it
+                  onValueChange = { text ->
+                    maxInput = text.replace(',', '.')
                     try {
-                      if (it.isEmpty()) {
+                      if (maxInput.isEmpty()) {
                         duration?.let { current -> onDurationChange(current.copy(max = null)) }
-                      } else if (validateNumberField(it)) {
+                      } else if (validateNumberField(maxInput)) {
                         duration?.let { current ->
-                          onDurationChange(current.copy(max = it.toFloat()))
+                          onDurationChange(current.copy(max = maxInput.toFloat()))
                         }
                       }
                     } catch (_: java.lang.NumberFormatException) {}
@@ -726,12 +733,12 @@ fun DosageClassificationInput(
   Column(modifier = modifier.width(IntrinsicSize.Min)) {
     TextField(
         value = inputValue,
-        onValueChange = {
-          inputValue = it
+        onValueChange = { text ->
+          inputValue = text.replace(',', '.')
           if (inputValue.isEmpty()) onValueChange(null)
-          else if (validateNumberField(it)) {
+          else if (validateNumberField(inputValue)) {
             try {
-              onValueChange(it.toDouble())
+              onValueChange(inputValue.toDouble())
             } catch (_: java.lang.NumberFormatException) {}
           }
         },
@@ -807,8 +814,8 @@ fun BioavailabilityInputRow(
     OutlinedTextField(
         value = minInput,
         onValueChange = {
-          minInput = it
-          if (validateNumberField(it)) emit()
+          minInput = it.replace(',', '.')
+          if (validateNumberField(minInput)) emit()
         },
         isError = !validateNumberField(minInput),
         label = { Text("min %") },
@@ -820,8 +827,8 @@ fun BioavailabilityInputRow(
     OutlinedTextField(
         value = maxInput,
         onValueChange = {
-          maxInput = it
-          if (validateNumberField(it)) emit()
+          maxInput = it.replace(',', '.')
+          if (validateNumberField(maxInput)) emit()
         },
         isError = !validateNumberField(maxInput),
         label = { Text("max %") },
@@ -836,8 +843,10 @@ private fun validateNumberField(value: String): Boolean {
   if (value.isEmpty()) return true
   // toFloatOrNull accepts "Infinity" and "NaN", which must not reach the timeline math
   val num = value.toFloatOrNull() ?: return false
-  return num.isFinite() && num >= 0f
+  return isValidNumber(num)
 }
+
+private fun isValidNumber(num: Float): Boolean = num.isFinite() && num >= 0f
 
 private sealed interface CopyChoice {
   /** Whether copying this would overwrite something entered: AnodyneWiki only copies doses. */

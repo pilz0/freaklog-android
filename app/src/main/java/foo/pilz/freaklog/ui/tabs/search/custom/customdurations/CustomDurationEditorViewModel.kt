@@ -24,6 +24,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -104,7 +105,7 @@ class CustomDurationEditorViewModel(
 
   init {
     viewModelScope.launch {
-      val unit = experienceRepository.getCustomSubstance(substanceName)?.units ?: ""
+      val unit = experienceRepository.getCustomSubstanceFlow(substanceId).first()?.units ?: ""
       substanceUnitFlow.value = unit
 
       roaDurationFlow.value =

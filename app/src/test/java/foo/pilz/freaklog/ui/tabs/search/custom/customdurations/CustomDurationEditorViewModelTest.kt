@@ -16,10 +16,12 @@ import foo.pilz.freaklog.data.substances.classes.roa.DurationRange
 import foo.pilz.freaklog.data.substances.classes.roa.DurationUnits
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -89,6 +91,7 @@ class CustomDurationEditorViewModelTest {
   @Before
   fun setUp() {
     Dispatchers.setMain(testDispatcher)
+    every { experienceRepository.getCustomSubstanceFlow(substanceId) } returns flowOf(null)
   }
 
   @After
@@ -120,8 +123,9 @@ class CustomDurationEditorViewModelTest {
             bioavailability = Bioavailability(min = 50.0, max = 60.0),
         )
 
-    coEvery { experienceRepository.getCustomSubstance(substanceName) } returns
-        CustomSubstance(id = substanceId, name = substanceName, units = "mg", description = "")
+    // The stored name can differ from the one navigated with, so the unit is found by id.
+    every { experienceRepository.getCustomSubstanceFlow(substanceId) } returns
+        flowOf(CustomSubstance(id = substanceId, name = "Old name", units = "mg", description = ""))
     coEvery { experienceRepository.getCustomRoaDurations(substanceId) } returns
         listOf(existingDuration)
     coEvery { experienceRepository.getCustomRoaDose(substanceId, route) } returns existingDose
@@ -138,7 +142,6 @@ class CustomDurationEditorViewModelTest {
 
   @Test
   fun testInitializesWithDefaultsWhenNoData() = runTest {
-    coEvery { experienceRepository.getCustomSubstance(substanceName) } returns null
     coEvery { experienceRepository.getCustomRoaDurations(substanceId) } returns emptyList()
     coEvery { experienceRepository.getCustomRoaDose(substanceId, route) } returns null
     coEvery { experienceRepository.getCustomRoa(substanceId, route) } returns null
@@ -206,7 +209,6 @@ class CustomDurationEditorViewModelTest {
 
   @Test
   fun testCopyRouteReplacesDoseAndDuration() = runTest {
-    coEvery { experienceRepository.getCustomSubstance(substanceName) } returns null
     coEvery { experienceRepository.getCustomRoaDurations(substanceId) } returns emptyList()
     coEvery { experienceRepository.getCustomRoaDose(substanceId, route) } returns null
     coEvery { experienceRepository.getCustomRoa(substanceId, route) } returns null
@@ -254,7 +256,6 @@ class CustomDurationEditorViewModelTest {
 
   @Test
   fun testCopyAnodyneDoseUpdatesDoseTiers() = runTest {
-    coEvery { experienceRepository.getCustomSubstance(substanceName) } returns null
     coEvery { experienceRepository.getCustomRoaDurations(substanceId) } returns emptyList()
     coEvery { experienceRepository.getCustomRoaDose(substanceId, route) } returns null
     coEvery { experienceRepository.getCustomRoa(substanceId, route) } returns null
@@ -282,7 +283,6 @@ class CustomDurationEditorViewModelTest {
 
   @Test
   fun testOnDoneInsertsPopulatedAndDeletesEmpty() = runTest {
-    coEvery { experienceRepository.getCustomSubstance(substanceName) } returns null
     coEvery { experienceRepository.getCustomRoaDurations(substanceId) } returns emptyList()
     coEvery { experienceRepository.getCustomRoaDose(substanceId, route) } returns null
     coEvery { experienceRepository.getCustomRoa(substanceId, route) } returns null
@@ -330,7 +330,6 @@ class CustomDurationEditorViewModelTest {
 
   @Test
   fun testOnDeleteDeletesAllEntities() = runTest {
-    coEvery { experienceRepository.getCustomSubstance(substanceName) } returns null
     coEvery { experienceRepository.getCustomRoaDurations(substanceId) } returns emptyList()
     coEvery { experienceRepository.getCustomRoaDose(substanceId, route) } returns null
     coEvery { experienceRepository.getCustomRoa(substanceId, route) } returns null
