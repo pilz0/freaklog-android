@@ -232,7 +232,7 @@ internal constructor(
     val conn = openConnection(currentUrl, pageFetchHeaders())
     return AiHttp.withDisconnectOnCancel(conn) {
       try {
-        val code = AiHttp.mapNetworkErrors(conn) { conn.responseCode }
+        val code = conn.responseCode
         when {
           code in REDIRECT_CODES -> resolveRedirect(conn, currentUrl, hop) to null
           code !in 200..299 -> throw AiHttp.httpError(code, readErrorText(conn))
@@ -271,10 +271,7 @@ internal constructor(
     if (!isSupportedTextMime(mime)) {
       throw AiException("Unsupported content type '$mime'. Only text and HTML pages can be read.")
     }
-    val (bytes, capped) =
-        AiHttp.mapNetworkErrors(conn) {
-          conn.inputStream.use { readCappedBytes(it, MAX_FETCH_BYTES) }
-        }
+    val (bytes, capped) = conn.inputStream.use { readCappedBytes(it, MAX_FETCH_BYTES) }
     val rawText = String(bytes, parseCharset(rawContentType))
     val isHtml =
         mime == "text/html" ||
@@ -327,7 +324,7 @@ internal constructor(
           val nextOrResponse =
               AiHttp.withDisconnectOnCancel(conn) {
                 try {
-                  val code = AiHttp.mapNetworkErrors(conn) { conn.responseCode }
+                  val code = conn.responseCode
                   if (code in REDIRECT_CODES) {
                     if (hop == MAX_REDIRECTS) throw AiException("Too many redirects.")
                     val location =
@@ -352,10 +349,7 @@ internal constructor(
                         }
                     nextUrl to null
                   } else {
-                    val stream =
-                        AiHttp.mapNetworkErrors(conn) {
-                          if (code in 200..299) conn.inputStream else conn.errorStream
-                        }
+                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
                     val bytes = stream?.use { readCappedBytes(it, maxBytes).first } ?: ByteArray(0)
                     null to HttpBytesResponse(code, conn.contentType.orEmpty(), bytes)
                   }
