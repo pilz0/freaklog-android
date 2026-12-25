@@ -38,6 +38,7 @@ import foo.pilz.freaklog.data.room.webhooks.entities.Webhook
 import foo.pilz.freaklog.di.ApplicationScope
 import foo.pilz.freaklog.ui.main.navigation.graphs.EditIngestionRoute
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.time.IngestionTimePickerOption
+import foo.pilz.freaklog.ui.tabs.journal.experience.getInstantKeeping
 import foo.pilz.freaklog.ui.tabs.search.substance.roa.toPreservedString
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import foo.pilz.freaklog.ui.utils.evaluateNumericExpression
@@ -371,13 +372,11 @@ constructor(
   }
 
   private suspend fun performSave() {
-    val selectedStartInstant = localDateTimeStartFlow.firstOrNull()?.getInstant() ?: return
-    val selectedEndInstant = localDateTimeEndFlow.firstOrNull()?.getInstant()
-    val timePickerOption = ingestionTimePickerOptionFlow.first()
+    val selectedStartInstant = localDateTimeStartFlow.value.getInstantKeeping(ingestion?.time)
+    val selectedEndInstant = localDateTimeEndFlow.value.getInstantKeeping(ingestion?.endTime)
+    val timePickerOption = ingestionTimePickerOptionFlow.value
     val endTime =
-        if (
-            timePickerOption == IngestionTimePickerOption.TIME_RANGE && selectedEndInstant != null
-        ) {
+        if (timePickerOption == IngestionTimePickerOption.TIME_RANGE) {
           maxOf(selectedStartInstant, selectedEndInstant)
         } else {
           null

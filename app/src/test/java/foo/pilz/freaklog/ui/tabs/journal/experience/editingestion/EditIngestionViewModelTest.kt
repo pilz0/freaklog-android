@@ -29,6 +29,7 @@ import io.mockk.every
 import io.mockk.mockk
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import java.util.TimeZone
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -534,4 +535,37 @@ class EditIngestionViewModelTest {
           vm.viewModelScope.cancel()
         }
       }
+
+  @Test
+  fun `editing the note keeps a time in the repeated hour`() {
+    val zone = TimeZone.getDefault()
+    TimeZone.setDefault(TimeZone.getTimeZone("Europe/Berlin"))
+    try {
+      runTest(testDispatcher) {
+        // 02:30 for the second time, after clocks went back at 01:00 UTC.
+        val start = Instant.parse("2025-10-26T01:30:00Z")
+        val end = start.plusSeconds(600)
+        val ing =
+            EntityBuilders.ingestion(id = 7, substanceName = "MDMA", time = start, endTime = end)
+        every { experienceRepo.getIngestionFlow(7) } returns
+            flowOf(IngestionWithCompanionAndCustomUnit(ing, null, null))
+        val vm = createVm(7)
+        try {
+          advanceUntilIdle()
+          vm.note = "warm"
+          vm.onDoneClicked {}
+          advanceUntilIdle()
+          coVerify(exactly = 1) {
+            experienceRepo.update(
+                match<Ingestion> { it.notes == "warm" && it.time == start && it.endTime == end }
+            )
+          }
+        } finally {
+          vm.viewModelScope.cancel()
+        }
+      }
+    } finally {
+      TimeZone.setDefault(zone)
+    }
+  }
 }

@@ -32,7 +32,7 @@ import foo.pilz.freaklog.data.room.experiences.entities.TimedNote
 import foo.pilz.freaklog.data.webhook.TimedNoteWebhookSender
 import foo.pilz.freaklog.di.ApplicationScope
 import foo.pilz.freaklog.ui.main.navigation.graphs.EditTimedNoteRoute
-import foo.pilz.freaklog.ui.utils.getInstant
+import foo.pilz.freaklog.ui.tabs.journal.experience.getInstantKeeping
 import foo.pilz.freaklog.ui.utils.getLocalDateTime
 import java.time.LocalDateTime
 import javax.inject.Inject
@@ -42,7 +42,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -151,7 +150,7 @@ constructor(
     isBusy = true
     viewModelScope.launch {
       try {
-        val selectedInstant = localDateTimeFlow.firstOrNull()?.getInstant() ?: return@launch
+        val selectedInstant = localDateTimeFlow.value.getInstantKeeping(currentNote.time)
         currentNote.time = selectedInstant
         currentNote.note = note
         currentNote.color = color
