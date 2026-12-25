@@ -181,7 +181,11 @@ constructor(
   }
 
   @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
-  private val debouncedSearchTextFlow = searchTextFlow.debounce(200).distinctUntilChanged()
+  private val debouncedSearchTextFlow =
+      searchTextFlow
+          // Only typing waits: an empty search must not hold back the journal on start.
+          .debounce { if (it.isEmpty()) 0L else 200L }
+          .distinctUntilChanged()
 
   @OptIn(ExperimentalCoroutinesApi::class)
   private val searchMatcherFlow = debouncedSearchTextFlow.flatMapLatest { searchText ->
