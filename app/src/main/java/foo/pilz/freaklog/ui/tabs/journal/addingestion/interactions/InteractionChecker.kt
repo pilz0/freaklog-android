@@ -252,6 +252,15 @@ constructor(
               return@flatMap emptyList() // remove because we don't want to match "depressant" with
               // it and there is no substance that belongs to that class
             }
+            // Abbreviations of a single substance, whose x would otherwise be read as a
+            // placeholder:
+            // "DXM" matched Diazepam and "MXE" matched Morphine.
+            "DXM" -> {
+              return@flatMap listOf("Dextromethorphan")
+            }
+            "MXE" -> {
+              return@flatMap listOf("Methoxetamine")
+            }
             else -> {
               return@flatMap listOf(name)
             }

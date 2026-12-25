@@ -111,6 +111,10 @@ class ChooseDoseCustomUnitViewModelTest {
     viewModel.isEstimate = true
     assertFalse(viewModel.isValidDose)
 
+    // Unreadable deviation is rejected instead of being dropped
+    viewModel.onEstimatedDoseDeviationChange("1..2")
+    assertFalse(viewModel.isValidDose)
+
     // Valid deviation is accepted
     viewModel.onEstimatedDoseDeviationChange("0.5")
     assertTrue(viewModel.isValidDose)

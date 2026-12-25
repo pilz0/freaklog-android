@@ -33,8 +33,10 @@ import foo.pilz.freaklog.data.substances.classes.roa.RoaDose
 import foo.pilz.freaklog.data.substances.repositories.SubstanceRepository
 import foo.pilz.freaklog.ui.main.navigation.graphs.ChooseDoseRoute
 import foo.pilz.freaklog.ui.tabs.search.substance.roa.toReadableString
+import foo.pilz.freaklog.ui.tabs.settings.intakelimits.boundedWindowSeconds
 import foo.pilz.freaklog.ui.utils.evaluateNumericExpression
 import foo.pilz.freaklog.ui.utils.isValidDoseInput
+import foo.pilz.freaklog.ui.utils.isValidOptionalStandardDeviationText
 import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -110,7 +112,10 @@ constructor(
     get() = evaluateNumericExpression(estimatedDoseStandardDeviationText)
 
   val isValidDose: Boolean
-    get() = isValidDoseInput(dose, if (isEstimate) estimatedDoseStandardDeviation else null)
+    get() =
+        isValidDoseInput(dose) &&
+            (!isEstimate ||
+                isValidOptionalStandardDeviationText(estimatedDoseStandardDeviationText))
 
   val currentDoseClass: DoseClass?
     get() = roaDose?.getDoseClass(ingestionDose = dose, ingestionUnits = units)
@@ -170,7 +175,7 @@ constructor(
   private suspend fun loadIntakeLimits() {
     val limits = experienceRepo.getIntakeLimitsForSubstance(substanceName).filter { it.isEnabled }
     if (limits.isEmpty()) return
-    val since = java.time.Instant.now().minusSeconds(limits.maxOf { it.windowSeconds })
+    val since = java.time.Instant.now().minusSeconds(limits.maxOf { it.boundedWindowSeconds })
     pastLimitIngestions =
         experienceRepo.getIngestionsWithCustomUnitsForSubstanceSince(substanceName, since).map {
           foo.pilz.freaklog.ui.tabs.settings.intakelimits.LimitIngestion(

@@ -82,7 +82,7 @@ class AllIngestionsViewModelTest {
                 null,
                 null,
             )
-        every { experienceRepository.getSortedIngestionsWithSubstanceCompanionsFlow(500) } returns
+        every { experienceRepository.getSortedIngestionsWithSubstanceCompanionsFlow() } returns
             flowOf(listOf(day1Morning, day1Evening, day2Noon))
 
         val vm = AllIngestionsViewModel(experienceRepository, webhookSender)
@@ -157,7 +157,7 @@ class AllIngestionsViewModelTest {
                 null,
                 null,
             )
-        every { experienceRepository.getSortedIngestionsWithSubstanceCompanionsFlow(500) } returns
+        every { experienceRepository.getSortedIngestionsWithSubstanceCompanionsFlow() } returns
             flowOf(listOf(withNote, plain))
 
         val vm = AllIngestionsViewModel(experienceRepository, webhookSender)

@@ -19,7 +19,6 @@
 package foo.pilz.freaklog.ui.tabs.journal.allingestions
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -70,7 +69,6 @@ import foo.pilz.freaklog.ui.components.NavigateBackButton
 import foo.pilz.freaklog.ui.components.segmentedListItemColors
 import foo.pilz.freaklog.ui.theme.LocalSpacing
 import foo.pilz.freaklog.ui.theme.SearchBar
-import foo.pilz.freaklog.ui.theme.horizontalPadding
 import foo.pilz.freaklog.ui.utils.getMediumDateText
 import foo.pilz.freaklog.ui.utils.getShortTimeText
 import foo.pilz.freaklog.ui.utils.getStringOfPattern
@@ -233,27 +231,6 @@ fun SectionHeader(date: LocalDate) {
           Modifier.fillMaxWidth()
               .padding(start = spacing.xs, top = spacing.md, bottom = spacing.xs),
   )
-}
-
-@Composable
-fun IngestionItem(
-    ingestionWithCompanion: IngestionWithCompanionAndCustomUnit,
-    isTimeRelative: Boolean,
-    onClick: () -> Unit,
-    onDelete: () -> Unit,
-) {
-  Box(
-      modifier =
-          Modifier.fillMaxWidth()
-              .clickable(onClick = onClick)
-              .padding(horizontal = horizontalPadding, vertical = 5.dp),
-  ) {
-    IngestionItemContent(
-        ingestionWithCompanion = ingestionWithCompanion,
-        isTimeRelative = isTimeRelative,
-        onDelete = onDelete,
-    )
-  }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

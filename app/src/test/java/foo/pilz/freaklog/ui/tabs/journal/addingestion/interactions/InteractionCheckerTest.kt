@@ -314,4 +314,19 @@ class InteractionCheckerTest {
     assertThat(result).isNotNull()
     assertThat(result!!.interactionType).isEqualTo(InteractionType.DANGEROUS)
   }
+
+  @Test
+  fun `abbreviations with an x stand for one substance and are not wildcards`() {
+    val mmc = fakeSubstance("2-MMC", dangerous = listOf("DXM", "MXE"))
+    every { substanceRepo.getSubstance(any()) } returns null
+    every { substanceRepo.getSubstance("2-MMC") } returns mmc
+
+    listOf("Diazepam", "Methadone", "Methylphenidate").forEach {
+      assertThat(checker.getInteractionBetween("2-MMC", it)).isNull()
+    }
+    listOf("Dextromethorphan", "Methoxetamine").forEach {
+      assertThat(checker.getInteractionBetween("2-MMC", it)?.interactionType)
+          .isEqualTo(InteractionType.DANGEROUS)
+    }
+  }
 }

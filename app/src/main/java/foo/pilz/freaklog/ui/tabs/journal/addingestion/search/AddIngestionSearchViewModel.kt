@@ -68,7 +68,7 @@ constructor(
 
   private val substanceModelCache =
       java.util.concurrent.ConcurrentHashMap<
-          foo.pilz.freaklog.data.substances.classes.SubstanceWithCategories,
+          String,
           foo.pilz.freaklog.ui.tabs.search.SubstanceModel,
       >()
 
@@ -84,7 +84,7 @@ constructor(
                     recentlyUsedSubstanceNamesSorted = recents,
                 )
             val models = matching.map { item ->
-              substanceModelCache.getOrPut(item) { item.toSubstanceModel() }
+              substanceModelCache.getOrPut(item.substance.name) { item.toSubstanceModel() }
             }
             val nameSet = matching.mapTo(HashSet(matching.size * 2)) { it.substance.name }
             models to nameSet

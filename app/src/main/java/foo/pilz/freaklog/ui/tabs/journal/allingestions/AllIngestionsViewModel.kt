@@ -51,10 +51,6 @@ constructor(
     private val ingestionWebhookSender: IngestionWebhookSender,
 ) : ViewModel() {
 
-  companion object {
-    private const val MAX_INGESTIONS_TO_LOAD = 500
-  }
-
   private val _searchText = MutableStateFlow("")
   val searchText: StateFlow<String> = _searchText.asStateFlow()
 
@@ -63,9 +59,7 @@ constructor(
 
   val ingestionSectionsFlow: StateFlow<List<IngestionSection>?> =
       combine(
-              experienceRepository.getSortedIngestionsWithSubstanceCompanionsFlow(
-                  MAX_INGESTIONS_TO_LOAD
-              ),
+              experienceRepository.getSortedIngestionsWithSubstanceCompanionsFlow(),
               _searchText,
           ) { ingestions, searchQuery ->
             val filtered =

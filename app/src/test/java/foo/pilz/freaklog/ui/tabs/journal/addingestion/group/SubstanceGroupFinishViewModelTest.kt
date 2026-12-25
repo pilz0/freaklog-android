@@ -300,4 +300,39 @@ class SubstanceGroupFinishViewModelTest {
     assertThat(formatDoseRecap(unknownWithSalt.copy(saltForm = null), 1.0))
         .isEqualTo("Unknown dose")
   }
+
+  @Test
+  fun `tapping Done again while the saved screen animates away does not log the group twice`() {
+    viewModel.confirmAndDismiss {}
+    dispatcher.scheduler.advanceUntilIdle()
+    viewModel.confirmAndDismiss {}
+    dispatcher.scheduler.advanceUntilIdle()
+
+    coVerify(exactly = 1) {
+      experienceRepo.insertNewExperienceWithIngestionAndCompanion(any(), any(), any())
+    }
+    coVerify(exactly = 1) { experienceRepo.insertIngestionAndCompanion(any(), any()) }
+  }
+
+  @Test
+  fun `leaving the screen during a save still saves the whole group`() {
+    coEvery {
+      experienceRepo.insertNewExperienceWithIngestionAndCompanion(any(), any(), any())
+    } coAnswers
+        {
+          kotlinx.coroutines.delay(100)
+          foo.pilz.freaklog.data.room.experiences.CreatedExperienceIngestion(
+              experienceId = 5,
+              ingestionId = 20L,
+          )
+        }
+
+    viewModel.confirmAndDismiss {}
+    dispatcher.scheduler.runCurrent()
+    viewModel.viewModelScope.cancel()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    coVerify(exactly = 1) { experienceRepo.insertIngestionAndCompanion(any(), any()) }
+    coVerify(exactly = 1) { sender.send(match { it.size == 2 }, any()) }
+  }
 }
