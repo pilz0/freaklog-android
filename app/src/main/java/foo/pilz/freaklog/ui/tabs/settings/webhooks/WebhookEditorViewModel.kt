@@ -90,8 +90,11 @@ constructor(
     get() =
         foo.pilz.freaklog.data.webhook.isSecureWebhookUrl(url) && name.isNotBlank() && isPrefsLoaded
 
+  private var isSaving = false
+
   fun save(onDone: () -> Unit) {
-    if (!isPrefsLoaded) return
+    if (!isPrefsLoaded || isSaving) return
+    isSaving = true
     viewModelScope.launch {
       val webhook =
           Webhook(

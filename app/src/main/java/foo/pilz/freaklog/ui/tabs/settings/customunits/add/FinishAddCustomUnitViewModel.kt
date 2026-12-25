@@ -146,7 +146,11 @@ constructor(
     }
   }
 
+  private var isSaving = false
+
   fun createSaveAndDismissAfter(dismiss: (customUnitId: Int) -> Unit) {
+    if (isSaving) return
+    isSaving = true
     viewModelScope.launch {
       val customUnit =
           CustomUnit(
