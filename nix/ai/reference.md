@@ -110,8 +110,7 @@ app/src/main/java/foo/pilz/freaklog/
         ├── getDateFromString.kt
         ├── getInteractionExplanationURLForSubstance.kt
         ├── getTimeDifferenceText.kt
-        ├── HapticFeedbackManager.kt / HapticProvider.kt
-        └── keyboard/
+        └── HapticFeedbackManager.kt / HapticProvider.kt
 ```
 
 ## Build commands
@@ -280,7 +279,7 @@ There is no schema version 13 — the migration jumps directly from 12 to 14
 - `IngestionWithCompanion`, `IngestionWithCompanionAndCustomUnit`, `IngestionWithExperienceAndCustomUnit`
 - `CustomUnitWithIngestions`, `CustomRecipeWithComponents`
 
-**Time storage:** All `Instant` values are stored as epoch milliseconds (Long) via `InstantConverter` and serialized via `InstantSerializer` (reads as Double for backwards-compat, writes as Long).
+**Time storage:** Room stores `Instant` values as epoch seconds (Long) via `InstantConverter`. Exports use epoch milliseconds via `InstantSerializer` (reads as Double for backwards-compat, writes as Long).
 
 ### Substance data (`data/substances/`)
 
@@ -466,8 +465,8 @@ There is also a **Bateman-curve** path used on the ingestion-logging screen:
 `RoaDuration.toIngestionCurve()` produces an `IngestionCurve` (`BatemanCurve`),
 which `AllTimelinesModel` samples into the same scene format when
 `useBatemanCurve = true`. `isCertain` controls solid-vs-dotted strokes. Only the
-dose-pick screen passes `true`. The widget still uses `AxisDrawable` for its own
-bitmap rendering.
+dose-pick screen passes `true`. The widget renders its
+bitmap with `TimelineWidgetGraphRenderer`.
 
 ### Tolerance calculator (`ui/tabs/safer/tolerance/`)
 
