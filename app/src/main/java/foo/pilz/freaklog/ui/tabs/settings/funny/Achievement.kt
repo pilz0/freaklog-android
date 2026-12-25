@@ -428,12 +428,6 @@ private fun evaluateExperiencePredicate(
       else -> null
     }
 
-internal fun countInteractionsInList(
-    substances: List<String>,
-    type: String,
-    checker: InteractionChecker,
-): Int = checker.getInteractionsAmong(substances).count { it.matchesType(type) }
-
 internal fun Interaction.matchesType(type: String): Boolean =
     when (type) {
       "dangerous" -> interactionType == InteractionType.DANGEROUS

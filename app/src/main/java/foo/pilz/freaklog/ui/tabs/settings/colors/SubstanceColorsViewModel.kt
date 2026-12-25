@@ -99,17 +99,9 @@ constructor(
 
   fun updateColor(color: AdaptiveColor, substanceName: String) {
     viewModelScope.launch {
-      val updatedList =
-          _substanceCompanionsFlow.value.map { companion ->
-            if (companion.substanceName == substanceName) {
-              companion.copy(color = color).also {
-                experienceRepository.update(it)
-              }
-            } else {
-              companion
-            }
-          }
-      _substanceCompanionsFlow.value = updatedList
+      _substanceCompanionsFlow.value
+          .find { it.substanceName == substanceName }
+          ?.let { experienceRepository.update(it.copy(color = color)) }
     }
   }
 

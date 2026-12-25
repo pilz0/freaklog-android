@@ -72,7 +72,7 @@ private typealias C = SettingsCategory
 
 private typealias L = SettingsLink
 
-/** Every setting, in menu order. Keep in step with the rows of [SettingsCategoryContent]. */
+/** Every setting, in menu order. Keep in step with the rows of [SettingsCategoryScreen]. */
 val settingsSearchIndex: List<SettingsSearchEntry> =
     listOf(
         SettingsSearchEntry("Hide timeline", C.JOURNAL, keywords = "graph curve experience"),
@@ -171,12 +171,12 @@ val settingsSearchIndex: List<SettingsSearchEntry> =
         ),
     )
 
+private val WHITESPACE_REGEX = Regex("\\s+")
+
 /**
  * Entries whose label, category title or keywords contain every word of [query], ignoring case.
  * Label matches rank first. A blank query matches nothing.
  */
-private val WHITESPACE_REGEX = Regex("\\s+")
-
 fun searchSettings(
     query: String,
     index: List<SettingsSearchEntry> = settingsSearchIndex,
