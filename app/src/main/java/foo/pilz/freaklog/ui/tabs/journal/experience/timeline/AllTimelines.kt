@@ -128,7 +128,7 @@ fun AllTimelines(
 
   val onSurfaceColor = MaterialTheme.colorScheme.onSurface
   val surfaceColor = MaterialTheme.colorScheme.surface
-  val cardColor = MaterialTheme.colorScheme.surfaceContainerLow
+  val cardColor = MaterialTheme.colorScheme.surfaceContainer
 
   val axisLabelSize = MaterialTheme.typography.labelMedium.fontSize
   val axisLabelTextPaint =
