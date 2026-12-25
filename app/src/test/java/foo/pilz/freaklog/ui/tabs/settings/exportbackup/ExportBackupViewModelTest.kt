@@ -156,7 +156,8 @@ class ExportBackupViewModelTest {
 
     createViewModel().exportPlaintextFile(uri)
 
-    coVerify(timeout = 5_000) { experienceRepository.getAllCustomRecipesWithComponents() }
+    // Only a suspended export collects the lock state.
+    runBlocking { withTimeout(5_000) { shouldLock.subscriptionCount.first { it > 0 } } }
     verify(exactly = 0) { fileSystemConnection.saveBytesInUri(any(), any()) }
 
     shouldLock.value = false
