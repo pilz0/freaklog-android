@@ -267,4 +267,35 @@ class OpenAiChatClientTest {
     assertThat(callId).isEqualTo("call_0_0")
     assertThat(resultId).isEqualTo("call_0_0")
   }
+
+  @Test
+  fun parallelToolCallsWithoutIndexStaySeparate() = runBlocking {
+    server.enqueue(
+        sse(
+            """{"choices":[{"delta":{"tool_calls":[{"id":"a","function":{"name":"one","arguments":"{\"q\":1}"}}]}}]}""",
+            """{"choices":[{"delta":{"tool_calls":[{"id":"b","function":{"name":"two","arguments":"{\"q\":2}"}}]}}]}""",
+            """{"choices":[{"delta":{"tool_calls":[{"id":"c","function":{"name":"three","arguments":"{\"q\":3}"}}]}}]}""",
+        ),
+    )
+    val done =
+        client().stream(request(AiMessage.User("hi"))).toList().last() as AiStreamEvent.Completed
+    assertThat(done.message.toolCalls.map { Triple(it.id, it.name, it.args["q"]) })
+        .containsExactly(Triple("a", "one", 1), Triple("b", "two", 2), Triple("c", "three", 3))
+  }
+
+  @Test
+  fun onlyDeepSeekGetsEarlierReasoningBack() {
+    val history =
+        request(
+            AiMessage.User("hi"),
+            AiMessage.Assistant("", listOf(AiToolCall("c", "search", emptyMap())), null, "why"),
+            AiMessage.ToolResults(listOf(AiToolResult("c", "search", JSONObject()))),
+        )
+    val deepSeek = OpenAiChatClient(AiEndpoint("https://api.deepseek.com/v1", "k"))
+    val echoed = deepSeek.buildBody(history).getJSONArray("messages").getJSONObject(2)
+    assertThat(echoed.getString("reasoning_content")).isEqualTo("why")
+
+    val other = client().buildBody(history).getJSONArray("messages").getJSONObject(2)
+    assertThat(other.has("reasoning_content")).isFalse()
+  }
 }
