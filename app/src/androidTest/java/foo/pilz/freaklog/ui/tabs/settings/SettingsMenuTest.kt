@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import foo.pilz.freaklog.MainActivity
+import foo.pilz.freaklog.ui.e2e.acceptConditionsIfShown
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -45,33 +46,8 @@ class SettingsMenuTest {
           "About" to listOf("FAQ", "Source code"),
       )
 
-  private fun acceptConditionsIfShown() {
-    val deadline = System.currentTimeMillis() + 15_000L
-    while (System.currentTimeMillis() < deadline) {
-      compose.waitForIdle()
-      if (compose.onAllNodes(hasText("Continue")).fetchSemanticsNodes().isNotEmpty()) {
-        compose.onNodeWithText("Continue").performClick()
-        compose.waitForIdle()
-      } else if (
-          compose.onAllNodes(hasContentDescription("Add")).fetchSemanticsNodes().isNotEmpty()
-      ) {
-        Thread.sleep(300)
-        compose.waitForIdle()
-        if (
-            compose.onAllNodes(hasText("Continue")).fetchSemanticsNodes().isEmpty() &&
-                compose.onAllNodes(hasContentDescription("Add")).fetchSemanticsNodes().isNotEmpty()
-        ) {
-          return
-        }
-      } else {
-        Thread.sleep(100)
-      }
-    }
-    compose.waitUntilAtLeastOneExists(hasContentDescription("Add"), timeoutMillis = 5_000)
-  }
-
   private fun openSettings() {
-    acceptConditionsIfShown()
+    compose.acceptConditionsIfShown()
     compose.onNodeWithText("Settings").performClick()
     compose.waitUntilAtLeastOneExists(hasText("Substances & units"), timeoutMillis = 10_000)
   }
