@@ -45,6 +45,7 @@ import java.time.temporal.ChronoUnit
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -296,6 +297,11 @@ constructor(
     private set
 
   private var pendingDismiss: (() -> Unit)? = null
+
+  /**
+   * Stays set after a save: the screen can still be tapped while it animates away, and a second
+   * save would log the group twice.
+   */
   private var isSaving = false
 
   /**
@@ -368,7 +374,8 @@ constructor(
       multiplier: Double,
       dismiss: () -> Unit,
   ) {
-    try {
+    // Leaving the screen cancels this scope, which would save only part of the group.
+    withContext(NonCancellable) {
       val startTime = localDateTimeStartFlow.value.atZone(ZoneId.systemDefault()).toInstant()
       val endTime =
           if (ingestionTimePickerOptionFlow.value == IngestionTimePickerOption.TIME_RANGE) {
@@ -383,10 +390,8 @@ constructor(
         ingestionWebhookSender.send(savedIngestions, webhookSelection)
       }
       externalScope.launch { healthConnectIngestionSync.syncIngestions(savedIngestions) }
-      withContext(Dispatchers.Main) { dismiss() }
-    } finally {
-      isSaving = false
     }
+    withContext(Dispatchers.Main) { dismiss() }
   }
 
   private val doseMultiplier: Double?

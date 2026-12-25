@@ -6,9 +6,11 @@ import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isTrue
+import foo.pilz.freaklog.data.room.experiences.CreatedExperienceIngestion
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.data.room.webhooks.WebhookRepository
 import foo.pilz.freaklog.data.substances.repositories.SubstanceRepositoryInterface
+import foo.pilz.freaklog.data.webhook.IngestionWebhookSender
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -21,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -43,6 +46,7 @@ class FinishIngestionViewModelTest {
   private val userPreferences = mockk<UserPreferences>()
   private val webhookRepository = mockk<WebhookRepository>()
   private val substanceRepository = mockk<SubstanceRepositoryInterface>()
+  private val sender = mockk<IngestionWebhookSender>()
   private val originalTimeZone = TimeZone.getDefault()
   private lateinit var viewModel: FinishIngestionScreenViewModel
   private val now = Instant.parse("2026-11-01T12:34:56Z")
@@ -80,7 +84,7 @@ class FinishIngestionViewModelTest {
           experienceRepo = experienceRepo,
           userPreferences = userPreferences,
           webhookRepository = webhookRepository,
-          ingestionWebhookSender = mockk(),
+          ingestionWebhookSender = sender,
           healthConnectIngestionSync = mockk(relaxed = true),
           substanceRepository = substanceRepository,
           externalScope = externalScope,
@@ -237,6 +241,50 @@ class FinishIngestionViewModelTest {
 
     assertThat(viewModel.localDateTimeStartFlow.value)
         .isEqualTo(LocalDateTime.parse("2026-10-31T23:15"))
+  }
+
+  private fun stubSaving() {
+    coEvery { experienceRepo.getIntakeLimitsForSubstance(any()) } returns emptyList()
+    coEvery {
+      experienceRepo.insertNewExperienceWithIngestionAndCompanion(any(), any(), any())
+    } coAnswers
+        {
+          delay(100)
+          CreatedExperienceIngestion(experienceId = 5, ingestionId = 20L)
+        }
+    every { userPreferences.activeNotificationExperienceIdFlow } returns flowOf(null)
+    every { userPreferences.isTimelineNotificationAutoStartEnabledFlow } returns flowOf(false)
+    coEvery { sender.send(any(), any()) } returns Unit
+  }
+
+  @Test
+  fun `tapping Done again while the saved screen animates away does not log the dose twice`() {
+    stubSaving()
+    var dismissals = 0
+
+    viewModel.onDoneClicked { dismissals++ }
+    dispatcher.scheduler.advanceUntilIdle()
+    viewModel.onDoneClicked { dismissals++ }
+    dispatcher.scheduler.advanceUntilIdle()
+
+    coVerify(exactly = 1) {
+      experienceRepo.insertNewExperienceWithIngestionAndCompanion(any(), any(), any())
+    }
+    assertThat(dismissals).isEqualTo(1)
+  }
+
+  @Test
+  fun `leaving the screen during a save still sends the webhook`() {
+    stubSaving()
+    var dismissals = 0
+
+    viewModel.onDoneClicked { dismissals++ }
+    dispatcher.scheduler.runCurrent()
+    viewModel.viewModelScope.cancel()
+    dispatcher.scheduler.advanceUntilIdle()
+
+    coVerify(exactly = 1) { sender.send(match { it.single().id == 20 }, any()) }
+    assertThat(dismissals).isEqualTo(0)
   }
 
   private fun assertPreset(preset: IngestionTimePreset, expected: String) {

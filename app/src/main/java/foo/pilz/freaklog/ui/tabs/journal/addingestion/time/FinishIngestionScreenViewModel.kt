@@ -54,6 +54,7 @@ import java.time.temporal.ChronoUnit
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -425,6 +426,11 @@ constructor(
     private set
 
   private var pendingDismiss: (() -> Unit)? = null
+
+  /**
+   * Stays set after a save: the screen can still be tapped while it animates away, and a second
+   * save would log the dose twice.
+   */
   private var isSaving = false
 
   /** Saves right away unless the dose would cross an intake limit, in which case it asks first. */
@@ -474,12 +480,9 @@ constructor(
   }
 
   private suspend fun saveAndDismissInternal(dismiss: () -> Unit) {
-    try {
-      createAndSaveIngestion()
-      withContext(Dispatchers.Main) { dismiss() }
-    } finally {
-      isSaving = false
-    }
+    // Leaving the screen cancels this scope, which would drop the webhook and Health Connect sync.
+    withContext(NonCancellable) { createAndSaveIngestion() }
+    withContext(Dispatchers.Main) { dismiss() }
   }
 
   private suspend fun createAndSaveIngestion() {
