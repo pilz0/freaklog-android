@@ -180,14 +180,19 @@ internal fun findCustomInteraction(
     categoriesOf: (String) -> List<String>,
 ): InteractionType? {
   if (aProfile == null && bProfile == null) return null
-  fun declaredBy(owner: CustomSubstanceWithEverything?, other: String): List<InteractionType> =
+  fun declaredBy(
+      owner: CustomSubstanceWithEverything?,
+      other: String,
+      otherProfile: CustomSubstanceWithEverything?,
+  ): List<InteractionType> =
       owner
           ?.interactions
           .orEmpty()
           .filter { interaction ->
             when (interaction.targetType) {
               CustomInteractionTargetType.CATEGORY ->
-                  categoriesOf(other).any { it.equals(interaction.targetName, ignoreCase = true) }
+                  (categoriesOf(other) + otherProfile?.categories.orEmpty().map { it.categoryName })
+                      .any { it.equals(interaction.targetName, ignoreCase = true) }
               else -> interaction.targetName.equals(other, ignoreCase = true)
             }
           }
@@ -198,5 +203,6 @@ internal fun findCustomInteraction(
               CustomInteractionSeverity.UNCERTAIN -> InteractionType.UNCERTAIN
             }
           }
-  return (declaredBy(aProfile, bName) + declaredBy(bProfile, aName)).maxByOrNull { it.dangerCount }
+  return (declaredBy(aProfile, bName, bProfile) + declaredBy(bProfile, aName, aProfile))
+      .maxByOrNull { it.dangerCount }
 }

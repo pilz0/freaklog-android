@@ -1,5 +1,6 @@
 package foo.pilz.freaklog.data.room.experiences
 
+import foo.pilz.freaklog.data.room.experiences.entities.CustomCategoryAssignment
 import foo.pilz.freaklog.data.room.experiences.entities.CustomInteraction
 import foo.pilz.freaklog.data.room.experiences.entities.CustomInteractionSeverity
 import foo.pilz.freaklog.data.room.experiences.entities.CustomInteractionSeverity.DANGEROUS
@@ -133,5 +134,30 @@ class CustomSubstanceProfilesTest {
     assertNull(findCustomInteraction(profiles, "Mystery", "Alcohol", categories))
     // A substance literally named like the category is not a category match.
     assertNull(findCustomInteraction(profiles, "Mystery", "Stimulant", categories))
+  }
+
+  @Test
+  fun `category targets match the categories of another custom substance`() {
+    val (name, mystery) =
+        profile(
+            "Mystery",
+            interaction(DANGEROUS, "Opioid", CustomInteractionTargetType.CATEGORY),
+        )
+    val (otherName, other) = profile("Other")
+    val profiles =
+        mapOf(
+            name to mystery,
+            otherName to
+                other.copy(categories = listOf(CustomCategoryAssignment(categoryName = "opioid"))),
+        )
+
+    assertEquals(
+        InteractionType.DANGEROUS,
+        findCustomInteraction(profiles, "Mystery", "Other", noCategories),
+    )
+    assertEquals(
+        InteractionType.DANGEROUS,
+        findCustomInteraction(profiles, "Other", "Mystery", noCategories),
+    )
   }
 }
