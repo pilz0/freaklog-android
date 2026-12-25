@@ -15,7 +15,4 @@
     <cache-path
         name="shared_reports"
         path="shared_reports/" />
-    <cache-path
-        name="shared_nfc_qrs"
-        path="shared_nfc_qrs/" />
 </paths>
