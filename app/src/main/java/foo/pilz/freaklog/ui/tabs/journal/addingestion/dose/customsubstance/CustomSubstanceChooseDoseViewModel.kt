@@ -32,6 +32,7 @@ import foo.pilz.freaklog.ui.main.navigation.graphs.ChooseCustomSubstanceDoseRout
 import foo.pilz.freaklog.ui.tabs.search.substance.roa.toReadableString
 import foo.pilz.freaklog.ui.utils.evaluateNumericExpression
 import foo.pilz.freaklog.ui.utils.isValidDoseInput
+import foo.pilz.freaklog.ui.utils.isValidOptionalStandardDeviationText
 import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -87,7 +88,9 @@ constructor(
     get() = evaluateNumericExpression(estimatedDoseDeviationText)
 
   val isValidDose: Boolean
-    get() = isValidDoseInput(dose, if (isEstimate) estimatedDoseStandardDeviation else null)
+    get() =
+        isValidDoseInput(dose) &&
+            (!isEstimate || isValidOptionalStandardDeviationText(estimatedDoseDeviationText))
 
   /** Dose thresholds the user stored for this substance and route, if any. */
   val roaDose: foo.pilz.freaklog.data.substances.classes.roa.RoaDose?

@@ -297,4 +297,34 @@ class ChooseDoseViewModelTest {
     )
     viewModel.viewModelScope.cancel()
   }
+
+  private fun unknownSubstanceViewModel(): ChooseDoseViewModel {
+    every { substanceRepository.getSubstance("MDMA") } returns null
+    return ChooseDoseViewModel(
+        repository = substanceRepository,
+        experienceRepo = experienceRepository,
+        userPreferences = userPreferences,
+        state =
+            SavedStateHandle(
+                mapOf(
+                    "substanceName" to "MDMA",
+                    "administrationRoute" to AdministrationRoute.ORAL,
+                )
+            ),
+    )
+  }
+
+  @Test
+  fun `unreadable standard deviation blocks the estimate instead of being dropped`() {
+    val viewModel = unknownSubstanceViewModel()
+    viewModel.onDoseTextChange("100")
+    viewModel.isEstimate = true
+
+    assertTrue(viewModel.isValidDose)
+    viewModel.estimatedDoseStandardDeviationText = "1..2"
+    assertFalse(viewModel.isValidDose)
+    viewModel.estimatedDoseStandardDeviationText = "10"
+    assertTrue(viewModel.isValidDose)
+    viewModel.viewModelScope.cancel()
+  }
 }

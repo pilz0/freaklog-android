@@ -35,6 +35,7 @@ import foo.pilz.freaklog.ui.main.navigation.graphs.ChooseDoseCustomUnitRoute
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.search.suggestion.models.CustomUnitDose
 import foo.pilz.freaklog.ui.utils.evaluateNumericExpression
 import foo.pilz.freaklog.ui.utils.isValidDoseInput
+import foo.pilz.freaklog.ui.utils.isValidOptionalStandardDeviationText
 import javax.inject.Inject
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -105,7 +106,9 @@ constructor(
     get() = evaluateNumericExpression(estimatedDoseDeviationText)
 
   val isValidDose: Boolean
-    get() = isValidDoseInput(dose, if (isEstimate) estimatedDoseDeviation else null)
+    get() =
+        isValidDoseInput(dose) &&
+            (!isEstimate || isValidOptionalStandardDeviationText(estimatedDoseDeviationText))
 
   private val customUnitDose: CustomUnitDose?
     get() {
