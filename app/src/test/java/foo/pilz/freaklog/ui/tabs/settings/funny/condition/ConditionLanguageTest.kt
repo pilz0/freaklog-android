@@ -1,10 +1,12 @@
 package foo.pilz.freaklog.ui.tabs.settings.funny.condition
 
 import foo.pilz.freaklog.data.room.experiences.entities.Location
+import foo.pilz.freaklog.data.room.experiences.entities.StomachFullness
 import foo.pilz.freaklog.data.substances.AdministrationRoute
 import foo.pilz.freaklog.data.substances.classes.roa.DoseClass
 import foo.pilz.freaklog.ui.tabs.settings.intakelimits.LimitKeeping
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -370,5 +372,87 @@ class ConditionLanguageTest {
     assertTrue(
         eval("""limits.count >= 1 && any(ingestions) { it.substance == "Caffeine" }""", limitCtx)
     )
+  }
+
+  @Test
+  fun missingDoseNeverMatchesAComparison() {
+    val ctx = evalContext(ingestions = listOf(ingestion(dose = null)))
+    assertFalse(eval("any(ingestions) { it.dose >= 0 }", ctx))
+    assertFalse(eval("any(ingestions) { it.dose < 0 }", ctx))
+  }
+
+  @Test
+  fun missingDoseLevelNeverMatchesAComparison() {
+    val ctx = evalContext(ingestions = listOf(ingestion()))
+    assertFalse(eval("any(ingestions) { it.doseLevel >= light }", ctx))
+  }
+
+  @Test
+  fun doseLevelCanBeComparedForEquality() {
+    val info = FakeSubstanceInfo(doses = mapOf("LSD" to DoseClass.STRONG))
+    val ctx = evalContext(ingestions = listOf(ingestion("LSD")), substanceInfo = info)
+    assertTrue(eval("any(ingestions) { it.doseLevel == strong }", ctx))
+    assertTrue(eval("any(ingestions) { it.doseLevel != heavy }", ctx))
+  }
+
+  @Test
+  fun noteConsumerAndStomachAreReadable() {
+    val ctx =
+        evalContext(
+            ingestions =
+                listOf(
+                    ingestion(
+                        notes = "calm",
+                        consumerName = "Alex",
+                        stomachFullness = StomachFullness.EMPTY,
+                    )
+                )
+        )
+    assertTrue(
+        eval(
+            """any(ingestions) { it.note == "calm" && it.consumer == "Alex" && it.stomach == "EMPTY" }""",
+            ctx,
+        )
+    )
+  }
+
+  @Test
+  fun experienceCategoriesCoverAllItsIngestions() {
+    val info = FakeSubstanceInfo(categoriesByName = mapOf("LSD" to setOf("psychedelic")))
+    val exp = expWith(experience(1), listOf(ingestion("Caffeine"), ingestion("LSD")))
+    val ctx = evalContext(experiences = listOf(exp), substanceInfo = info)
+    assertTrue(eval("""any(experiences) { it.hasCategory("psychedelic") }""", ctx))
+    assertTrue(eval("""any(experiences) { "psychedelic" in it.categories }""", ctx))
+    assertFalse(eval("""any(experiences) { it.hasCategory("opioid") }""", ctx))
+  }
+
+  @Test
+  fun favouriteExperiences() {
+    val exp = expWith(experience(1, isFavorite = true), listOf(ingestion()))
+    assertTrue(eval("any(experiences) { it.isFavorite }", evalContext(experiences = listOf(exp))))
+  }
+
+  @Test
+  fun emptyJournalHasNoStreak() {
+    assertTrue(eval("ingestions.streak == 0", evalContext()))
+  }
+
+  @Test
+  fun substancesOfExperiencesAndLimitsAreCollected() {
+    val exp = expWith(experience(1), listOf(ingestion("LSD")))
+    assertTrue(eval(""""LSD" in experiences.substances""", evalContext(experiences = listOf(exp))))
+    assertTrue(eval(""""Nicotine" in limits.substances""", limitCtx))
+  }
+
+  @Test
+  fun unknownPropertiesAreReportedInsteadOfIgnored() {
+    val ctx = evalContext(ingestions = listOf(ingestion()))
+    assertThrows(IllegalStateException::class.java) { eval("any(ingestions) { it.color }", ctx) }
+    assertThrows(IllegalStateException::class.java) { eval("ingestions.average >= 1", ctx) }
+  }
+
+  @Test
+  fun aConditionMustBeABoolean() {
+    assertThrows(IllegalStateException::class.java) { eval("ingestions.count", evalContext()) }
   }
 }

@@ -10,6 +10,7 @@ import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNull
 import java.time.Instant
+import java.util.Locale
 import org.junit.Test
 
 class VitalsTest {
@@ -121,5 +122,48 @@ class VitalsTest {
         .isEqualTo(true)
     assertThat(downsampled.minOf { it.value }).isEqualTo(5.0)
     assertThat(downsampled.maxOf { it.value }).isEqualTo(200.0)
+  }
+
+  @Test
+  fun `temperatures use the decimal separator of the locale`() {
+    val previous = Locale.getDefault()
+    try {
+      Locale.setDefault(Locale.GERMANY)
+      assertThat(VitalKind.BODY_TEMPERATURE.format(37.54)).isEqualTo("37,5 °C")
+      Locale.setDefault(Locale.US)
+      assertThat(VitalKind.BODY_TEMPERATURE.format(37.54)).isEqualTo("37.5 °C")
+    } finally {
+      Locale.setDefault(previous)
+    }
+  }
+
+  @Test
+  fun `respiratory rate is rounded`() {
+    assertThat(VitalKind.RESPIRATORY_RATE.format(13.5)).isEqualTo("14 breaths/min")
+  }
+
+  @Test
+  fun `a long gap starts a new line`() {
+    val samples = listOf(sample(0, 14.0), sample(1, 15.0), sample(2, 15.0), sample(60, 16.0))
+    val polylines = buildVitalPolylines(samples, start, 7200f, minDeviation = 4f)
+    assertThat(polylines.map { it.size }).containsExactly(3, 1)
+  }
+
+  @Test
+  fun `rare measurements are still connected`() {
+    val samples = listOf(sample(0, 36.5), sample(60, 36.6), sample(120, 36.7))
+    assertThat(buildVitalPolylines(samples, start, 7200f, minDeviation = 0.5f).size).isEqualTo(1)
+  }
+
+  @Test
+  fun `a line without samples or width is empty`() {
+    assertThat(buildVitalPolylines(emptyList(), start, 7200f, 1f)).isEqualTo(emptyList())
+    assertThat(buildVitalPolylines(listOf(sample(0, 1.0)), start, 0f, 1f)).isEqualTo(emptyList())
+  }
+
+  @Test
+  fun `short series are not downsampled`() {
+    val samples = List(500) { sample(it.toLong(), it.toDouble()) }
+    assertThat(downsampleVitals(samples, start, samples.last().time)).isEqualTo(samples)
   }
 }
