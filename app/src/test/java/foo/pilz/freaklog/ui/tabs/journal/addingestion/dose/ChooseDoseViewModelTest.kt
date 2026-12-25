@@ -8,6 +8,8 @@ package foo.pilz.freaklog.ui.tabs.journal.addingestion.dose
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
+import foo.pilz.freaklog.data.room.experiences.entities.IntakeLimit
+import foo.pilz.freaklog.data.room.experiences.entities.IntakeLimitType
 import foo.pilz.freaklog.data.substances.AdministrationRoute
 import foo.pilz.freaklog.data.substances.classes.Substance
 import foo.pilz.freaklog.data.substances.classes.roa.Roa
@@ -15,6 +17,7 @@ import foo.pilz.freaklog.data.substances.classes.roa.RoaDose
 import foo.pilz.freaklog.data.substances.repositories.SubstanceRepository
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
@@ -325,6 +328,34 @@ class ChooseDoseViewModelTest {
     assertFalse(viewModel.isValidDose)
     viewModel.estimatedDoseStandardDeviationText = "10"
     assertTrue(viewModel.isValidDose)
+    viewModel.viewModelScope.cancel()
+  }
+
+  @Test
+  fun `intake limit with an oversized imported window does not crash the dose screen`() {
+    coEvery { experienceRepository.getIntakeLimitsForSubstance("MDMA") } returns
+        listOf(
+            IntakeLimit(
+                id = 1,
+                substanceName = "MDMA",
+                limitType = IntakeLimitType.DOSE,
+                maxDose = 150.0,
+                unit = "mg",
+                maxCount = null,
+                windowSeconds = Long.MAX_VALUE,
+                warningPercent = 80,
+            )
+        )
+    coEvery {
+      experienceRepository.getIngestionsWithCustomUnitsForSubstanceSince(any(), any())
+    } returns emptyList()
+
+    val viewModel = unknownSubstanceViewModel()
+    testDispatcher.scheduler.advanceUntilIdle()
+
+    coVerify(exactly = 1) {
+      experienceRepository.getIngestionsWithCustomUnitsForSubstanceSince("MDMA", any())
+    }
     viewModel.viewModelScope.cancel()
   }
 }
