@@ -18,6 +18,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -195,5 +196,32 @@ class SettingsViewModelTest {
         } finally {
           vm.viewModelScope.cancel()
         }
+      }
+
+  @Test
+  fun `deleteEverything finishes its cleanup after the screen is left`() =
+      runTest(testDispatcher) {
+        val deleted = CompletableDeferred<Unit>()
+        coEvery { experienceRepo.deleteEverything() } coAnswers { deleted.await() }
+        every { userPreferences.fhirPatientDetailsFlow } returns flowOf(FhirPatientDetails())
+        val vm =
+            SettingsViewModel(
+                mockk(relaxed = true),
+                experienceRepo,
+                userPreferences,
+                biometricAuthManager,
+                notificationScheduler,
+                appIconManager,
+                aiChatHistoryStore,
+                mockk(relaxed = true),
+            )
+
+        vm.deleteEverything()
+        advanceUntilIdle()
+        vm.viewModelScope.cancel()
+        deleted.complete(Unit)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { aiChatHistoryStore.clearAll() }
       }
 }

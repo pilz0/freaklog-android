@@ -39,6 +39,7 @@ import foo.pilz.freaklog.ui.tabs.settings.lock.BiometricAvailability
 import foo.pilz.freaklog.ui.tabs.settings.lock.LockTimeOption
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -275,42 +276,48 @@ constructor(
     if (biometricAuthManager.shouldLock.value) return
     viewModelScope.launch {
       if (biometricAuthManager.shouldLock.value) return@launch
-      val oldIngestionIds =
-          experienceRepository.getAllIngestionsWithCompanions().map { it.ingestion.id }
-      experienceRepository.getAllReminders().forEach { notificationScheduler.cancelReminder(it.id) }
-      experienceRepository.deleteEverything()
-      healthConnectIngestionSync.deleteIngestions(oldIngestionIds)
-      if (userPreferences.fhirPatientDetailsFlow.first() != FhirPatientDetails()) {
-        userPreferences.saveFhirPatientDetails(FhirPatientDetails())
-        healthConnectIngestionSync.syncPatientDetails()
-      }
-      aiChatHistoryStore.clearAll()
-      withContext(Dispatchers.IO) {
-        appContext.cacheDir
-            .listFiles { file -> file.isDirectory && file.name.startsWith("shared_") }
-            ?.forEach { dir ->
-              dir.listFiles()?.forEach { file ->
-                val uri =
+      // Leaving the screen must not leave alarms, chats or health records behind.
+      withContext(NonCancellable) {
+        val oldIngestionIds =
+            experienceRepository.getAllIngestionsWithCompanions().map { it.ingestion.id }
+        experienceRepository.getAllReminders().forEach {
+          notificationScheduler.cancelReminder(it.id)
+        }
+        experienceRepository.deleteEverything()
+        healthConnectIngestionSync.deleteIngestions(oldIngestionIds)
+        if (userPreferences.fhirPatientDetailsFlow.first() != FhirPatientDetails()) {
+          userPreferences.saveFhirPatientDetails(FhirPatientDetails())
+          healthConnectIngestionSync.syncPatientDetails()
+        }
+        aiChatHistoryStore.clearAll()
+        withContext(Dispatchers.IO) {
+          appContext.cacheDir
+              .listFiles { file -> file.isDirectory && file.name.startsWith("shared_") }
+              ?.forEach { dir ->
+                dir.listFiles()?.forEach { file ->
+                  val uri =
+                      runCatching {
+                            androidx.core.content.FileProvider.getUriForFile(
+                                appContext,
+                                "${appContext.packageName}.fileprovider",
+                                file,
+                            )
+                          }
+                          .getOrNull()
+                  if (uri != null) {
                     runCatching {
-                          androidx.core.content.FileProvider.getUriForFile(
-                              appContext,
-                              "${appContext.packageName}.fileprovider",
-                              file,
-                          )
-                        }
-                        .getOrNull()
-                if (uri != null) {
-                  runCatching {
-                    appContext.revokeUriPermission(
-                        uri,
-                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                    )
+                      appContext.revokeUriPermission(
+                          uri,
+                          android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                      )
+                    }
                   }
+                  file.delete()
                 }
-                file.delete()
               }
-            }
+        }
       }
+      snackbarHostState.showSnackbar("Deleted everything")
     }
   }
 }

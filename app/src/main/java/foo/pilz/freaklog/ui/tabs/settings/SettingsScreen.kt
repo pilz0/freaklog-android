@@ -828,12 +828,6 @@ fun SettingsCategoryScreen(
           onConfirm = {
             isShowingDeleteDialog = false
             deleteEverything()
-            scope.launch {
-              snackbarHostState.showSnackbar(
-                  message = "Deleted everything",
-                  duration = SnackbarDuration.Short,
-              )
-            }
           },
       )
     }
