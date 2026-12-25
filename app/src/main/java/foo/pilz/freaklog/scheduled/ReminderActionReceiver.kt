@@ -23,6 +23,7 @@ import foo.pilz.freaklog.data.room.reminders.entities.Reminder
 import foo.pilz.freaklog.data.substances.AdministrationRoute
 import foo.pilz.freaklog.data.webhook.IngestionWebhookSender
 import foo.pilz.freaklog.di.ApplicationScope
+import foo.pilz.freaklog.ui.tabs.journal.addingestion.time.findClosestExperience
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -34,6 +35,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -82,7 +85,7 @@ class ReminderActionReceiver : BroadcastReceiver() {
               notificationScheduler.postReminderNotification(reminder)
               return@launch
             }
-            logged = handleTake(reminder)
+            logged = takeOnce(reminder, intent.getLongExtra(EXTRA_POSTED_AT, 0L))
           }
           ACTION_SNOOZE -> {
             val minutes = intent.getIntExtra(EXTRA_SNOOZE_MINUTES, 15)
@@ -124,6 +127,17 @@ class ReminderActionReceiver : BroadcastReceiver() {
     withTimeoutOrNull(MAX_BROADCAST_MS) { job.join() }
   }
 
+  /**
+   * [handleTake], but only once for the notification posted at [postedAt]: a second quick tap is
+   * already queued when the first one dismisses it. A failed attempt can be repeated.
+   */
+  @VisibleForTesting
+  internal suspend fun takeOnce(reminder: Reminder, postedAt: Long): Ingestion? =
+      takeMutex.withLock {
+        if (takenPosts[reminder.id] == postedAt) null
+        else handleTake(reminder).also { takenPosts[reminder.id] = postedAt }
+      }
+
   /** Logs the ingestion of [reminder] and returns it, or null if there is nothing to log. */
   @VisibleForTesting
   internal suspend fun handleTake(reminder: Reminder): Ingestion? {
@@ -138,19 +152,13 @@ class ReminderActionReceiver : BroadcastReceiver() {
         }
 
     val now = Instant.now()
-    // Reuse the most recent experience whose first ingestion is within the last 15 hours,
-    // mirroring the heuristic used by FinishIngestionScreenViewModel.
+    // Same range and rule as when logging by hand.
     val recent =
         experienceRepository.getSortedExperiencesWithIngestionsWithSortDateBetween(
-            fromInstant = now.minus(2, ChronoUnit.DAYS),
-            toInstant = now.plus(1, ChronoUnit.HOURS),
+            fromInstant = now.minus(3, ChronoUnit.DAYS),
+            toInstant = now.plus(1, ChronoUnit.DAYS),
         )
-    val attachTo = recent.firstOrNull { exp ->
-      val firstIngestionTime =
-          exp.ingestions.minByOrNull { it.time }?.time ?: return@firstOrNull false
-      now.isAfter(firstIngestionTime.minus(3, ChronoUnit.HOURS)) &&
-          now.isBefore(firstIngestionTime.plus(15, ChronoUnit.HOURS))
-    }
+    val attachTo = findClosestExperience(recent, now)
 
     // The companion is stored with REPLACE, so reuse the existing one to keep the user's color.
     val companion =
@@ -213,6 +221,11 @@ class ReminderActionReceiver : BroadcastReceiver() {
     const val ACTION_SKIP = "foo.pilz.freaklog.action.REMINDER_SKIP"
     const val EXTRA_REMINDER_ID = "REMINDER_ID"
     const val EXTRA_SNOOZE_MINUTES = "SNOOZE_MINUTES"
+    private const val EXTRA_POSTED_AT = "POSTED_AT"
+
+    /** Reminder id -> the last notification whose dose was logged. Guarded by [takeMutex]. */
+    private val takenPosts = mutableMapOf<Int, Long>()
+    private val takeMutex = Mutex()
 
     private const val MAX_BROADCAST_MS = 8_000L
 
@@ -220,13 +233,14 @@ class ReminderActionReceiver : BroadcastReceiver() {
     private const val REQ_BASE_SNOOZE = 2_000_000
     private const val REQ_BASE_SKIP = 3_000_000
 
-    fun takePendingIntent(context: Context, reminderId: Int): PendingIntent =
+    fun takePendingIntent(context: Context, reminderId: Int, postedAt: Long): PendingIntent =
         PendingIntent.getBroadcast(
             context,
             REQ_BASE_TAKE + reminderId,
             Intent(context, ReminderActionReceiver::class.java).apply {
               action = ACTION_TAKE
               putExtra(EXTRA_REMINDER_ID, reminderId)
+              putExtra(EXTRA_POSTED_AT, postedAt)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

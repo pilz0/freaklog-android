@@ -250,7 +250,11 @@ constructor(
         builder.addAction(
             0,
             "Take",
-            ReminderActionReceiver.takePendingIntent(context, reminder.id),
+            ReminderActionReceiver.takePendingIntent(
+                context,
+                reminder.id,
+                postedAt = System.currentTimeMillis(),
+            ),
         )
       }
       builder.addAction(

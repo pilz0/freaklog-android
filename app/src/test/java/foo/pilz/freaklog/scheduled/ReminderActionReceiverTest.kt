@@ -32,6 +32,8 @@ import foo.pilz.freaklog.testing.EntityBuilders
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceTimeBy
@@ -143,6 +145,45 @@ class ReminderActionReceiverTest {
     assertThat(ingestions.map { it.ingestion.notes })
         .containsExactlyInAnyOrder(null, "Logged from reminder")
     assertThat(dao.getExperience(8)).isEqualTo(null)
+  }
+
+  @Test
+  fun `take attaches to a long experience whose last ingestion is recent`() = runTest {
+    val now = Instant.now()
+    insertExperience(id = 7, title = "Long", at = now.minus(20, ChronoUnit.HOURS))
+    dao.insert(EntityBuilders.ingestion(experienceId = 7, time = now.minus(1, ChronoUnit.HOURS)))
+
+    val logged = receiver.handleTake(reminder)
+
+    assertThat(logged?.experienceId).isEqualTo(7)
+  }
+
+  @Test
+  fun `two taps on the same notification log one dose`() = runTest {
+    val dose = reminder.copy(id = 77)
+
+    listOf(1L, 1L).map { async { receiver.takeOnce(dose, postedAt = it) } }.awaitAll()
+    assertThat(dao.getSortedIngestionsFlow().first()).hasSize(1)
+
+    receiver.takeOnce(dose, postedAt = 2L)
+    assertThat(dao.getSortedIngestionsFlow().first()).hasSize(2)
+  }
+
+  @Test
+  fun `a take that failed can be repeated`() = runTest {
+    val dose = reminder.copy(id = 78)
+    val workingRepository = receiver.experienceRepository
+    receiver.experienceRepository =
+        io.mockk.mockk {
+          io.mockk.coEvery {
+            getSortedExperiencesWithIngestionsWithSortDateBetween(any(), any())
+          } throws IllegalStateException("disk full")
+        }
+    assertThat(runCatching { receiver.takeOnce(dose, postedAt = 1L) }.isFailure).isTrue()
+
+    receiver.experienceRepository = workingRepository
+
+    assertThat(receiver.takeOnce(dose, postedAt = 1L)).isNotNull()
   }
 
   @Test
