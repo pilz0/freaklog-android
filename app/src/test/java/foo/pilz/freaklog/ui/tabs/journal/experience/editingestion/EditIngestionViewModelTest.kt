@@ -21,7 +21,6 @@ import foo.pilz.freaklog.data.webhook.WebhookResult
 import foo.pilz.freaklog.data.webhook.WebhookService
 import foo.pilz.freaklog.testing.EntityBuilders
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.time.IngestionTimePickerOption
-import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import foo.pilz.freaklog.ui.utils.getLocalDateTime
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -63,7 +62,6 @@ class EditIngestionViewModelTest {
 
   private val testDispatcher = StandardTestDispatcher()
   private val experienceRepo = mockk<ExperienceRepository>()
-  private val userPreferences = mockk<UserPreferences>()
   private val webhookService = mockk<WebhookService>()
   private val webhookRepository = mockk<WebhookRepository>()
   private val webhookMessageRepo = mockk<IngestionWebhookMessageRepository>()
@@ -84,7 +82,6 @@ class EditIngestionViewModelTest {
         emptyList()
     coEvery { webhookMessageRepo.getByIngestion(any()) } returns emptyList()
     coEvery { webhookSender.deleteWithMessages(any()) } returns Unit
-    coEvery { userPreferences.saveClonedIngestionTime(any()) } returns Unit
   }
 
   @After
@@ -113,7 +110,6 @@ class EditIngestionViewModelTest {
   ): EditIngestionViewModel =
       EditIngestionViewModel(
           experienceRepo = experienceRepo,
-          userPreferences = userPreferences,
           webhookService = webhookService,
           webhookRepository = webhookRepository,
           ingestionWebhookMessageRepository = webhookMessageRepo,
@@ -180,7 +176,7 @@ class EditIngestionViewModelTest {
         try {
           advanceUntilIdle()
           assertNull(vm.ingestion)
-          vm.onDoneTap { doneCount++ }
+          vm.onDoneClicked { doneCount++ }
           advanceUntilIdle()
           vm.deleteIngestion { doneCount++ }
           advanceUntilIdle()
@@ -264,7 +260,7 @@ class EditIngestionViewModelTest {
   }
 
   @Test
-  fun `onDoneTap evaluates expressions clears unknown or blank fields and updates webhooks`() =
+  fun `onDoneClicked evaluates expressions clears unknown or blank fields and updates webhooks`() =
       runTest(testDispatcher) {
         val ing =
             EntityBuilders.ingestion(
@@ -298,7 +294,7 @@ class EditIngestionViewModelTest {
           vm.onChangeSaltForm("  ")
           vm.onChangeIsEstimate(false)
           var saved = false
-          vm.onDoneTap { saved = true }
+          vm.onDoneClicked { saved = true }
           advanceUntilIdle()
 
           assertTrue(saved)
@@ -335,7 +331,7 @@ class EditIngestionViewModelTest {
 
           vm.toggleIsKnown()
           assertFalse(vm.isKnown)
-          vm.onDoneTap()
+          vm.onDoneClicked {}
           advanceUntilIdle()
           coVerify { experienceRepo.update(match<Ingestion> { it.dose == null }) }
         } finally {
@@ -456,11 +452,9 @@ class EditIngestionViewModelTest {
 
           var deleted = false
           vm.deleteIngestion { deleted = true }
-          vm.saveClonedIngestionTime()
           advanceUntilIdle()
           assertTrue(deleted)
           coVerify(exactly = 1) { webhookSender.deleteWithMessages(ing) }
-          coVerify(exactly = 1) { userPreferences.saveClonedIngestionTime(t0) }
         } finally {
           vm.viewModelScope.cancel()
         }
@@ -488,7 +482,7 @@ class EditIngestionViewModelTest {
           assertTrue(vm.isNewExperience)
 
           var saved = false
-          vm.onDoneTap { saved = true }
+          vm.onDoneClicked { saved = true }
           advanceUntilIdle()
 
           assertTrue(saved)

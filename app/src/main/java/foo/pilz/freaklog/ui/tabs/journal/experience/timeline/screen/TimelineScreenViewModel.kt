@@ -27,18 +27,15 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import foo.pilz.freaklog.data.room.experiences.CustomSubstanceProfiles
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
-import foo.pilz.freaklog.data.room.experiences.relations.IngestionWithCompanionAndCustomUnit
-import foo.pilz.freaklog.data.substances.classes.roa.RoaDose
-import foo.pilz.freaklog.data.substances.classes.roa.RoaDuration
 import foo.pilz.freaklog.data.substances.repositories.SubstanceRepository
 import foo.pilz.freaklog.ui.YOU
 import foo.pilz.freaklog.ui.main.navigation.graphs.TimelineScreenRoute
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.time.HOUR_LIMIT_TO_SEPARATE_INGESTIONS
 import foo.pilz.freaklog.ui.tabs.journal.experience.ExperienceViewModel
+import foo.pilz.freaklog.ui.tabs.journal.experience.IngestionWithAssociatedData
 import foo.pilz.freaklog.ui.tabs.journal.experience.TimelineDisplayOption
 import foo.pilz.freaklog.ui.tabs.journal.experience.components.SavedTimeDisplayOption
 import foo.pilz.freaklog.ui.tabs.journal.experience.components.TimeDisplayOption
-import foo.pilz.freaklog.ui.tabs.journal.experience.models.IngestionElement
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.AllTimelinesModel
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.BloodPressureHealthConnect
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.BloodPressureReading
@@ -171,12 +168,6 @@ constructor(
         ingestionsWithCompanions.sortedBy { it.ingestion.time }
       }
 
-  private data class IngestionWithAssociatedData(
-      val ingestionWithCompanionAndCustomUnit: IngestionWithCompanionAndCustomUnit,
-      val roaDuration: RoaDuration?,
-      val roaDose: RoaDose?,
-  )
-
   private val ingestionsWithAssociatedDataFlow: Flow<List<IngestionWithAssociatedData>> =
       combine(
           sortedIngestionsWithCompanionsFlow,
@@ -206,7 +197,8 @@ constructor(
 
   private val dataForEffectLinesFlow =
       ingestionsWithAssociatedDataFlow.map { ingestionWithAssociatedData ->
-        val ingestionElements = getIngestionElements(ingestionWithAssociatedData)
+        val ingestionElements =
+            ExperienceViewModel.getIngestionElements(ingestionWithAssociatedData)
         val substances = ingestionElements.mapNotNull {
           substanceRepo.getSubstance(it.ingestionWithCompanionAndCustomUnit.ingestion.substanceName)
         }
@@ -271,34 +263,6 @@ constructor(
               scope = viewModelScope,
               started = SharingStarted.WhileSubscribed(5000),
           )
-
-  private fun getIngestionElements(
-      sortedIngestionsWith: List<IngestionWithAssociatedData>
-  ): List<IngestionElement> {
-    return sortedIngestionsWith.map { ingestionWith ->
-      val customUnit = ingestionWith.ingestionWithCompanionAndCustomUnit.customUnit
-      val numDots =
-          if (customUnit != null) {
-            ingestionWith.roaDose?.getNumDots(
-                ingestionDose =
-                    ingestionWith.ingestionWithCompanionAndCustomUnit.customUnitDose
-                        ?.calculatedDose,
-                ingestionUnits = customUnit.originalUnit,
-            )
-          } else {
-            ingestionWith.roaDose?.getNumDots(
-                ingestionDose = ingestionWith.ingestionWithCompanionAndCustomUnit.ingestion.dose,
-                ingestionUnits = ingestionWith.ingestionWithCompanionAndCustomUnit.ingestion.units,
-            )
-          }
-      IngestionElement(
-          ingestionWithCompanionAndCustomUnit = ingestionWith.ingestionWithCompanionAndCustomUnit,
-          roaDuration = ingestionWith.roaDuration,
-          numDots = numDots,
-          roaDose = ingestionWith.roaDose,
-      )
-    }
-  }
 
   /** Reads once per timeline, then every few minutes while the experience is still ongoing. */
   @OptIn(ExperimentalCoroutinesApi::class)

@@ -430,7 +430,6 @@ constructor(
               return@mapNotNull ConsumerWithIngestions(
                   consumerName = consumerName,
                   ingestionElements = ingestionElements,
-                  dataForEffectLines = dataForEffectLines,
                   timelineDisplayOption = timelineDisplayOption,
               )
             }
@@ -481,34 +480,6 @@ constructor(
               scope = viewModelScope,
               started = SharingStarted.WhileSubscribed(5000),
           )
-
-  private fun getIngestionElements(
-      sortedIngestionsWith: List<IngestionWithAssociatedData>
-  ): List<IngestionElement> {
-    return sortedIngestionsWith.map { ingestionWith ->
-      val numDots =
-          if (ingestionWith.ingestionWithCompanionAndCustomUnit.customUnit != null) {
-            ingestionWith.roaDose?.getNumDots(
-                ingestionDose =
-                    ingestionWith.ingestionWithCompanionAndCustomUnit.customUnitDose
-                        ?.calculatedDose,
-                ingestionUnits =
-                    ingestionWith.ingestionWithCompanionAndCustomUnit.customUnit?.originalUnit,
-            )
-          } else {
-            ingestionWith.roaDose?.getNumDots(
-                ingestionWith.ingestionWithCompanionAndCustomUnit.ingestion.dose,
-                ingestionUnits = ingestionWith.ingestionWithCompanionAndCustomUnit.ingestion.units,
-            )
-          }
-      IngestionElement(
-          ingestionWithCompanionAndCustomUnit = ingestionWith.ingestionWithCompanionAndCustomUnit,
-          roaDuration = ingestionWith.roaDuration,
-          numDots = numDots,
-          roaDose = ingestionWith.roaDose,
-      )
-    }
-  }
 
   val interactionsFlow =
       sortedIngestionsWithCompanionsFlow
@@ -933,16 +904,6 @@ constructor(
     }
   }
 
-  fun saveLastIngestionTimeOfExperience() = viewModelScope.launch {
-    val lastIngestionTime =
-        ingestionElementsFlow.value.maxOfOrNull {
-          it.ingestionWithCompanionAndCustomUnit.ingestion.time
-        }
-    if (lastIngestionTime != null) {
-      userPreferences.saveLastIngestionTimeAndClearCloned(lastIngestionTime)
-    }
-  }
-
   val timelineDisplayOptionFlow =
       combine(
               dataForEffectTimelinesFlow,
@@ -1007,6 +968,35 @@ constructor(
           )
 
   companion object {
+
+    internal fun getIngestionElements(
+        sortedIngestionsWith: List<IngestionWithAssociatedData>
+    ): List<IngestionElement> {
+      return sortedIngestionsWith.map { ingestionWith ->
+        val numDots =
+            if (ingestionWith.ingestionWithCompanionAndCustomUnit.customUnit != null) {
+              ingestionWith.roaDose?.getNumDots(
+                  ingestionDose =
+                      ingestionWith.ingestionWithCompanionAndCustomUnit.customUnitDose
+                          ?.calculatedDose,
+                  ingestionUnits =
+                      ingestionWith.ingestionWithCompanionAndCustomUnit.customUnit?.originalUnit,
+              )
+            } else {
+              ingestionWith.roaDose?.getNumDots(
+                  ingestionWith.ingestionWithCompanionAndCustomUnit.ingestion.dose,
+                  ingestionUnits =
+                      ingestionWith.ingestionWithCompanionAndCustomUnit.ingestion.units,
+              )
+            }
+        IngestionElement(
+            ingestionWithCompanionAndCustomUnit = ingestionWith.ingestionWithCompanionAndCustomUnit,
+            roaDuration = ingestionWith.roaDuration,
+            numDots = numDots,
+            roaDose = ingestionWith.roaDose,
+        )
+      }
+    }
 
     fun getDataForEffectTimelines(
         ingestionElements: List<IngestionElement>,

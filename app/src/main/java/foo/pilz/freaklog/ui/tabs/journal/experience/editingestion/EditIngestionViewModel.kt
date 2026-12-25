@@ -33,14 +33,12 @@ import foo.pilz.freaklog.data.room.experiences.entities.Experience
 import foo.pilz.freaklog.data.room.experiences.entities.Ingestion
 import foo.pilz.freaklog.data.room.webhooks.IngestionWebhookMessageRepository
 import foo.pilz.freaklog.data.room.webhooks.WebhookRepository
-import foo.pilz.freaklog.data.room.webhooks.entities.IngestionWebhookMessage
 import foo.pilz.freaklog.data.room.webhooks.entities.Webhook
 import foo.pilz.freaklog.di.ApplicationScope
 import foo.pilz.freaklog.ui.main.navigation.graphs.EditIngestionRoute
 import foo.pilz.freaklog.ui.tabs.journal.addingestion.time.IngestionTimePickerOption
 import foo.pilz.freaklog.ui.tabs.journal.experience.getInstantKeeping
 import foo.pilz.freaklog.ui.tabs.search.substance.roa.toPreservedString
-import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import foo.pilz.freaklog.ui.utils.evaluateNumericExpression
 import foo.pilz.freaklog.ui.utils.getInstant
 import foo.pilz.freaklog.ui.utils.getLocalDateTime
@@ -68,7 +66,6 @@ class EditIngestionViewModel
 @Inject
 constructor(
     private val experienceRepo: ExperienceRepository,
-    private val userPreferences: UserPreferences,
     private val webhookService: foo.pilz.freaklog.data.webhook.WebhookService,
     private val webhookRepository: WebhookRepository,
     private val ingestionWebhookMessageRepository: IngestionWebhookMessageRepository,
@@ -249,11 +246,6 @@ constructor(
     isEstimate = newIsEstimate
   }
 
-  fun saveClonedIngestionTime(onSaved: () -> Unit = {}) = viewModelScope.launch {
-    userPreferences.saveClonedIngestionTime(ingestion?.time)
-    withContext(Dispatchers.Main) { onSaved() }
-  }
-
   val relevantExperiences: StateFlow<List<ExperienceOption>> =
       localDateTimeStartFlow
           .map {
@@ -356,19 +348,6 @@ constructor(
   fun dismissLimitWarning() {
     isShowingLimitWarning = false
     pendingSave = null
-  }
-
-  fun onDoneTap(onDone: () -> Unit = {}) {
-    if (isBusy) return
-    isBusy = true
-    viewModelScope.launch {
-      try {
-        performSave()
-        withContext(Dispatchers.Main) { onDone() }
-      } finally {
-        isBusy = false
-      }
-    }
   }
 
   private suspend fun performSave() {
@@ -502,80 +481,9 @@ constructor(
   }
 
   fun resendWebhook() {
-    viewModelScope.launch {
-      val currentIngestion = ingestion?.copy() ?: return@launch
-
-      // Launch in external scope to ensure it completes even if screen closes
-      externalScope.launch {
-        val enabled = webhookRepository.getEnabled()
-        if (enabled.isEmpty()) return@launch
-
-        val (displayDose, displayUnits) =
-            try {
-              experienceRepo.getWebhookDisplayValues(currentIngestion)
-            } catch (ce: CancellationException) {
-              throw ce
-            } catch (e: Exception) {
-              android.util.Log.w(
-                  TAG_EDIT,
-                  "Failed to compute webhook display values: ${e.message}",
-                  e,
-              )
-              Pair(currentIngestion.dose, currentIngestion.units)
-            }
-        val route = currentIngestion.administrationRoute.displayText
-
-        for (webhook in enabled) {
-          val template =
-              webhook.template.ifBlank {
-                foo.pilz.freaklog.data.webhook.WebhookService.DEFAULT_TEMPLATE
-              }
-          val user = webhook.displayName.ifBlank { "User" }
-          try {
-            val result =
-                webhookService.sendWebhook(
-                    url = webhook.url,
-                    user = user,
-                    substance = currentIngestion.substanceName,
-                    dose = displayDose,
-                    units = displayUnits,
-                    isEstimate = currentIngestion.isDoseAnEstimate,
-                    route = route,
-                    site = currentIngestion.administrationSite,
-                    note = currentIngestion.notes,
-                    template = template,
-                    isHyperlinked = webhook.isHyperlinked,
-                    formulation = currentIngestion.formulationName,
-                    saltForm = currentIngestion.saltForm,
-                )
-            if (result.success && result.messageId != null) {
-              ingestionWebhookMessageRepository.insertForDestination(
-                  IngestionWebhookMessage(
-                      ingestionId = currentIngestion.id,
-                      webhookId = webhook.id,
-                      messageId = result.messageId,
-                  ),
-                  webhook.url,
-              )
-            } else {
-              android.util.Log.w(
-                  TAG_EDIT,
-                  "Webhook resend failed for \"${webhook.name}\": " +
-                      (result.error?.message ?: "Unknown error"),
-              )
-            }
-          } catch (ce: CancellationException) {
-            throw ce
-          } catch (e: Exception) {
-            android.util.Log.w(
-                TAG_EDIT,
-                "Resend exception for \"${webhook.name}\": ${e.message}",
-                e,
-            )
-          }
-        }
-      }
-    }
+    val currentIngestion = ingestion?.copy() ?: return
+    // External scope: must complete even if the screen closes.
+    externalScope.launch { ingestionWebhookSender.send(listOf(currentIngestion), emptyMap()) }
   }
 }
 

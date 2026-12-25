@@ -37,19 +37,17 @@ import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 
+/** Now, ticking slower the further [referenceTime] is away and only while the screen is visible. */
 @Composable
-fun TimeRelativeToNowText(
-    time: Instant,
-    style: TextStyle = MaterialTheme.typography.bodyMedium,
-) {
-  val now: MutableState<Instant> = remember(time) { mutableStateOf(Instant.now()) }
+internal fun rememberAdaptiveNow(referenceTime: Instant): Instant {
+  val now: MutableState<Instant> = remember(referenceTime) { mutableStateOf(Instant.now()) }
   val lifecycleOwner = LocalLifecycleOwner.current
-  LaunchedEffect(time, lifecycleOwner) {
+  LaunchedEffect(referenceTime, lifecycleOwner) {
     lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
       while (true) {
         val current = Instant.now()
         now.value = current
-        val absMinutes = abs(Duration.between(time, current).toMinutes())
+        val absMinutes = abs(Duration.between(referenceTime, current).toMinutes())
         val delayMs =
             when {
               absMinutes < 60 -> 10_000L
@@ -61,12 +59,21 @@ fun TimeRelativeToNowText(
       }
     }
   }
-  val isInPast = time < now.value
+  return now.value
+}
+
+@Composable
+fun TimeRelativeToNowText(
+    time: Instant,
+    style: TextStyle = MaterialTheme.typography.bodyMedium,
+) {
+  val now = rememberAdaptiveNow(time)
+  val isInPast = time < now
   val relativeTime =
       if (isInPast) {
-        getDurationText(fromInstant = time, toInstant = now.value) + " ago"
+        getDurationText(fromInstant = time, toInstant = now) + " ago"
       } else {
-        "in " + getDurationText(fromInstant = time, toInstant = now.value)
+        "in " + getDurationText(fromInstant = time, toInstant = now)
       }
   Text(
       text = relativeTime,

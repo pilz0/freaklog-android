@@ -80,7 +80,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -98,9 +97,7 @@ import androidx.health.connect.client.PermissionController
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import foo.pilz.freaklog.data.room.experiences.entities.TimedNote
 import foo.pilz.freaklog.data.substances.AdministrationRoute
 import foo.pilz.freaklog.ui.FULL_STOMACH_DISCLAIMER
@@ -119,6 +116,7 @@ import foo.pilz.freaklog.ui.tabs.journal.experience.components.getDurationText
 import foo.pilz.freaklog.ui.tabs.journal.experience.components.ingestion.IngestionRow
 import foo.pilz.freaklog.ui.tabs.journal.experience.components.rating.OverallRatingRow
 import foo.pilz.freaklog.ui.tabs.journal.experience.components.rating.TimedRatingRow
+import foo.pilz.freaklog.ui.tabs.journal.experience.components.rememberAdaptiveNow
 import foo.pilz.freaklog.ui.tabs.journal.experience.components.timednote.TimedNoteRow
 import foo.pilz.freaklog.ui.tabs.journal.experience.models.ConsumerWithIngestions
 import foo.pilz.freaklog.ui.tabs.journal.experience.models.CumulativeDose
@@ -141,11 +139,8 @@ import foo.pilz.freaklog.ui.theme.horizontalPadding
 import foo.pilz.freaklog.ui.utils.HapticType
 import foo.pilz.freaklog.ui.utils.getDateWithWeekdayText
 import foo.pilz.freaklog.ui.utils.rememberHaptic
-import java.time.Duration
 import java.time.Instant
-import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
 
 @Composable
 fun ExperienceScreen(
@@ -1635,30 +1630,6 @@ private fun ExperienceAddMenuButton(
 }
 
 @Composable
-private fun rememberAdaptiveNow(referenceTime: Instant): Instant {
-  val now: MutableState<Instant> = remember(referenceTime) { mutableStateOf(Instant.now()) }
-  val lifecycleOwner = LocalLifecycleOwner.current
-  LaunchedEffect(referenceTime, lifecycleOwner) {
-    lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-      while (true) {
-        val current = Instant.now()
-        now.value = current
-        val absMinutes = abs(Duration.between(referenceTime, current).toMinutes())
-        val delayMs =
-            when {
-              absMinutes < 60 -> 10_000L
-              absMinutes < 24 * 60 -> 60_000L
-              absMinutes < 30 * 24 * 60 -> 300_000L
-              else -> break
-            }
-        delay(delayMs)
-      }
-    }
-  }
-  return now.value
-}
-
-@Composable
 private fun LastIngestionRelativeToNowText(lastIngestionTime: Instant) {
   val now = rememberAdaptiveNow(lastIngestionTime)
   val isInPast = lastIngestionTime < now
@@ -1689,6 +1660,7 @@ private class PartitionedBloodPressureReadings(
     val afterEachIngestion: List<List<BloodPressureReading>>,
 )
 
+/** Both lists are sorted by time. */
 private fun partitionBloodPressureReadings(
     ingestionElements: List<IngestionElement>,
     readings: List<BloodPressureReading>,
@@ -1702,41 +1674,30 @@ private fun partitionBloodPressureReadings(
   val ingestionTimes = ingestionElements.map {
     it.ingestionWithCompanionAndCustomUnit.ingestion.time
   }
-  val ingestionsSorted = ingestionTimes.zipWithNext().all { (a, b) -> a <= b }
-  val readingsSorted = readings.zipWithNext().all { (a, b) -> a.time <= b.time }
-  if (ingestionsSorted && readingsSorted) {
-    val before = mutableListOf<BloodPressureReading>()
-    val afterByIndex = MutableList<MutableList<BloodPressureReading>?>(ingestionTimes.size) { null }
-    val firstTime = ingestionTimes.first()
-    var i = 0
-    for (reading in readings) {
-      val t = reading.time
-      if (t < firstTime) {
-        before.add(reading)
-      } else {
-        while (i + 1 < ingestionTimes.size && ingestionTimes[i + 1] <= t) {
-          i++
-        }
-        val bucket =
-            afterByIndex[i]
-                ?: mutableListOf<BloodPressureReading>().also {
-                  afterByIndex[i] = it
-                }
-        bucket.add(reading)
+  val before = mutableListOf<BloodPressureReading>()
+  val afterByIndex = MutableList<MutableList<BloodPressureReading>?>(ingestionTimes.size) { null }
+  val firstTime = ingestionTimes.first()
+  var i = 0
+  for (reading in readings) {
+    val t = reading.time
+    if (t < firstTime) {
+      before.add(reading)
+    } else {
+      while (i + 1 < ingestionTimes.size && ingestionTimes[i + 1] <= t) {
+        i++
       }
+      val bucket =
+          afterByIndex[i]
+              ?: mutableListOf<BloodPressureReading>().also {
+                afterByIndex[i] = it
+              }
+      bucket.add(reading)
     }
-    return PartitionedBloodPressureReadings(
-        beforeFirstIngestion = before,
-        afterEachIngestion = afterByIndex.map { it ?: emptyList() },
-    )
   }
-  val firstTime = ingestionTimes.min()
-  val before = readings.filter { it.time < firstTime }
-  val afterByIndex = ingestionTimes.mapIndexed { index, start ->
-    val next = ingestionTimes.getOrNull(index + 1)
-    readings.filter { it.time >= start && (next == null || it.time < next) }
-  }
-  return PartitionedBloodPressureReadings(before, afterByIndex)
+  return PartitionedBloodPressureReadings(
+      beforeFirstIngestion = before,
+      afterEachIngestion = afterByIndex.map { it ?: emptyList() },
+  )
 }
 
 @Composable
@@ -1796,6 +1757,5 @@ private fun collectExperienceScreenModel(
       timedNotesSorted = viewModel.timedNotesSortedFlow.collectAsStateWithLifecycle().value,
       consumersWithIngestions =
           viewModel.consumersWithIngestionsFlow.collectAsStateWithLifecycle().value,
-      dataForEffectLines = viewModel.dataForEffectTimelinesFlow.collectAsStateWithLifecycle().value,
   )
 }

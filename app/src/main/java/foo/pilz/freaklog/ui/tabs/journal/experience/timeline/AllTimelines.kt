@@ -876,26 +876,6 @@ private fun DrawScope.drawVerticalDragLine(
   )
 }
 
-fun DrawScope.drawRating(
-    startTime: Instant,
-    ratingTime: Instant,
-    pixelsPerSec: Float,
-    canvasHeightOuter: Float,
-    rating: ShulginRatingOption,
-    textPaint: Paint,
-    strokeWidth: Float = 2.dp.toPx(),
-) {
-  val timeStartInSec = Duration.between(startTime, ratingTime).seconds
-  val timeStartX = timeStartInSec * pixelsPerSec
-  drawRatingAtX(
-      timeStartX = timeStartX,
-      canvasHeightOuter = canvasHeightOuter,
-      rating = rating,
-      textPaint = textPaint,
-      strokeWidth = strokeWidth,
-  )
-}
-
 private fun DrawScope.drawRatingAtX(
     timeStartX: Float,
     canvasHeightOuter: Float,
@@ -930,28 +910,5 @@ private fun DrawScope.drawRatingAtX(
       end = Offset(x = timeStartX, y = canvasHeightOuter),
       strokeWidth = strokeWidth,
       cap = StrokeCap.Round,
-  )
-}
-
-fun DrawScope.drawTimedNote(
-    startTime: Instant,
-    noteTime: Instant,
-    pixelsPerSec: Float,
-    canvasHeightOuter: Float,
-    color: Color,
-    strokeWidth: Float = 2.dp.toPx(),
-    pathEffect: PathEffect =
-        PathEffect.dashPathEffect(floatArrayOf(strokeWidth * 2, strokeWidth * 2)),
-) {
-  val timeStartInSec = Duration.between(startTime, noteTime).seconds
-  val timeStartX = timeStartInSec * pixelsPerSec
-
-  drawLine(
-      color = color,
-      start = Offset(x = timeStartX, y = 0f),
-      end = Offset(x = timeStartX, y = canvasHeightOuter),
-      strokeWidth = strokeWidth,
-      cap = StrokeCap.Round,
-      pathEffect = pathEffect,
   )
 }
