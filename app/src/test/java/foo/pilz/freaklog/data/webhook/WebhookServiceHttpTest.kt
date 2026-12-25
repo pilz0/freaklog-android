@@ -675,7 +675,7 @@ class WebhookServiceHttpTest {
         """HTTP error code 404: {"message":"Unknown Message","code":10008}""",
         result.error?.message,
     )
-    assertEquals(3, server.requestCount)
+    assertEquals("a missing message stays missing", 1, server.requestCount)
   }
 
   // ---------------------------------------------------------------------
