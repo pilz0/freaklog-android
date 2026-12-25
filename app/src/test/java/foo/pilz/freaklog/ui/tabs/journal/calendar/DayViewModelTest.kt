@@ -232,6 +232,32 @@ class DayViewModelTest {
     }
   }
 
+  @OptIn(ExperimentalCoroutinesApi::class)
+  @Test
+  fun `refreshMonths forgets months it does not reload so deleted entries disappear`() = runTest {
+    Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+    val vm = DayViewModel(experienceRepo)
+    try {
+      val jan = YearMonth.of(2025, 1)
+      val june = YearMonth.of(2025, 6)
+      coEvery { experienceRepo.getIngestionsWithCompanions(any(), any()) } returns
+          listOf(ingestion(1, 7, AdaptiveColor.RED, Instant.parse("2025-01-10T12:00:00Z")))
+      vm.ensureMonthsLoaded(listOf(jan, june))
+      withContext(Dispatchers.Default) {
+        withTimeout(5_000) { vm.monthData.first { it.keys == setOf(jan, june) } }
+      }
+
+      vm.refreshMonths(listOf(june))
+
+      withContext(Dispatchers.Default) {
+        withTimeout(5_000) { vm.monthData.first { it.keys == setOf(june) } }
+      }
+    } finally {
+      vm.viewModelScope.cancel()
+      Dispatchers.resetMain()
+    }
+  }
+
   private fun ingestion(
       id: Int,
       experienceId: Int,

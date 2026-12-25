@@ -88,12 +88,14 @@ constructor(
     }
   }
 
+  /** Reloads [months] and forgets the other ones, which load again when they are scrolled to. */
   fun refreshMonths(months: Collection<YearMonth>) {
     val distinct = months.distinct()
     if (distinct.isEmpty()) return
     viewModelScope.launch(Dispatchers.IO) {
       val toLoad = cacheMutex.withLock {
         pinnedMonths = distinct.toSet()
+        monthCache.keys.retainAll(pinnedMonths)
         distinct.filter { inFlightMonths.add(it) }
       }
       if (toLoad.isEmpty()) return@launch

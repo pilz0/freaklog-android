@@ -113,6 +113,9 @@ fun CalendarJournalScreen(
   var latestCandidates by remember { mutableStateOf<List<YearMonth>>(emptyList()) }
   var hasResumed by remember { mutableStateOf(false) }
   LaunchedEffect(state) {
+    // The view model keeps its months while another screen covers the calendar, and entries may
+    // have been edited or deleted there.
+    var isFirstLoad = true
     snapshotFlow { state.layoutInfo.visibleMonthsInfo.map { it.month.yearMonth } }
         .distinctUntilChanged()
         .collect { visibleMonths ->
@@ -127,7 +130,12 @@ fun CalendarJournalScreen(
           }
           if (candidates.isNotEmpty()) {
             latestCandidates = candidates.toList()
-            dayViewModel.ensureMonthsLoaded(candidates)
+            if (isFirstLoad) {
+              isFirstLoad = false
+              dayViewModel.refreshMonths(candidates)
+            } else {
+              dayViewModel.ensureMonthsLoaded(candidates)
+            }
           }
         }
   }
