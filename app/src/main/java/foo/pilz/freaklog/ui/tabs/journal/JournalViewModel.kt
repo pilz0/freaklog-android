@@ -125,10 +125,6 @@ constructor(
 
   val isSearchEnabled = mutableStateOf(false)
 
-  fun resetAddIngestionTimes() = viewModelScope.launch {
-    userPreferences.resetAddIngestionTimes()
-  }
-
   fun maybeMigrate() {
     viewModelScope.launch(Dispatchers.IO) {
       val current = dataStore.data.first()

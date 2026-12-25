@@ -20,7 +20,6 @@ package foo.pilz.freaklog.ui.tabs.journal.addingestion.search
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,7 +71,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import foo.pilz.freaklog.data.room.experiences.entities.AdaptiveColor
 import foo.pilz.freaklog.data.room.experiences.entities.CustomSubstance
 import foo.pilz.freaklog.data.room.experiences.entities.CustomUnit
 import foo.pilz.freaklog.data.room.experiences.relations.SubstanceGroupWithItems
@@ -421,14 +419,4 @@ fun SectionHeader(title: String) {
         color = MaterialTheme.colorScheme.primary,
     )
   }
-}
-
-@Composable
-fun ColorCircle(adaptiveColor: AdaptiveColor) {
-  val isDarkTheme = isSystemInDarkTheme()
-  Surface(
-      shape = CircleShape,
-      color = adaptiveColor.getComposeColor(isDarkTheme),
-      modifier = Modifier.size(25.dp),
-  ) {}
 }
