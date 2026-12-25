@@ -344,25 +344,7 @@ constructor(
           val fetchedUsers = coroutineScope {
             titles
                 .map { userTitle ->
-                  async {
-                    semaphore.withPermit {
-                      val encodedUser = URLEncoder.encode(userTitle, "UTF-8").replace("+", "%20")
-                      val userUrl = "$baseUrl/api/user/$encodedUser"
-                      try {
-                        val userJson = AiHttp.getJson(userUrl, emptyMap())
-                        userJson to AnodyneParser.parseUserNotes(userJson)
-                      } catch (ce: CancellationException) {
-                        throw ce
-                      } catch (e: Exception) {
-                        // Skip a user page the server can't deliver. Losing the connection fails
-                        // the whole load instead, so a partial list isn't cached for a day.
-                        if (e.cause is IOException || (e is IOException && e !is AiException)) {
-                          throw e
-                        }
-                        null
-                      }
-                    }
-                  }
+                  async { semaphore.withPermit { fetchUserNotes(baseUrl, userTitle) } }
                 }
                 .awaitAll()
                 .filterNotNull()
@@ -392,6 +374,29 @@ constructor(
           Result.failure(e)
         }
       }
+
+  /**
+   * Null for a user page the server can't deliver. Losing the connection is thrown instead and
+   * fails the whole load, so a partial list isn't cached for a day.
+   */
+  private suspend fun fetchUserNotes(
+      baseUrl: String,
+      userTitle: String,
+  ): Pair<JSONObject, List<AnodyneUserNote>>? {
+    val encodedUser = URLEncoder.encode(userTitle, "UTF-8").replace("+", "%20")
+    return try {
+      val userJson = AiHttp.getJson("$baseUrl/api/user/$encodedUser", emptyMap())
+      userJson to AnodyneParser.parseUserNotes(userJson)
+    } catch (ce: CancellationException) {
+      throw ce
+    } catch (e: Exception) {
+      if (isConnectionLoss(e)) throw e
+      null
+    }
+  }
+
+  private fun isConnectionLoss(e: Exception): Boolean =
+      e.cause is IOException || (e is IOException && e !is AiException)
 
   private fun readUserNotesFile(notesFile: File, baseUrl: String): List<AnodyneUserNote>? =
       try {

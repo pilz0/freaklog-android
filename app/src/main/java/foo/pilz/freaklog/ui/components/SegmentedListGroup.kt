@@ -22,14 +22,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import foo.pilz.freaklog.ui.theme.LocalSpacing
 
-class SegmentedListGroupScope {
-  internal val items = mutableListOf<@Composable (ListItemShapes) -> Unit>()
-
-  fun item(content: @Composable (shapes: ListItemShapes) -> Unit) {
-    items += content
-  }
-}
-
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun segmentedListItemColors(
@@ -64,6 +56,14 @@ fun SegmentedListGroup(
     scope.items.forEachIndexed { index, itemContent ->
       itemContent(ListItemDefaults.segmentedShapes(index = index, count = count))
     }
+  }
+}
+
+class SegmentedListGroupScope {
+  internal val items = mutableListOf<@Composable (ListItemShapes) -> Unit>()
+
+  fun item(content: @Composable (shapes: ListItemShapes) -> Unit) {
+    items += content
   }
 }
 
