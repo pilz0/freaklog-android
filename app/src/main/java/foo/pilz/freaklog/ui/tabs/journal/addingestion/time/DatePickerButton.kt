@@ -45,18 +45,23 @@ fun DatePickerButton(
 ) {
   val context = LocalContext.current
   val dialogTheme = if (isSystemInDarkTheme()) R.style.DialogThemeDark else R.style.DialogThemeLight
-  val datePickerDialog =
-      DatePickerDialog(
-          context,
-          dialogTheme,
-          { _: DatePicker, newYear: Int, newMonth: Int, newDay: Int ->
-            onChange(localDateTime.withYear(newYear).withMonth(newMonth + 1).withDayOfMonth(newDay))
-          },
-          localDateTime.year,
-          localDateTime.monthValue - 1,
-          localDateTime.dayOfMonth,
-      )
-  OutlinedButton(onClick = datePickerDialog::show, modifier = modifier.clearAndSetSemantics {}) {
+  // Built on tap: the dialog inflates a whole calendar, too much for every composition.
+  val showDatePickerDialog = {
+    DatePickerDialog(
+            context,
+            dialogTheme,
+            { _: DatePicker, newYear: Int, newMonth: Int, newDay: Int ->
+              onChange(
+                  localDateTime.withYear(newYear).withMonth(newMonth + 1).withDayOfMonth(newDay)
+              )
+            },
+            localDateTime.year,
+            localDateTime.monthValue - 1,
+            localDateTime.dayOfMonth,
+        )
+        .show()
+  }
+  OutlinedButton(onClick = showDatePickerDialog, modifier = modifier.clearAndSetSemantics {}) {
     Icon(
         Icons.Outlined.Event,
         contentDescription = "Open calendar",
