@@ -1,5 +1,6 @@
 package foo.pilz.freaklog.data.webhook
 
+import android.database.sqlite.SQLiteConstraintException
 import assertk.assertThat
 import assertk.assertions.containsExactly
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
@@ -15,9 +16,12 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import java.time.Instant
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
@@ -245,6 +249,48 @@ class IngestionWebhookSenderTest {
     coVerify { webhookService.deleteWebhookMessage(friends.url, "m1") }
     coVerify { webhookService.deleteWebhookMessage(personal.url, "m2") }
     coVerify { healthSync.deleteIngestion(5) }
+  }
+
+  /** Regression: a delete waited for a send that was still retrying, for up to a minute. */
+  @Test
+  fun `deleting does not wait for a pending send, whose message is removed afterwards`() = runTest {
+    val ingestion = ingestion(5, "Caffeine")
+    val sent = CompletableDeferred<WebhookResult>()
+    coEvery { webhookRepository.getEnabled() } returns listOf(friends)
+    coEvery { experienceRepo.getWebhookDisplayValues(any()) } returns (100.0 to "mg")
+    coEvery {
+      webhookService.sendWebhook(
+          url = any(),
+          user = any(),
+          substance = any(),
+          dose = any(),
+          units = any(),
+          isEstimate = any(),
+          route = any(),
+          site = any(),
+          note = any(),
+          template = any(),
+          isHyperlinked = any(),
+          substanceInfoUrl = any(),
+          formulation = any(),
+          saltForm = any(),
+      )
+    } coAnswers { sent.await() }
+    coEvery { messageRepository.getByIngestion(5) } returns emptyList()
+    coEvery { experienceRepo.delete(ingestion) } returns Unit
+    // The ingestion is gone, so the foreign key refuses the link.
+    coEvery { messageRepository.insertForDestination(any(), any()) } throws
+        SQLiteConstraintException()
+    coEvery { webhookService.deleteWebhookMessage(any(), any()) } returns true
+
+    val send = launch { sender.send(listOf(ingestion), selection = emptyMap()) }
+    runCurrent()
+    sender.deleteWithMessages(ingestion)
+    coVerify(exactly = 1) { experienceRepo.delete(ingestion) }
+
+    sent.complete(WebhookResult(success = true, messageId = "late", error = null))
+    send.join()
+    coVerify(exactly = 1) { webhookService.deleteWebhookMessage(friends.url, "late") }
   }
 
   @Test

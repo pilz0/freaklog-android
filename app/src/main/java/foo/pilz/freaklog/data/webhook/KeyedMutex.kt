@@ -1,13 +1,11 @@
 package foo.pilz.freaklog.data.webhook
 
+import android.database.sqlite.SQLiteConstraintException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/**
- * Per-key coroutine mutex with reference-counted cleanup so idle entries are evicted promptly.
- * [withLocks] acquires distinct keys in sorted order to prevent deadlocks across overlapping calls.
- */
-internal class KeyedMutex<K : Comparable<K>> {
+/** Per-key coroutine mutex with reference-counted cleanup so idle entries are evicted promptly. */
+internal class KeyedMutex<K : Any> {
   private class Entry(val mutex: Mutex = Mutex(), var waiters: Int = 0)
 
   private val entries = mutableMapOf<K, Entry>()
@@ -25,11 +23,27 @@ internal class KeyedMutex<K : Comparable<K>> {
       }
     }
   }
+}
 
-  suspend fun <T> withLocks(keys: Collection<K>, action: suspend () -> T): T {
-    val ordered = keys.distinct().sorted()
-    suspend fun acquire(index: Int): T =
-        if (index >= ordered.size) action() else withLock(ordered[index]) { acquire(index + 1) }
-    return acquire(0)
+/**
+ * Held while a message link is stored, and while the links of an entry are read and the entry is
+ * deleted. Otherwise a link stored in between would vanish with the entry, and its message would
+ * stay online. Never held during network requests.
+ */
+internal val webhookLinkMutex = Mutex()
+
+/**
+ * Stores the link to a message that was just posted. If its entry was deleted in the meantime, the
+ * foreign key refuses the link, and the message is deleted again.
+ */
+internal suspend fun WebhookService.storeLinkOrDeleteMessage(
+    url: String,
+    messageId: String,
+    storeLink: suspend () -> Unit,
+) {
+  try {
+    webhookLinkMutex.withLock { storeLink() }
+  } catch (_: SQLiteConstraintException) {
+    deleteWebhookMessage(url, messageId)
   }
 }

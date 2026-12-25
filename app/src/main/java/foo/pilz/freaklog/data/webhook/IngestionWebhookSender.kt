@@ -14,6 +14,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 private const val TAG = "IngestionWebhookSender"
 
@@ -81,14 +82,16 @@ constructor(
                 saltForm = ingestion.saltForm,
             )
         if (result.success && result.messageId != null) {
-          ingestionWebhookMessageRepository.insertForDestination(
-              IngestionWebhookMessage(
-                  ingestionId = ingestion.id,
-                  webhookId = webhook.id,
-                  messageId = result.messageId,
-              ),
-              webhook.url,
-          )
+          webhookService.storeLinkOrDeleteMessage(webhook.url, result.messageId) {
+            ingestionWebhookMessageRepository.insertForDestination(
+                IngestionWebhookMessage(
+                    ingestionId = ingestion.id,
+                    webhookId = webhook.id,
+                    messageId = result.messageId,
+                ),
+                webhook.url,
+            )
+          }
         } else {
           android.util.Log.w(
               TAG,
@@ -146,7 +149,6 @@ constructor(
    */
   suspend fun deleteWithMessages(ingestion: Ingestion) {
     deleteWithMessages(
-        lockKeys = listOf(ingestion.id),
         collectTargets = {
           collectTargets(
               links = ingestionWebhookMessageRepository.getByIngestion(ingestion.id),
@@ -177,7 +179,6 @@ constructor(
           emptyList()
         }
     deleteWithMessages(
-        lockKeys = ingestionIds,
         collectTargets = {
           val ingestionTargets =
               collectTargets(
@@ -222,46 +223,43 @@ constructor(
   /**
    * The message links are read before [deleteLocally]: deleting ingestions or timed notes cascades
    * to their links, which used to race the remote deletes so only the first webhook lost its
-   * message.
+   * message. A send still in progress is not waited for; it deletes its own message when it finds
+   * the entry gone.
    */
   private suspend fun deleteWithMessages(
-      lockKeys: List<Int>,
       collectTargets: suspend () -> List<Pair<Webhook, String>>,
       deleteLocally: suspend () -> Unit,
   ) {
-    val targets =
-        ingestionLocks.withLocks(lockKeys) {
-          val loaded =
-              try {
-                collectTargets()
-              } catch (ce: CancellationException) {
-                throw ce
-              } catch (e: Exception) {
-                android.util.Log.w(TAG, "Failed to load webhook messages: ${e.message}", e)
-                emptyList()
-              }
-          deleteLocally()
-          loaded
-        }
+    val targets = webhookLinkMutex.withLock {
+      val loaded =
+          try {
+            collectTargets()
+          } catch (ce: CancellationException) {
+            throw ce
+          } catch (e: Exception) {
+            android.util.Log.w(TAG, "Failed to load webhook messages: ${e.message}", e)
+            emptyList()
+          }
+      deleteLocally()
+      loaded
+    }
     if (targets.isEmpty()) return
     remoteScope.launch {
-      ingestionLocks.withLocks(lockKeys) {
-        for ((webhook, messageId) in targets) {
-          val deleted =
-              try {
-                webhookService.deleteWebhookMessage(url = webhook.url, messageId = messageId)
-              } catch (ce: CancellationException) {
-                throw ce
-              } catch (e: Exception) {
-                android.util.Log.w(TAG, "Webhook delete threw for \"${webhook.name}\"", e)
-                false
-              }
-          if (!deleted) {
-            android.util.Log.w(
-                TAG,
-                "Webhook delete failed for \"${webhook.name}\" message $messageId",
-            )
-          }
+      for ((webhook, messageId) in targets) {
+        val deleted =
+            try {
+              webhookService.deleteWebhookMessage(url = webhook.url, messageId = messageId)
+            } catch (ce: CancellationException) {
+              throw ce
+            } catch (e: Exception) {
+              android.util.Log.w(TAG, "Webhook delete threw for \"${webhook.name}\"", e)
+              false
+            }
+        if (!deleted) {
+          android.util.Log.w(
+              TAG,
+              "Webhook delete failed for \"${webhook.name}\" message $messageId",
+          )
         }
       }
     }
