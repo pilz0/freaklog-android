@@ -13,6 +13,10 @@ object ToleranceTextParser {
       Regex("""(?<!\d)(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*(day|week|hour|month)s?""")
   private val SINGLE_PATTERN = Regex("""(?<!\d)(\d+(?:\.\d+)?)\s*(day|week|hour|month)s?""")
 
+  // Custom substances hold typed text: "1,5 weeks" and "1–3 days" mean "1.5 weeks" and "1-3 days".
+  private val DECIMAL_COMMA = Regex("""(?<=\d),(?=\d)""")
+  private val DASHES = Regex("[–—]")
+
   private val DESCRIPTIVE_MAP =
       mapOf(
           "immediately" to 0f,
@@ -27,7 +31,12 @@ object ToleranceTextParser {
 
   fun parseDurationText(text: String?): Float? {
     if (text == null || text.length > MAX_TEXT_LENGTH) return null
-    val trimmed = text.trim().lowercase(java.util.Locale.ROOT)
+    val trimmed =
+        text
+            .trim()
+            .lowercase(java.util.Locale.ROOT)
+            .replace(DECIMAL_COMMA, ".")
+            .replace(DASHES, "-")
 
     return DESCRIPTIVE_MAP[trimmed] ?: parseRangeDuration(trimmed) ?: parseSingleDuration(trimmed)
   }
