@@ -314,4 +314,44 @@ class AnthropicMessagesClientTest {
     assertThat(useId).isEqualTo("call_0_0")
     assertThat(resultId).isEqualTo("call_0_0")
   }
+
+  @Test
+  fun trailingDoneMarkerIsIgnored() = runBlocking {
+    // vLLM ends its Anthropic streams with the OpenAI-style marker.
+    server.enqueue(
+        MockResponse()
+            .setHeader("Content-Type", "text/event-stream")
+            .setBody(
+                listOf(
+                        start(0, """{"type":"text","text":"Hi"}"""),
+                        stop(0),
+                        stopReason("end_turn"),
+                    )
+                    .joinToString("") { (name, data) -> "event: $name\ndata: $data\n\n" } +
+                    "data: [DONE]\n\n"
+            )
+    )
+    val done =
+        client.stream(request(AiMessage.User("hi"))).toList().last() as AiStreamEvent.Completed
+    assertThat(done.message.text).isEqualTo("Hi")
+  }
+
+  @Test
+  fun blankTextBlocksAreNotEchoed() = runBlocking {
+    server.enqueue(
+        sse(
+            start(0, """{"type":"thinking","thinking":"t","signature":"SIG"}"""),
+            start(1, """{"type":"text","text":""}"""),
+            delta(1, """{"type":"text_delta","text":"\n\n"}"""),
+            stop(1),
+            start(2, """{"type":"tool_use","id":"tu1","name":"search","input":{}}"""),
+            stopReason("tool_use"),
+        ),
+    )
+    val done =
+        client.stream(request(AiMessage.User("hi"))).toList().last() as AiStreamEvent.Completed
+    val content = done.message.native!!.json.getJSONArray("content")
+    assertThat((0 until content.length()).map { content.getJSONObject(it).getString("type") })
+        .containsExactly("thinking", "tool_use")
+  }
 }
