@@ -15,6 +15,7 @@ import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -270,13 +271,13 @@ internal constructor(
 
   suspend fun clearAll() {
     mutex.withLock {
-      withContext(Dispatchers.IO) {
+      withContext(NonCancellable + Dispatchers.IO) {
         if (file.exists()) file.delete()
         val tmp = File(file.parentFile, "${file.name}.tmp")
         if (tmp.exists()) tmp.delete()
+        loaded = true
+        sessionsState.value = emptyList()
       }
-      loaded = true
-      sessionsState.value = emptyList()
     }
   }
 
@@ -329,8 +330,12 @@ internal constructor(
     data class Unreadable(val message: String, val cause: Throwable? = null) : LoadOutcome
   }
 
+  /**
+   * Not cancellable: if leaving the screen stopped this between the file and [sessionsState], the
+   * next write would start from the stale list and drop the chat that was just saved.
+   */
   private suspend fun writeLocked(sessions: List<SavedAiChatSession>) {
-    withContext(Dispatchers.IO) {
+    withContext(NonCancellable + Dispatchers.IO) {
       val encoded = cipher.encrypt(json.encodeToString(sessions))
       file.parentFile?.mkdirs()
       val tmp = File(file.parentFile, "${file.name}.tmp")
@@ -339,9 +344,9 @@ internal constructor(
         tmp.copyTo(file, overwrite = true)
         tmp.delete()
       }
+      loaded = true
+      sessionsState.value = sessions
     }
-    loaded = true
-    sessionsState.value = sessions
   }
 
   private fun trimSessionAtTurnBoundary(session: SavedAiChatSession): SavedAiChatSession {

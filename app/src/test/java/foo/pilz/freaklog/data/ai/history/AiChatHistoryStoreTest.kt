@@ -15,6 +15,9 @@ import foo.pilz.freaklog.data.ai.provider.AiToolCall
 import foo.pilz.freaklog.data.ai.provider.NativeContent
 import java.io.File
 import java.util.Base64
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.Rule
@@ -142,5 +145,35 @@ class AiChatHistoryStoreTest {
     } catch (_: java.io.IOException) {
       assertThat(file.readText()).isEqualTo("not-valid-ciphertext")
     }
+  }
+
+  @Test
+  fun `cancelling during a write keeps memory and file in step`() = runTest {
+    val file = File(tmp.root, "history.enc")
+    var writer: Job? = null
+    val cancellingCipher =
+        object : AiKeyCipher by ReversibleObfuscatingCipher {
+          override fun encrypt(plain: String): String {
+            writer?.cancel()
+            return ReversibleObfuscatingCipher.encrypt(plain)
+          }
+        }
+    val store = AiChatHistoryStore(file, cancellingCipher)
+    writer =
+        launch(start = CoroutineStart.LAZY) {
+          store.upsert(
+              SavedAiChatSession(
+                  id = "s1",
+                  title = "Chat",
+                  updatedAtEpochMs = 1L,
+                  items = emptyList(),
+                  history = emptyList(),
+              )
+          )
+        }
+    writer.join()
+
+    assertThat(newStore(file).list()).hasSize(1)
+    assertThat(store.list()).hasSize(1)
   }
 }
