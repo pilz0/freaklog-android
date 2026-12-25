@@ -271,9 +271,11 @@ internal constructor(
   suspend fun clearAll() {
     mutex.withLock {
       withContext(NonCancellable + Dispatchers.IO) {
-        if (file.exists()) file.delete()
-        val tmp = File(file.parentFile, "${file.name}.tmp")
-        if (tmp.exists()) tmp.delete()
+        file.delete()
+        // The temporary file and unreadable histories that were set aside.
+        file.parentFile
+            ?.listFiles { sibling -> sibling.name.startsWith("${file.name}.") }
+            ?.forEach { it.delete() }
         loaded = true
         sessionsState.value = emptyList()
       }
@@ -296,7 +298,10 @@ internal constructor(
           if (raw.isBlank()) return@withContext LoadOutcome.Loaded(emptyList())
           val decrypted =
               cipher.decrypt(raw)
-                  ?: return@withContext LoadOutcome.Unreadable("Failed to decrypt chat history")
+                  ?: return@withContext LoadOutcome.Unreadable(
+                      "Failed to decrypt chat history",
+                      isPermanent = cipher.isPermanentlyUnreadable(raw),
+                  )
           try {
             LoadOutcome.Loaded(
                 json
@@ -305,9 +310,9 @@ internal constructor(
                     .take(MAX_SESSIONS)
             )
           } catch (e: SerializationException) {
-            LoadOutcome.Unreadable("Failed to parse chat history", e)
+            LoadOutcome.Unreadable("Failed to parse chat history", e, isPermanent = true)
           } catch (e: IllegalArgumentException) {
-            LoadOutcome.Unreadable("Failed to decode chat history", e)
+            LoadOutcome.Unreadable("Failed to decode chat history", e, isPermanent = true)
           }
         }
     return when (result) {
@@ -317,7 +322,10 @@ internal constructor(
         result.sessions
       }
       is LoadOutcome.Unreadable -> {
-        if (throwOnUnreadable) throw IOException(result.message, result.cause)
+        if (throwOnUnreadable) {
+          if (!result.isPermanent) throw IOException(result.message, result.cause)
+          setUnreadableFileAside()
+        }
         emptyList()
       }
     }
@@ -326,7 +334,19 @@ internal constructor(
   private sealed interface LoadOutcome {
     data class Loaded(val sessions: List<SavedAiChatSession>) : LoadOutcome
 
-    data class Unreadable(val message: String, val cause: Throwable? = null) : LoadOutcome
+    data class Unreadable(
+        val message: String,
+        val cause: Throwable? = null,
+        val isPermanent: Boolean = false,
+    ) : LoadOutcome
+  }
+
+  /** Otherwise no chat could ever be saved again. The old file is kept until [clearAll]. */
+  private suspend fun setUnreadableFileAside() {
+    withContext(Dispatchers.IO) {
+      val aside = File(file.parentFile, "${file.name}.unreadable-${System.currentTimeMillis()}")
+      if (!file.renameTo(aside)) throw IOException("Failed to set unreadable chat history aside")
+    }
   }
 
   /**

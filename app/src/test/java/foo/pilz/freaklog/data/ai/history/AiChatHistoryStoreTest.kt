@@ -1,10 +1,12 @@
 package foo.pilz.freaklog.data.ai.history
 
+import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.hasSize
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
+import assertk.assertions.isInstanceOf
 import assertk.assertions.isNotNull
 import assertk.assertions.isNull
 import foo.pilz.freaklog.data.ai.ChatItem
@@ -14,6 +16,7 @@ import foo.pilz.freaklog.data.ai.provider.AiMessage
 import foo.pilz.freaklog.data.ai.provider.AiToolCall
 import foo.pilz.freaklog.data.ai.provider.NativeContent
 import java.io.File
+import java.io.IOException
 import java.util.Base64
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -29,6 +32,8 @@ class AiChatHistoryStoreTest {
 
   private object ReversibleObfuscatingCipher : AiKeyCipher {
     private const val PREFIX = "ENC:"
+
+    override fun isPermanentlyUnreadable(sealed: String) = decrypt(sealed) == null
 
     override fun encrypt(plain: String): String =
         PREFIX + Base64.getEncoder().encodeToString(plain.toByteArray(Charsets.UTF_8))
@@ -125,25 +130,54 @@ class AiChatHistoryStoreTest {
         assertThat(store.latestForExperience(null)).isNull()
       }
 
-  @Test
-  fun `undecryptable or corrupt file fails closed as empty list`() = runTest {
-    val file = File(tmp.root, "corrupt.enc")
-    file.writeText("not-valid-ciphertext")
-    val store = newStore(file)
-    assertThat(store.list()).isEmpty()
-    try {
-      store.upsert(
-          SavedAiChatSession(
-              id = "s-new",
-              title = "New",
-              updatedAtEpochMs = 1L,
-              items = emptyList(),
-              history = emptyList(),
-          )
+  private fun emptySession(id: String) =
+      SavedAiChatSession(
+          id = id,
+          title = "Chat",
+          updatedAtEpochMs = 1L,
+          items = emptyList(),
+          history = emptyList(),
       )
-      throw AssertionError("Expected IOException when overwriting undecryptable history")
-    } catch (_: java.io.IOException) {
-      assertThat(file.readText()).isEqualTo("not-valid-ciphertext")
+
+  @Test
+  fun `a history that may become readable again is never replaced`() = runTest {
+    val file = File(tmp.root, "history.enc")
+    newStore(file).upsert(emptySession("s-old"))
+    val original = file.readText()
+    val failingKeystore =
+        object : AiKeyCipher by ReversibleObfuscatingCipher {
+          override fun decrypt(sealed: String): String? = null
+
+          override fun isPermanentlyUnreadable(sealed: String) = false
+        }
+    val store = AiChatHistoryStore(file, failingKeystore)
+
+    assertThat(store.list()).isEmpty()
+    assertFailure { store.upsert(emptySession("s-new")) }.isInstanceOf<IOException>()
+    assertFailure { store.delete("s-old") }.isInstanceOf<IOException>()
+
+    assertThat(file.readText()).isEqualTo(original)
+    assertThat(tmp.root.list()!!.toList()).isEqualTo(listOf("history.enc"))
+  }
+
+  @Test
+  fun `a permanently unreadable history is set aside so new chats can be saved`() = runTest {
+    val file = File(tmp.root, "history.enc")
+    val invalidJson = ReversibleObfuscatingCipher.encrypt("{broken")
+    listOf("not-valid-ciphertext", invalidJson).forEach { unreadable ->
+      file.writeText(unreadable)
+      val store = newStore(file)
+      assertThat(store.list()).isEmpty()
+      assertThat(file.readText()).isEqualTo(unreadable)
+
+      store.upsert(emptySession("s-new"))
+
+      assertThat(newStore(file).list().map { it.id }).isEqualTo(listOf("s-new"))
+      val aside = tmp.root.listFiles()!!.single { it != file }
+      assertThat(aside.readText()).isEqualTo(unreadable)
+
+      store.clearAll()
+      assertThat(tmp.root.list()!!.toList()).isEmpty()
     }
   }
 
@@ -161,15 +195,7 @@ class AiChatHistoryStoreTest {
     val store = AiChatHistoryStore(file, cancellingCipher)
     writer =
         launch(start = CoroutineStart.LAZY) {
-          store.upsert(
-              SavedAiChatSession(
-                  id = "s1",
-                  title = "Chat",
-                  updatedAtEpochMs = 1L,
-                  items = emptyList(),
-                  history = emptyList(),
-              )
-          )
+          store.upsert(emptySession("s1"))
         }
     writer.join()
 
