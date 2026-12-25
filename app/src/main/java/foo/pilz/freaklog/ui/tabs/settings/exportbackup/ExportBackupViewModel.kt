@@ -50,9 +50,11 @@ import java.time.ZoneId
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -111,23 +113,30 @@ constructor(
     _pendingEncryptedImport.value = null
   }
 
+  /**
+   * The file picker pauses the activity, and its result arrives before the app lock engages on
+   * resume. Waiting keeps the chosen file usable without touching the journal while locked.
+   */
+  private suspend fun awaitUnlocked() {
+    auth.shouldLock.first { !it }
+  }
+
   fun exportPlaintextFile(uri: Uri) = export { json ->
-    check(!auth.shouldLock.value) { "Journal locked" }
+    awaitUnlocked()
     fileSystemConnection.saveBytesInUri(uri, json.toByteArray())
   }
 
   fun exportEncryptedFile(uri: Uri) = export { json ->
     val encrypted = exportEncryption.encrypt(json.toByteArray())
-    check(!auth.shouldLock.value) { "Journal locked" }
+    awaitUnlocked()
     fileSystemConnection.saveBytesInUri(uri, encrypted.data)
     _exportPassphrase.value = encrypted.passphrase
   }
 
   @Suppress("TooGenericExceptionCaught")
-  private fun export(write: (json: String) -> Unit) {
-    if (auth.shouldLock.value) return
+  private fun export(write: suspend (json: String) -> Unit) {
     viewModelScope.launch {
-      if (auth.shouldLock.value) return@launch
+      awaitUnlocked()
       val message =
           try {
             withContext(Dispatchers.Default) {
@@ -261,19 +270,22 @@ constructor(
           snackbarHostState.showSnackbar("Decoding file failed")
           return
         }
-    if (auth.shouldLock.value) return
+    awaitUnlocked()
     val message =
         try {
-          val oldReminderIds = experienceRepository.getAllReminders().map { it.id }
-          val oldIngestionIds =
-              withContext(Dispatchers.IO) {
-                experienceRepository.getAllIngestionsWithCompanions().map { it.ingestion.id }
-              }
-          experienceRepository.replaceEverything(journalExport)
-          oldReminderIds.forEach { notificationScheduler.cancelReminder(it) }
-          notificationScheduler.rescheduleAll()
-          healthConnectIngestionSync.deleteIngestions(oldIngestionIds)
-          healthConnectIngestionSync.resyncAll()
+          // Leaving the screen must not stop between the replaced journal and its alarms.
+          withContext(NonCancellable) {
+            val oldReminderIds = experienceRepository.getAllReminders().map { it.id }
+            val oldIngestionIds =
+                withContext(Dispatchers.IO) {
+                  experienceRepository.getAllIngestionsWithCompanions().map { it.ingestion.id }
+                }
+            experienceRepository.replaceEverything(journalExport)
+            oldReminderIds.forEach { notificationScheduler.cancelReminder(it) }
+            notificationScheduler.rescheduleAll()
+            healthConnectIngestionSync.deleteIngestions(oldIngestionIds)
+            healthConnectIngestionSync.resyncAll()
+          }
           "Import successful"
         } catch (e: CancellationException) {
           throw e
@@ -293,9 +305,8 @@ constructor(
       _substanceCollision.asStateFlow()
 
   fun importSubstanceFile(uri: Uri) {
-    if (auth.shouldLock.value) return
     viewModelScope.launch {
-      if (auth.shouldLock.value) return@launch
+      awaitUnlocked()
       when (
           val result =
               foo.pilz.freaklog.data.substanceshare.parseAndImport(

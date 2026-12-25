@@ -67,6 +67,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,10 +101,10 @@ fun ExportBackupScreen(viewModel: ExportBackupViewModel = hiltViewModel()) {
   val lastBackupTime = viewModel.lastBackupTimeFlow.collectAsStateWithLifecycle().value
   val reportSettings = viewModel.reportSettingsFlow.collectAsStateWithLifecycle().value
 
-  var showFilterControls by remember { mutableStateOf(filter.isActive) }
-  var showSubstanceDialog by remember { mutableStateOf(false) }
-  var importToConfirm by remember { mutableStateOf<Uri?>(null) }
-  var backupFolderToSetUp by remember { mutableStateOf<Uri?>(null) }
+  var showFilterControls by rememberSaveable { mutableStateOf(filter.isActive) }
+  var showSubstanceDialog by rememberSaveable { mutableStateOf(false) }
+  var importToConfirm by rememberSaveable { mutableStateOf<Uri?>(null) }
+  var backupFolderToSetUp by rememberSaveable { mutableStateOf<Uri?>(null) }
 
   val exportName = "Journal ${Instant.now().getStringOfPattern("dd MMM yyyy")}"
   val launcherEncrypted =

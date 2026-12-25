@@ -23,6 +23,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -142,5 +143,39 @@ class ExportBackupViewModelTest {
     coVerify(timeout = 5_000) { notificationScheduler.rescheduleAll() }
     coVerify { experienceRepository.replaceEverything(any()) }
     assertThat(vm.pendingEncryptedImport.value).isNull()
+  }
+
+  @Test
+  fun `export waits for unlock when the app relocks after the file picker`() {
+    val uri = mockk<Uri>()
+    coEvery { webhookRepository.getAll() } answers
+        {
+          shouldLock.value = true
+          emptyList()
+        }
+
+    createViewModel().exportPlaintextFile(uri)
+
+    coVerify(timeout = 5_000) { experienceRepository.getAllCustomRecipesWithComponents() }
+    verify(exactly = 0) { fileSystemConnection.saveBytesInUri(any(), any()) }
+
+    shouldLock.value = false
+    verify(timeout = 5_000, exactly = 1) { fileSystemConnection.saveBytesInUri(uri, any()) }
+  }
+
+  @Test
+  fun `import finishes its reminder follow-up after the screen is left`() {
+    val uri = mockk<Uri>()
+    val replaced = CompletableDeferred<Unit>()
+    every { fileSystemConnection.getBytesFromUri(uri) } returns "{}".toByteArray()
+    coEvery { experienceRepository.replaceEverything(any()) } coAnswers { replaced.await() }
+
+    val vm = createViewModel()
+    vm.handleImportFile(uri)
+    coVerify(timeout = 5_000) { experienceRepository.replaceEverything(any()) }
+    vm.viewModelScope.cancel()
+    replaced.complete(Unit)
+
+    coVerify(timeout = 5_000) { notificationScheduler.rescheduleAll() }
   }
 }
