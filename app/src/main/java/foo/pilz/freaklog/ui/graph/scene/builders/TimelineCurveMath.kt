@@ -441,7 +441,18 @@ private fun trapezoidSegmentsFor(shape: TimelineShape.Full, line: RawIngestion):
   )
 }
 
-internal fun buildFull(shape: TimelineShape.Full, lines: List<RawIngestion>): RawTimelineCurve {
+/**
+ * A comeup or offset of zero length (e.g. a route without comeup data) is drawn as a one second
+ * step: the range formula divides by both, and [superpose] can't hold two heights at one time.
+ */
+private fun FullDurationRange.asRamp() =
+    FullDurationRange(minInSeconds.coerceAtLeast(1f), maxInSeconds.coerceAtLeast(1f))
+
+internal fun buildFull(
+    fullShape: TimelineShape.Full,
+    lines: List<RawIngestion>,
+): RawTimelineCurve {
+  val shape = fullShape.copy(comeup = fullShape.comeup.asRamp(), offset = fullShape.offset.asRamp())
   val pointLines = lines.filter { it.endSeconds == null }
   val segs =
       pointLines.flatMap { trapezoidSegmentsFor(shape, it) } +
