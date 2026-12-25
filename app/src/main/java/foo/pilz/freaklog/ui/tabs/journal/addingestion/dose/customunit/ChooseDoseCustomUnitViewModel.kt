@@ -53,7 +53,7 @@ constructor(
 
   var customUnit: CustomUnit? by mutableStateOf(null)
   var doseRemark: String? by mutableStateOf(null)
-  var roaDose: RoaDose? = null
+  var roaDose: RoaDose? by mutableStateOf(null)
 
   init {
     val chooseDoseCustomUnitRoute =
