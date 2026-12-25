@@ -109,15 +109,15 @@ constructor(
   var customUnit: CustomUnit? by mutableStateOf(null)
   var ingestionCategory: foo.pilz.freaklog.data.substances.classes.IngestionCategory? by
       mutableStateOf(null)
-  val otherCustomUnits =
+  /** Includes the selected unit, so that the original one stays available after switching. */
+  val matchingCustomUnits =
       experienceRepo
           .getAllCustomUnitsFlow()
           .combine(ingestionFlow) { customUnits, ing ->
             if (ing == null) return@combine emptyList()
             customUnits.filter { customUnit ->
               customUnit.administrationRoute == ing.administrationRoute &&
-                  customUnit.substanceName == ing.substanceName &&
-                  customUnit.id != ing.customUnitId
+                  customUnit.substanceName == ing.substanceName
             }
           }
           .stateIn(
@@ -283,6 +283,19 @@ constructor(
       )
     private set
 
+  /**
+   * False while a dose field holds text that isn't a number: saving would silently drop the dose.
+   * Empty fields count as unknown.
+   */
+  val isDoseInputReadable: Boolean
+    get() =
+        !isKnown ||
+            (isBlankOrNumeric(dose) &&
+                (!isEstimate || isBlankOrNumeric(estimatedDoseStandardDeviation)))
+
+  private fun isBlankOrNumeric(text: String) =
+      text.isBlank() || evaluateNumericExpression(text) != null
+
   private var isBusy = false
   private var pendingSave: (() -> Unit)? = null
 
@@ -291,7 +304,7 @@ constructor(
    * first.
    */
   fun onDoneClicked(onSaved: () -> Unit) {
-    if (isBusy) return
+    if (isBusy || !isDoseInputReadable) return
     isBusy = true
     viewModelScope.launch {
       try {

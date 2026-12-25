@@ -402,7 +402,7 @@ class EditIngestionViewModelTest {
       }
 
   @Test
-  fun `delete clone otherCustomUnits and relevantExperiences behave correctly`() =
+  fun `delete matchingCustomUnits and relevantExperiences behave correctly`() =
       runTest(testDispatcher) {
         val ing =
             EntityBuilders.ingestion(id = 7, substanceName = "MDMA", time = t0, customUnitId = 10)
@@ -434,9 +434,9 @@ class EditIngestionViewModelTest {
 
         val vm = createVm(7)
         try {
-          val others =
+          val units =
               withContext(Dispatchers.Default) {
-                withTimeout(5_000) { vm.otherCustomUnits.first { it.isNotEmpty() } }
+                withTimeout(5_000) { vm.matchingCustomUnits.first { it.isNotEmpty() } }
               }
           val experiences =
               withContext(Dispatchers.Default) {
@@ -446,7 +446,7 @@ class EditIngestionViewModelTest {
               withContext(Dispatchers.Default) {
                 withTimeout(5_000) { vm.sortedConsumerNamesFlow.first { it.isNotEmpty() } }
               }
-          assertEquals(listOf(matchingOther), others)
+          assertEquals(listOf(matchingOther, sameUnit), units)
           assertEquals(
               listOf(ExperienceOption(1, "Party"), ExperienceOption(2, "Home")),
               experiences,
@@ -503,6 +503,33 @@ class EditIngestionViewModelTest {
           coVerify(exactly = 1) {
             experienceRepo.update(match<Ingestion> { it.experienceId == 42 })
           }
+        } finally {
+          vm.viewModelScope.cancel()
+        }
+      }
+
+  @Test
+  fun `unreadable dose text blocks saving instead of clearing the dose`() =
+      runTest(testDispatcher) {
+        val ing = EntityBuilders.ingestion(id = 7, substanceName = "MDMA", time = t0, dose = 100.0)
+        every { experienceRepo.getIngestionFlow(7) } returns
+            flowOf(IngestionWithCompanionAndCustomUnit(ing, null, null))
+        val vm = createVm(7)
+        try {
+          advanceUntilIdle()
+          var savedCount = 0
+          vm.onDoseChange("5 mg")
+          vm.onDoneClicked { savedCount++ }
+          advanceUntilIdle()
+          assertFalse(vm.isDoseInputReadable)
+          assertEquals(0, savedCount)
+          coVerify(exactly = 0) { experienceRepo.update(any<Ingestion>()) }
+
+          vm.onDoseChange("")
+          vm.onDoneClicked { savedCount++ }
+          advanceUntilIdle()
+          assertEquals(1, savedCount)
+          coVerify(exactly = 1) { experienceRepo.update(match<Ingestion> { it.dose == null }) }
         } finally {
           vm.viewModelScope.cancel()
         }
