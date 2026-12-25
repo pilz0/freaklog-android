@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import io.mockk.every
 import io.mockk.mockk
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -77,10 +78,20 @@ class FileSystemConnectionTest {
             closed = true
           }
         }
-    every { resolver.openOutputStream(uri) } returns stream
+    every { resolver.openOutputStream(uri, any()) } returns stream
 
-    assertThrows(IOException::class.java) { connection.saveTextInUri(uri, "backup") }
+    assertThrows(IOException::class.java) { connection.saveBytesInUri(uri, byteArrayOf(1)) }
     assertTrue(closed)
+  }
+
+  @Test
+  fun `exports truncate an existing longer file`() {
+    val output = ByteArrayOutputStream()
+    every { resolver.openOutputStream(uri, "wt") } returns output
+
+    connection.saveBytesInUri(uri, byteArrayOf(1, 2, 3))
+
+    assertEquals(3, output.size())
   }
 
   @Test
@@ -88,9 +99,6 @@ class FileSystemConnectionTest {
     val fileUri = mockk<Uri>()
     every { fileUri.scheme } returns "file"
 
-    assertThrows(IllegalArgumentException::class.java) {
-      connection.saveTextInUri(fileUri, "backup")
-    }
     assertThrows(IllegalArgumentException::class.java) {
       connection.saveBytesInUri(fileUri, byteArrayOf(1, 2, 3))
     }
