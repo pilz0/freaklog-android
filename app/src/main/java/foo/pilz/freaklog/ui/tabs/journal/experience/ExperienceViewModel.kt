@@ -29,6 +29,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.data.room.experiences.entities.AdaptiveColor
+import foo.pilz.freaklog.data.room.experiences.entities.BloodPressureReading as LegacyBloodPressureReading
 import foo.pilz.freaklog.data.room.experiences.relations.ExperienceWithIngestionsTimedNotesAndRatings
 import foo.pilz.freaklog.data.room.experiences.relations.IngestionWithCompanionAndCustomUnit
 import foo.pilz.freaklog.data.substances.classes.Substance
@@ -808,16 +809,7 @@ constructor(
               healthConnectBloodPressureReadings,
               experienceRepo.getBloodPressureReadingsFlow(experienceId),
           ) { fromHealthConnect, legacy ->
-            val legacyReadings = legacy.map {
-              BloodPressureReading(
-                  id = LEGACY_BLOOD_PRESSURE_ID_PREFIX + it.id,
-                  time = it.time,
-                  systolic = it.systolic.toDouble(),
-                  diastolic = it.diastolic.toDouble(),
-                  isEditable = false,
-              )
-            }
-            (fromHealthConnect + legacyReadings).sortedBy { it.time }
+            (fromHealthConnect + legacy.map { it.toReading() }).sortedBy { it.time }
           }
           .flowOn(Dispatchers.Default)
           .stateInVm(viewModelScope, emptyList())
@@ -1280,3 +1272,13 @@ data class IngestionWithAssociatedData(
 )
 
 const val LEGACY_BLOOD_PRESSURE_ID_PREFIX = "journal:"
+
+/** Rows older app versions stored in the journal database; they can't be edited. */
+internal fun LegacyBloodPressureReading.toReading() =
+    BloodPressureReading(
+        id = LEGACY_BLOOD_PRESSURE_ID_PREFIX + id,
+        time = time,
+        systolic = systolic.toDouble(),
+        diastolic = diastolic.toDouble(),
+        isEditable = false,
+    )

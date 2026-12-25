@@ -48,6 +48,7 @@ import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.HeartRateHealthConn
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.SleepHealthConnect
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.VITALS_REFRESH_INTERVAL
 import foo.pilz.freaklog.ui.tabs.journal.experience.timeline.VitalsHealthConnect
+import foo.pilz.freaklog.ui.tabs.journal.experience.toReading
 import foo.pilz.freaklog.ui.tabs.settings.combinations.BloodPressureDisplay
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import foo.pilz.freaklog.ui.utils.isHealthConnectAvailable
@@ -66,6 +67,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
@@ -382,20 +384,11 @@ constructor(
   val bloodPressureReadingsFlow: StateFlow<List<BloodPressureReading>> =
       combine(
               healthConnectBloodPressureReadingsFlow,
-              experienceRepo.getBloodPressureReadingsFlow(experienceID),
+              // Vitals are the user's own, so they don't belong on someone else's timeline.
+              if (consumerName == YOU) experienceRepo.getBloodPressureReadingsFlow(experienceID)
+              else flowOf(emptyList()),
           ) { fromHealthConnect, legacy ->
-            val legacyReadings = legacy.map {
-              BloodPressureReading(
-                  id =
-                      foo.pilz.freaklog.ui.tabs.journal.experience.LEGACY_BLOOD_PRESSURE_ID_PREFIX +
-                          it.id,
-                  time = it.time,
-                  systolic = it.systolic.toDouble(),
-                  diastolic = it.diastolic.toDouble(),
-                  isEditable = false,
-              )
-            }
-            (fromHealthConnect + legacyReadings).sortedBy { it.time }
+            (fromHealthConnect + legacy.map { it.toReading() }).sortedBy { it.time }
           }
           .flowOn(Dispatchers.Default)
           .stateInVm(viewModelScope, emptyList())
