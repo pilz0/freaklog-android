@@ -1,10 +1,12 @@
 package foo.pilz.freaklog.data.ai.provider
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -88,7 +90,8 @@ class AiConversation(
         partial.setLength(0)
         var reply: AiMessage.Assistant? = null
         var stopReason: String? = null
-        client.stream(request()).collect { event ->
+        // Callers collect on the main thread; clients serialize the history and parse every chunk.
+        client.stream(request()).flowOn(Dispatchers.Default).collect { event ->
           when (event) {
             is AiStreamEvent.ThinkingDelta -> emit(AiTurnEvent.ThinkingDelta(event.text))
             is AiStreamEvent.TextDelta -> {
