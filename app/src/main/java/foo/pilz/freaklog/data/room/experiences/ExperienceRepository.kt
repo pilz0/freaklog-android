@@ -343,6 +343,9 @@ constructor(
   fun getCustomSubstancesFlow(): Flow<List<CustomSubstance>> =
       experienceDao.getCustomSubstancesFlow().flowOn(Dispatchers.IO).conflate()
 
+  fun getCustomSubstanceFlow(id: Int): Flow<CustomSubstance?> =
+      experienceDao.getCustomSubstanceFlow(id).flowOn(Dispatchers.IO).conflate()
+
   suspend fun getCustomSubstance(name: String): CustomSubstance? =
       experienceDao.getCustomSubstance(name)
 
