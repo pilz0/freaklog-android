@@ -18,7 +18,10 @@ import assertk.assertions.containsExactlyInAnyOrder
 import assertk.assertions.hasSize
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
+import assertk.assertions.isLessThan
 import assertk.assertions.isNotNull
+import assertk.assertions.isTrue
 import foo.pilz.freaklog.data.room.AppDatabase
 import foo.pilz.freaklog.data.room.experiences.ExperienceDao
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
@@ -28,7 +31,11 @@ import foo.pilz.freaklog.data.room.reminders.entities.Reminder
 import foo.pilz.freaklog.testing.EntityBuilders
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
@@ -149,7 +156,9 @@ class ReminderActionReceiverTest {
 
   @Test
   fun `take sends webhook for saved ingestion`() = runTest {
-    receiver.handleTake(reminder)
+    receiver.applicationScope = backgroundScope
+
+    receiver.publish(checkNotNull(receiver.handleTake(reminder)))
 
     io.mockk.coVerify(exactly = 1) {
       receiver.ingestionWebhookSender.send(
@@ -157,6 +166,25 @@ class ReminderActionReceiverTest {
           emptyMap(),
       )
     }
+  }
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  @Test
+  fun `a slow webhook does not hold up the broadcast or get cancelled with it`() = runTest {
+    receiver.applicationScope = backgroundScope
+    var delivered = false
+    io.mockk.coEvery { receiver.ingestionWebhookSender.send(any(), any()) } coAnswers
+        {
+          delay(60_000)
+          delivered = true
+        }
+
+    receiver.publish(EntityBuilders.ingestion())
+
+    assertThat(currentTime).isLessThan(10_000L)
+    assertThat(delivered).isFalse()
+    advanceTimeBy(60_000)
+    assertThat(delivered).isTrue()
   }
 
   @Test

@@ -12,7 +12,6 @@ import android.util.Log
 import androidx.annotation.VisibleForTesting
 import androidx.core.app.NotificationManagerCompat
 import dagger.hilt.android.AndroidEntryPoint
-import foo.pilz.freaklog.MainActivity
 import foo.pilz.freaklog.data.health.HealthConnectIngestionSync
 import foo.pilz.freaklog.data.room.experiences.ExperienceRepository
 import foo.pilz.freaklog.data.room.experiences.entities.AdaptiveColor
@@ -23,6 +22,7 @@ import foo.pilz.freaklog.data.room.reminders.RemindersRepository
 import foo.pilz.freaklog.data.room.reminders.entities.Reminder
 import foo.pilz.freaklog.data.substances.AdministrationRoute
 import foo.pilz.freaklog.data.webhook.IngestionWebhookSender
+import foo.pilz.freaklog.di.ApplicationScope
 import foo.pilz.freaklog.ui.tabs.settings.combinations.UserPreferences
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -34,6 +34,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Handles user-initiated actions on a posted reminder notification:
@@ -56,6 +57,8 @@ class ReminderActionReceiver : BroadcastReceiver() {
 
   @Inject lateinit var ingestionWebhookSender: IngestionWebhookSender
 
+  @Inject @ApplicationScope lateinit var applicationScope: CoroutineScope
+
   override fun onReceive(context: Context, intent: Intent) {
     val reminderId = intent.getIntExtra(EXTRA_REMINDER_ID, -1)
     if (reminderId == -1) return
@@ -70,19 +73,16 @@ class ReminderActionReceiver : BroadcastReceiver() {
           NotificationManagerCompat.from(context).cancel(reminderId)
           return@launch
         }
+        var logged: Ingestion? = null
         when (action) {
           ACTION_TAKE -> {
             if (userPreferences.isLockEnabledFlow.first()) {
-              val openIntent =
-                  Intent(context, MainActivity::class.java).apply {
-                    setPackage(context.packageName)
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-                    putExtra(NotificationScheduler.EXTRA_REMINDER_ID, reminderId)
-                  }
-              context.startActivity(openIntent)
-            } else {
-              handleTake(reminder)
+              // Android doesn't let a notification action open the app from a receiver. Replace the
+              // notification with its locked form instead; tapping that opens the app.
+              notificationScheduler.postReminderNotification(reminder)
+              return@launch
             }
+            logged = handleTake(reminder)
           }
           ACTION_SNOOZE -> {
             val minutes = intent.getIntExtra(EXTRA_SNOOZE_MINUTES, 15)
@@ -93,7 +93,9 @@ class ReminderActionReceiver : BroadcastReceiver() {
             /* no-op; just dismiss */
           }
         }
+        // Dismiss before the slow part: a second tap on "Take" would log the dose twice.
         NotificationManagerCompat.from(context).cancel(reminderId)
+        logged?.let { publish(it) }
       } catch (ce: CancellationException) {
         throw ce
       } catch (e: Exception) {
@@ -109,16 +111,30 @@ class ReminderActionReceiver : BroadcastReceiver() {
     }
   }
 
+  /**
+   * Syncs [ingestion] to Health Connect and the webhooks. Retries can outlast the broadcast, which
+   * Android ends with an ANR after about 10 seconds, so they continue in [applicationScope].
+   */
   @VisibleForTesting
-  internal suspend fun handleTake(reminder: Reminder) {
-    if (userPreferences.isLockEnabledFlow.first()) return
-    val substanceName = reminder.substanceName?.takeIf { it.isNotBlank() } ?: return
-    val routeName = reminder.administrationRoute?.takeIf { it.isNotBlank() } ?: return
+  internal suspend fun publish(ingestion: Ingestion) {
+    val job = applicationScope.launch {
+      healthConnectIngestionSync.syncIngestion(ingestion)
+      ingestionWebhookSender.send(listOf(ingestion), emptyMap())
+    }
+    withTimeoutOrNull(MAX_BROADCAST_MS) { job.join() }
+  }
+
+  /** Logs the ingestion of [reminder] and returns it, or null if there is nothing to log. */
+  @VisibleForTesting
+  internal suspend fun handleTake(reminder: Reminder): Ingestion? {
+    if (userPreferences.isLockEnabledFlow.first()) return null
+    val substanceName = reminder.substanceName?.takeIf { it.isNotBlank() } ?: return null
+    val routeName = reminder.administrationRoute?.takeIf { it.isNotBlank() } ?: return null
     val route =
         try {
           AdministrationRoute.valueOf(routeName)
         } catch (_: IllegalArgumentException) {
-          return
+          return null
         }
 
     val now = Instant.now()
@@ -140,32 +156,29 @@ class ReminderActionReceiver : BroadcastReceiver() {
     val companion =
         experienceRepository.getSubstanceCompanion(substanceName)
             ?: SubstanceCompanion(substanceName = substanceName, color = AdaptiveColor.BLUE)
-    val savedIngestion =
-        if (attachTo != null) {
-          val ingestion = newIngestion(reminder, substanceName, route, attachTo.experience.id, now)
-          val insertedId = experienceRepository.insertIngestionAndCompanion(ingestion, companion)
-          ingestion.copy(id = insertedId.toInt())
-        } else {
-          val experience =
-              Experience(
-                  id = 0,
-                  title = reminder.title.ifBlank { substanceName },
-                  text = "",
-                  creationDate = now,
-                  sortDate = now,
-                  location = null,
-              )
-          val ingestion = newIngestion(reminder, substanceName, route, 0, now)
-          val created =
-              experienceRepository.insertNewExperienceWithIngestionAndCompanion(
-                  ingestion = ingestion,
-                  experience = experience,
-                  substanceCompanion = companion,
-              )
-          ingestion.copy(id = created.ingestionId.toInt(), experienceId = created.experienceId)
-        }
-    healthConnectIngestionSync.syncIngestion(savedIngestion)
-    ingestionWebhookSender.send(listOf(savedIngestion), emptyMap())
+    return if (attachTo != null) {
+      val ingestion = newIngestion(reminder, substanceName, route, attachTo.experience.id, now)
+      val insertedId = experienceRepository.insertIngestionAndCompanion(ingestion, companion)
+      ingestion.copy(id = insertedId.toInt())
+    } else {
+      val experience =
+          Experience(
+              id = 0,
+              title = reminder.title.ifBlank { substanceName },
+              text = "",
+              creationDate = now,
+              sortDate = now,
+              location = null,
+          )
+      val ingestion = newIngestion(reminder, substanceName, route, 0, now)
+      val created =
+          experienceRepository.insertNewExperienceWithIngestionAndCompanion(
+              ingestion = ingestion,
+              experience = experience,
+              substanceCompanion = companion,
+          )
+      ingestion.copy(id = created.ingestionId.toInt(), experienceId = created.experienceId)
+    }
   }
 
   private fun newIngestion(
@@ -200,6 +213,8 @@ class ReminderActionReceiver : BroadcastReceiver() {
     const val ACTION_SKIP = "foo.pilz.freaklog.action.REMINDER_SKIP"
     const val EXTRA_REMINDER_ID = "REMINDER_ID"
     const val EXTRA_SNOOZE_MINUTES = "SNOOZE_MINUTES"
+
+    private const val MAX_BROADCAST_MS = 8_000L
 
     private const val REQ_BASE_TAKE = 1_000_000
     private const val REQ_BASE_SNOOZE = 2_000_000
